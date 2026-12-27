@@ -278,7 +278,7 @@ impl Scene {
         if !has_keys || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
-        let pressed = |key: egui::Key| ui.input(|input| input.key_pressed(key));
+        let pressed = |key: egui::Key| crate::app::keyboard::is_pressed_alone(ui, key);
         // A quarter of the way to the place looked at, along the ground, ahead or to the side.
         let step = self.camera.distance * self.camera.tilt.sin().max(0.3) / 4.0;
         let (sin, cos) = self.camera.heading.sin_cos();
@@ -610,7 +610,7 @@ impl App {
         Some(scene)
     }
 
-    /// The button "3D" on the toolbar of the map, and while the map is in 3D, what it is drawn with.
+    /// The button "3D" on the toolbar.
     pub(in crate::app) fn show_3d_button(&mut self, ui: &mut Ui, has_map: bool) {
         let is_on = self.here.scene.is_some();
         let first = self.first_heights();
@@ -637,7 +637,7 @@ impl App {
         }
     }
 
-    /// What the 3D view is set to, while it is on.
+    /// What the 3D view is set to, over the map while it is on.
     pub(in crate::app) fn show_3d_settings(&mut self, ui: &mut Ui) {
         let Some(scene) = &self.here.scene else {
             return;

@@ -1,5 +1,6 @@
 //! The panel to make a new file from layers in.
 
+use crate::app::keyboard::Following;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -154,7 +155,7 @@ impl Exporting {
         egui::ScrollArea::vertical()
             .id_salt("layers to join")
             .max_height(height * 8.0)
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 for raster in rasters {
                     let wanted = self.wanted.get(&raster.layer()).copied();
                     let mut is_wanted = wanted.unwrap_or_else(|| {
@@ -196,7 +197,7 @@ fn show_bands(ui: &mut Ui, info: &RasterInfo, bands: &mut [(usize, bool)]) {
             egui::ScrollArea::vertical()
                 .id_salt("bands")
                 .max_height(240.0)
-                .show_rows(ui, height, bands.len(), |ui, rows| {
+                .show_rows_following(ui, height, bands.len(), |ui, rows| {
                     for place in rows {
                         let (band, is_kept) = &mut bands[place];
                         ui.horizontal(|ui| {

@@ -1,5 +1,6 @@
 //! "About Geotiffy" in the menu "File": which version this is, and the licences of everything inside.
 
+use crate::app::keyboard::Following;
 use eframe::egui::{self, Id, TextureHandle, vec2};
 use geotiffy_core::LICENCES;
 
@@ -56,7 +57,7 @@ impl App {
                     .auto_shrink(false)
                     .min_scrolled_height(tall)
                     .max_height(tall)
-                    .show_rows(ui, height, lines.len(), |ui, seen| {
+                    .show_rows_following(ui, height, lines.len(), |ui, seen| {
                         for line in &lines[seen] {
                             ui.add(egui::Label::new(egui::RichText::new(*line).monospace()).extend());
                         }

@@ -16,7 +16,7 @@ pub(super) fn hills_in_3d() -> (TempDir, Window) {
     let (folder, path) = hills();
     (
         folder,
-        in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]),
+        in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 733.0]),
     )
 }
 
@@ -391,7 +391,7 @@ fn a_tool_that_works_on_the_flat_map_ends_the_3d_view_and_the_3d_view_ends_it() 
     let mut window = in_3d(
         &[&lower, &path],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     let is_3d = |window: &mut Window| app(window).here.scene.is_some();
     // The rectangle of Export, drawn first and drawn again.
@@ -453,7 +453,7 @@ fn every_layer_shown_lies_over_the_ground_and_another_layer_can_give_the_heights
     let mut window = in_3d(
         &[&lower, &path, &fields],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     // The top raster gives the heights, of one band; the square lies over them.
     let names = |window: &mut Window, layer| app(window).map.layer(layer).unwrap().name.clone();
@@ -591,7 +591,7 @@ fn a_project_keeps_the_3d_view_and_opens_in_it_where_it_can() {
     let mut window = in_3d(
         &[&lower, &path],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     choose(&mut window, "Heights from:", "lower");
     window.get_by_label("Map").click();
@@ -751,7 +751,8 @@ fn a_project_keeps_two_views_with_their_split_themes_and_places_and_the_second_o
         (crate::app::views::Split::Below, 0.3, true)
     );
     assert_eq!(opened.other.theme.as_deref(), Some("All"));
-    let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
+    // The views follow each other, which rounds to the points of the window: less than a millimetre.
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-3;
     let scene = opened.other.scene.as_ref().unwrap();
     let opened_camera = scene.camera;
     assert!(
@@ -823,7 +824,7 @@ fn the_scale_of_the_3d_view_is_that_at_the_camera_target_and_follows_its_distanc
 fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     let (_folder, path) = hills();
     let server = TileServer::of_tiles();
-    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 733.0]);
     for service in &mut app(&mut window).basemaps.listed {
         service.url = server.url();
     }
@@ -928,7 +929,7 @@ fn a_layer_at_its_heights_leaves_the_ground_and_follows_its_style_and_the_flat_m
     let mut window = in_3d(
         &[&path, &above],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     app(&mut window).here.scene.as_mut().unwrap().is_lit = false;
     let layer = app(&mut window).map.layers()[0].id();
@@ -1027,7 +1028,7 @@ fn labels_above_the_ground_stand_where_their_features_are_unless_it_hides_them_a
     let mut window = in_3d(
         &[&path, &file],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     let layer = app(&mut window).map.layers()[0].id();
     let context = window.ctx.clone();
@@ -1134,7 +1135,7 @@ fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
     let mut window = in_3d(
         &[&path, &file],
         crate::app::scene3d::card(),
-        [1000.0, 700.0],
+        [1000.0, 733.0],
     );
     let layer = app(&mut window).map.layers()[0].id();
     let left_out = |window: &mut Window| app(window).vectors[&layer].left_out[0].clone();
@@ -1213,7 +1214,7 @@ fn water_fills_the_hollow_clicked_on_the_ground_and_lies_over_it() {
             }
         })
     });
-    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 733.0]);
     let layer = app(&mut window).map.layers()[0].id();
     let bare = middle(&mut window);
     open_panel(&mut window, "map", "Analyse");
@@ -1258,7 +1259,7 @@ fn what_an_eye_sees_lies_over_the_ground_where_it_is_clicked() {
             _ => 100.0,
         })
     });
-    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 733.0]);
     let layer = app(&mut window).map.layers()[0].id();
     let bare = middle(&mut window);
     open_panel(&mut window, "map", "Analyse");
@@ -1308,7 +1309,7 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
             }
         })
     });
-    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let mut window = in_3d(&[&path], crate::app::scene3d::card(), [1000.0, 733.0]);
     let layer = app(&mut window).map.layers()[0].id();
     open_panel(&mut window, "map", "Analyse");
     choose(&mut window, "Tool:", "Water flow");
@@ -1330,7 +1331,7 @@ fn the_way_of_water_and_what_drains_to_a_place_are_asked_on_the_ground() {
     assert!(app(&mut window).here.scene.is_some());
 
     // The way of the water starts under the pointer on the ground.
-    choose(&mut window, "Ask:", "Where does water from here go?");
+    choose(&mut window, "Ask:", "Where does it flow?");
     window.hover_at(at);
     window.run_steps(3);
     wait(&mut window, "the way of the water", is_quiet);
@@ -1371,7 +1372,7 @@ fn height_of_hills(path: &Path, place: (f64, f64)) -> f64 {
 #[test]
 fn a_corner_dragged_over_the_ground_of_the_3d_view_takes_its_height_there_and_new_corners_do_too() {
     let (folder, hills) = hills();
-    let mut window = in_3d(&[&hills], crate::app::scene3d::card(), [1000.0, 700.0]);
+    let mut window = in_3d(&[&hills], crate::app::scene3d::card(), [1000.0, 733.0]);
     let first = app(&mut window).here.canvas.center();
     // A line on the hills below the middle and to the left, with heights of its own, where the map stays once the panel
     // "Edit" narrows it.

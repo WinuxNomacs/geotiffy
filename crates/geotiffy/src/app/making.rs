@@ -25,7 +25,7 @@ use super::measuring::Measuring;
 use super::on_pixels::{FromFeatures, distance_text};
 use super::polygon_choice::{PolygonChoice, PolygonLayer};
 use super::saving;
-use super::sizes::{Differences, plain_text};
+use super::sizes::{self, Differences, plain_text};
 use super::sources::{Candidate, Source};
 use super::status::number_text;
 use super::summing::{AreasWritten, Shapes, Surveys};
@@ -906,9 +906,10 @@ impl Making {
                     note(ui, told);
                 }
                 if let Some(accuracy) = &outlook.accuracy {
+                    let text = accuracy.text(sizes::measures(ui.ctx()));
                     match accuracy.metres {
-                        Some(_) => note(ui, &accuracy.to_string()),
-                        None => warning(ui, &accuracy.to_string()),
+                        Some(_) => note(ui, &text),
+                        None => warning(ui, &text),
                     }
                 }
             }

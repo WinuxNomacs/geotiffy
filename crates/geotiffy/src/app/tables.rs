@@ -1,5 +1,6 @@
 //! The dialog "Points from a table": how a CSV or TXT file is read as points, before it becomes a layer.
 
+use crate::app::keyboard::Following;
 use std::path::PathBuf;
 
 use eframe::egui::{self, Id, RichText, Ui};
@@ -316,7 +317,7 @@ impl TableDialog {
         }
 
         ui.add_space(4.0);
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        egui::ScrollArea::horizontal().show_following(ui, |ui| {
             egui::Grid::new("rows of the table")
                 .striped(true)
                 .show(ui, |ui| {
@@ -393,12 +394,16 @@ impl TableDialog {
         };
         let degrees = "WGS 84, as longitudes and latitudes (EPSG:4326)";
         for (system, text) in [(System::OfMap, of_map.as_str()), (System::Wgs84, degrees)] {
-            if ui.radio(self.system == system, text).clicked() {
+            if crate::app::look::radio(ui, self.system == system, text).clicked() {
                 change = Some(Change::System(system));
             }
         }
         ui.horizontal(|ui| {
-            let other = ui.radio(self.system == System::Code, "Another, with the EPSG code:");
+            let other = crate::app::look::radio(
+                ui,
+                self.system == System::Code,
+                "Another, with the EPSG code:",
+            );
             if other.clicked() {
                 change = Some(Change::Code);
             }

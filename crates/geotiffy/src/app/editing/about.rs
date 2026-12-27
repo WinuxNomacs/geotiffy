@@ -1,5 +1,6 @@
 //! What a file says about itself, to be changed: the coordinate system, the nodata value, the bands and the metadata.
 
+use crate::app::keyboard::Following;
 use eframe::egui::{self, Ui};
 use geotiffy_core::{BandDescription, Crs, Description};
 
@@ -228,7 +229,7 @@ impl About {
                 egui::ScrollArea::vertical()
                     .id_salt("metadata entries")
                     .max_height(240.0)
-                    .show_rows(ui, height, entries.len(), |ui, rows| {
+                    .show_rows_following(ui, height, entries.len(), |ui, rows| {
                         for row in rows {
                             let (key, value) = &mut entries[row];
                             ui.horizontal(|ui| {

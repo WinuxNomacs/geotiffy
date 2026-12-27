@@ -608,7 +608,7 @@ def test_contours_can_mark_index_lines_and_leave_out_small_rings(tmp_path):
         raster.contours(tmp_path / "no.geojson", 10, index_every=0)
     with pytest.raises(TypeError, match="shortest_ring is a number"):
         raster.contours(tmp_path / "no.geojson", 10, shortest_ring="far")
-    with pytest.raises(geotiffy.Error, match="metres above 0"):
+    with pytest.raises(geotiffy.Error, match="has to be a number above 0"):
         raster.contours(tmp_path / "no.geojson", 10, shortest_ring=0)
     assert not (tmp_path / "no.geojson").exists()
 
@@ -910,7 +910,11 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
             geotiffy.Error,
             "what the slope of the ground adds",
         ),
-        (lambda: raster.not_ground(tmp_path / "no.tif", cell=0), geotiffy.Error, "cells have to be"),
+        (
+            lambda: raster.not_ground(tmp_path / "no.tif", cell=0),
+            geotiffy.Error,
+            "the size of the cells has to be a number above 0",
+        ),
         (lambda: raster.not_ground(tmp_path / "no.tif", window=True), TypeError, "window is a number"),
         (lambda: raster.not_ground(tmp_path / "no.tif", band=2), ValueError, "no band 2"),
         (lambda: raster.not_ground(tmp_path / "no.tif", crs=4326), geotiffy.Error, "on the pixels of the file"),

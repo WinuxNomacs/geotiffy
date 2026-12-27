@@ -1,0 +1,157 @@
+//! Every place of the window with the keyboard alone, in the least room: text of 200% on a screen of 1366 x 768.
+
+use egui::epaint::ClippedShape;
+use egui_kittest::kittest::By;
+
+use super::*;
+
+/// What has the focus: its kind and name, where it is, and all that is drawn there.
+struct Stop {
+    id: egui::Id,
+    kind: String,
+    name: String,
+    place: egui::Rect,
+    drawn: Vec<ClippedShape>,
+}
+
+fn drawn_at(window: &Window, place: egui::Rect) -> Vec<ClippedShape> {
+    let is_there = |shape: &&ClippedShape| {
+        let bounds = shape.shape.visual_bounding_rect();
+        bounds.intersect(shape.clip_rect).intersects(place)
+    };
+    let shapes = &window.output().shapes;
+    shapes.iter().filter(is_there).cloned().collect()
+}
+
+fn stop(window: &Window) -> Option<Stop> {
+    let id = window.ctx.memory(|memory| memory.focused())?;
+    let place = window.ctx.read_response(id)?.interact_rect;
+    let nodes = window.query_all(By::new().predicate(|node| node.is_focused()));
+    let node = nodes.last()?.accesskit_node();
+    Some(Stop {
+        id,
+        kind: format!("{:?}", node.role()),
+        name: node.label().or(node.value()).unwrap_or_default(),
+        place,
+        drawn: drawn_at(window, place),
+    })
+}
+
+/// Goes once around with Tab, and gives the names of the stops.
+#[track_caller]
+fn go_around(window: &mut Window) -> Vec<String> {
+    let context = window.ctx.clone();
+    let mut stops: Vec<Stop> = Vec::new();
+    let mut faults = Vec::new();
+    loop {
+        window.key_press(Key::Tab);
+        window.run_steps(6);
+        let passed: Vec<&str> = stops.iter().map(|stop| stop.name.as_str()).collect();
+        assert!(passed.len() < 200, "Tab does not come around: {passed:?}");
+        let next = stop(window).unwrap_or_else(|| panic!("the focus is lost after {passed:?}"));
+        if let Some(last) = stops.last()
+            && drawn_at(window, last.place) == last.drawn
+        {
+            faults.push(format!("{} {:?} looks the same", last.kind, last.name));
+        }
+        if next.id == stops.first().map_or(next.id, |first| first.id) && !stops.is_empty() {
+            break;
+        }
+        if next.name.trim().is_empty() {
+            faults.push(format!("{} after {passed:?} has no name", next.kind));
+        }
+        let is_seen = next.place.width() > 3.0
+            && next.place.height() > 3.0
+            && context.content_rect().contains(next.place.center());
+        if !is_seen {
+            faults.push(format!("{} {:?} is out of sight", next.kind, next.name));
+        }
+        stops.push(next);
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+    stops.into_iter().map(|stop| stop.name).collect()
+}
+
+#[test]
+fn a_field_has_a_ring_when_a_key_gives_it_the_focus_and_none_when_a_click_does() {
+    let (_folder, mut window) = small_window();
+    from_menu(&mut window, "Jobs", "Make a page to print");
+    wait(&mut window, "the job", is_quiet);
+    let has_ring = |window: &Window| {
+        let field = stop(window).expect("what has the focus");
+        assert_eq!(field.name, "Title:");
+        let colour = window.ctx.global_style().visuals.selection.stroke.color;
+        // egui draws a thinner line in this colour around a field that is typed in.
+        field.drawn.iter().any(|shape| match &shape.shape {
+            egui::Shape::Rect(it) => {
+                it.stroke.width > 1.5 && it.stroke.color == colour && it.rect == field.place
+            }
+            _ => false,
+        })
+    };
+    window
+        .get_by_role_and_label(egui::Role::TextInput, "Title:")
+        .click();
+    window.run_steps(6);
+    assert!(!has_ring(&window));
+    window.key_press(Key::Tab);
+    window.run_steps(6);
+    window.key_press_modifiers(egui::Modifiers::SHIFT, Key::Tab);
+    window.run_steps(6);
+    assert!(has_ring(&window));
+}
+
+/// A raster "map" with outlines "areas" over it.
+fn small_window() -> (TempDir, Window) {
+    let (folder, raster) = file(|path| test_files::write(path, "ZSTD"));
+    let areas = folder.path().join("areas.geojson");
+    write_fields(
+        &areas,
+        &[("north", 0.1, 0.1, 0.3), ("south", 0.5, 0.5, 0.3)],
+    );
+    let mut window = open(&[&raster, &areas]);
+    window.set_size(vec2(683.0, 384.0));
+    window.run_steps(8);
+    (folder, window)
+}
+
+macro_rules! places {
+    ($($name:ident: $reached:literal, $go:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let (_folder, mut window) = small_window();
+            let go: fn(&mut Window) = $go;
+            go(&mut window);
+            wait(&mut window, "the place", is_quiet);
+            window.run_steps(8);
+            let names = go_around(&mut window);
+            assert!(names.iter().any(|name| name == $reached), "{names:?}");
+        }
+    )*};
+}
+
+places! {
+    tab_goes_around_the_map: "Layer map", |_| ();
+    tab_goes_around_the_page_settings: "Close", |window| from_menu(window, "File", "Settings");
+    tab_goes_around_the_style_of_a_raster: "Close the panel Style", |window| open_panel(window, "map", "Style");
+    tab_goes_around_the_style_of_outlines: "Close the panel Style", |window| open_panel(window, "areas", "Style");
+    tab_goes_around_the_tools: "Tool:", |window| open_panel(window, "map", "Analyse");
+    tab_goes_around_the_export: "Close the panel Export", |window| open_panel(window, "map", "Export");
+    tab_goes_around_the_edits_of_a_raster: "Close the panel Edit", |window| open_panel(window, "map", "Edit");
+    tab_goes_around_the_edits_of_outlines: "Close the panel Edit", |window| open_panel(window, "areas", "Edit");
+    tab_goes_around_a_table_that_is_edited: "Feature 2", |window| {
+        open_panel(window, "areas", "Table");
+        wait(window, "the table", is_quiet);
+        click(window, "Edit");
+    };
+    tab_goes_around_the_job_of_stockpiles: "Measure", |window| from_menu(window, "Jobs", "Measure stockpiles");
+    tab_goes_around_the_job_of_a_page: "Title:", |window| from_menu(window, "Jobs", "Make a page to print");
+    tab_goes_around_no_layouts: "Add", |window| click(window, "Layouts");
+    tab_goes_around_a_layout: "Paper", |window| {
+        click(window, "Layouts");
+        click(window, "Add");
+    };
+    tab_goes_around_two_maps: "Split", |window| from_menu(window, "Split", "Beside");
+    tab_goes_around_the_bookmarks: "Close the panel Bookmarks", |window| from_menu(window, "View", "Bookmarks");
+    tab_goes_around_the_decorations: "Close the panel Decorations", |window| from_menu(window, "View", "Decorations");
+}

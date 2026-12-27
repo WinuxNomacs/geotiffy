@@ -6,6 +6,7 @@ use std::ptr::{self, NonNull};
 use crate::crs::{Conversion, Crs, convert_points};
 use crate::engine;
 use crate::error::{Error, Result, printable};
+use crate::measures::Measures;
 
 /// How well a place keeps its position when it is converted to another coordinate system. Those with the same datum differ
 /// only by a formula, others by measurements.
@@ -33,18 +34,30 @@ impl Accuracy {
     pub fn is_exact(&self) -> bool {
         self.metres == Some(0.0)
     }
-}
 
-/// One or two sentences.
-impl fmt::Display for Accuracy {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self.metres {
-            Some(0.0) => f.write_str("Converting the coordinates is exact.")?,
-            Some(metres) => write!(f, "Places can be off by about {metres} m.")?,
-            None => {
-                f.write_str("It is not known how far off places can be: it may be 100 m or more.")?
+    /// One or two sentences.
+    pub fn text(&self, measures: Measures) -> String {
+        let unit = measures.length();
+        let length = |metres: f64| match measures {
+            Measures::Metric => format!("{metres} m"),
+            // To a tenth, and one below a foot to a hundredth.
+            Measures::Us => {
+                let feet = unit.of(metres);
+                let steps = if feet < 1.0 { 100.0 } else { 10.0 };
+                format!("{} {}", (feet * steps).round() / steps, unit.name)
             }
-        }
+        };
+        let mut text = match self.metres {
+            Some(0.0) => "Converting the coordinates is exact.".to_owned(),
+            Some(metres) => format!("Places can be off by about {}.", length(metres)),
+            None => {
+                let far = match measures {
+                    Measures::Metric => "100 m",
+                    Measures::Us => "300 ft",
+                };
+                format!("It is not known how far off places can be: it may be {far} or more.")
+            }
+        };
         if let Some(grid) = &self.missing {
             let MissingGrid { name, metres, .. } = grid;
             let others = match grid.others {
@@ -52,12 +65,18 @@ impl fmt::Display for Accuracy {
                 1 => " and another one".into(),
                 count => format!(" and {count} others"),
             };
-            write!(
-                f,
-                " With the correction grid {name}{others}, which this program does not have, it would be about {metres} m."
-            )?;
+            text += &format!(
+                " With the correction grid {name}{others}, which this program does not have, it would be about {}.",
+                length(*metres)
+            );
         }
-        Ok(())
+        text
+    }
+}
+
+impl fmt::Display for Accuracy {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.text(Measures::Metric))
     }
 }
 

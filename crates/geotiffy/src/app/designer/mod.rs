@@ -9,6 +9,7 @@ mod previews;
 mod settings;
 mod snapping;
 
+use crate::app::keyboard::Following;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -28,6 +29,9 @@ pub use previews::Printer;
 /// Of the columns on either side of the page, in points of the window.
 const LIST_WIDTH: f32 = 190.0;
 const SETTINGS_WIDTH: f32 = 260.0;
+
+/// With some room for the page between its lists and settings.
+pub(super) const LEAST_WIDTH: f32 = LIST_WIDTH + SETTINGS_WIDTH + 300.0;
 
 /// What "Add:" adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -309,7 +313,6 @@ impl App {
     pub(super) fn show_designer(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let window = ui.max_rect();
         let context = ui.ctx().clone();
-        self.show_tools(&context, window, frame);
         self.receive_picked_picture();
         let designer = &mut self.designer;
         if designer.histories.len() != self.layouts.len() {
@@ -325,8 +328,7 @@ impl App {
         let before = self.layouts.get(chosen).cloned();
         let count = self.layouts.len();
 
-        let top = (self.toolbar.bottom() + 6.0).max(window.top());
-        let room = Rect::from_min_max(egui::pos2(window.left(), top), window.max);
+        let room = window;
         ui.painter().rect_filled(room, 0.0, ui.visuals().panel_fill);
         let mut bar = ui.new_child(UiBuilder::new().max_rect(room.shrink2(vec2(8.0, 2.0))));
         self.show_designer_bar(&mut bar, frame);
@@ -363,11 +365,12 @@ impl App {
             let mut child = ui.new_child(UiBuilder::new().max_rect(settings.shrink(8.0)));
             egui::ScrollArea::vertical()
                 .id_salt("layout settings")
-                .show(&mut child, |ui| self.show_layout_settings(ui, frame));
+                .show_following(&mut child, |ui| self.show_layout_settings(ui, frame));
         } else {
             let text = "No layouts yet: \"Add\" makes one, with a map of view 1 on a page of A4.";
+            // There are no settings yet, so it has their room too.
             ui.put(
-                page_room.shrink(40.0),
+                page_room.union(settings).shrink(24.0),
                 egui::Label::new(RichText::new(text).weak()).wrap(),
             );
         }
@@ -576,7 +579,7 @@ impl App {
         egui::ScrollArea::vertical()
             .id_salt("layouts")
             .max_height(ui.available_height() * 0.4)
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 for place in 0..self.layouts.len() {
                     if let Some((renamed, typed)) = &mut designer.renaming
                         && *renamed == place
@@ -668,7 +671,7 @@ impl App {
         ui.weak("The topmost first.");
         egui::ScrollArea::vertical()
             .id_salt("items")
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 for place in (0..layout.items.len()).rev() {
                     let text = item_name(&layout.items[place].content);
                     let entry = ui.selectable_label(designer.item == Some(place), text);
@@ -927,8 +930,8 @@ impl App {
             if has_atlas {
                 ui.add_space(4.0);
                 ui.label("Pages of the atlas:");
-                ui.radio_value(&mut choice.pages, ExportPages::All, "All, in one PDF");
-                ui.radio_value(&mut choice.pages, ExportPages::Each, "Each in a file of its own")
+                crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::All, "All, in one PDF");
+                crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::Each, "Each in a file of its own")
                     .on_hover_text(
                         "Named by the fields in the name of the file: {page}, {pages}, {layout}, {project}, {date}, and \
                          {feature.column} for what a column of its feature holds",
@@ -945,7 +948,7 @@ impl App {
                     None => "The page shown only".to_owned(),
                 };
                 ui.add_enabled_ui(page.is_some(), |ui| {
-                    ui.radio_value(&mut choice.pages, ExportPages::This, this)
+                    crate::app::look::radio_value(ui, &mut choice.pages, ExportPages::This, this)
                 });
             }
             ui.horizontal(|ui| {

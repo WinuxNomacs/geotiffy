@@ -966,6 +966,8 @@ fn sections_for_cad_are_drawn_without_contours_and_the_chart_goes_with_them() {
     window.run_steps(2);
     assert!(!app(&mut window).panels[CHART].is_open);
     assert!(app(&mut window).sections_shown().is_none());
+    // The button moves down when it is known what the contours will be like.
+    wait(&mut window, "what the contours will be like", is_quiet);
     click(&mut window, "Go on");
     window.run_steps(2);
     assert!(app(&mut window).panels[CHART].is_open);

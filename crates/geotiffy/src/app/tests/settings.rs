@@ -160,7 +160,7 @@ fn recent_files_come_first_and_one_that_cannot_be_opened_is_forgotten() {
     assert_eq!(app(&mut window).recent[0], project);
     app(&mut window).recent = vec![at("one.tif"), project.clone(), at("two.tif")];
     window.run_steps(2);
-    window.get_by_label("both.geotiffy").click();
+    click(&mut window, "both.geotiffy");
     wait(&mut window, "the project", |app| {
         !app.map.layers().is_empty() && is_quiet(app)
     });
@@ -301,4 +301,37 @@ fn units_follow_the_country_until_they_are_chosen_and_are_then_kept() {
     let mut window = restart(&storage);
     assert_eq!(app(&mut window).settings().units, "us");
     assert_eq!(app(&mut window).measures(), Measures::Us);
+}
+
+#[test]
+fn the_look_is_chosen_in_settings_and_the_page_fits_a_small_window_at_any_size() {
+    let mut window = window();
+    window.set_size(vec2(683.0, 384.0));
+    from_menu(&mut window, "File", "Settings");
+    choose(&mut window, "Theme:", "Light");
+    assert_eq!(window.ctx.theme(), egui::Theme::Light);
+    choose(&mut window, "Theme:", "Dark");
+    assert_eq!(window.ctx.theme(), egui::Theme::Dark);
+
+    choose(&mut window, "Size:", "150 %");
+    window.run_steps(3);
+    assert!((window.ctx.zoom_factor() - 1.5).abs() < 1e-6);
+    // The keys change the same size, and the page shows it.
+    window.key_press_modifiers(Modifiers::COMMAND, Key::Num0);
+    window.run_steps(3);
+    let size = window.get_by_role_and_label(egui::Role::ComboBox, "Size:");
+    assert_eq!(size.accesskit_node().value().as_deref(), Some("100 %"));
+
+    let page = window.ctx.content_rect();
+    for text in ["Settings", "Size:"] {
+        let place = window.get_by_label(text).rect();
+        assert!(page.contains_rect(place), "{text}: {place:?} in {page:?}");
+    }
+    // It scrolls to what is further down.
+    window.get_by_label("Close").scroll_to_me();
+    window.run_steps(20);
+    let place = window.get_by_label("Close").rect();
+    assert!(page.contains_rect(place), "{place:?} in {page:?}");
+    click(&mut window, "Close");
+    assert!(!app(&mut window).settings_page);
 }

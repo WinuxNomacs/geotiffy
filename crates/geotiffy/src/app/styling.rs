@@ -1,5 +1,6 @@
 //! The panel to choose the style of a layer in.
 
+use crate::app::keyboard::Following;
 use std::collections::HashMap;
 
 use eframe::egui::{self, ComboBox, DragValue, Key, RichText, Ui, vec2};
@@ -704,7 +705,7 @@ impl Styling {
             egui::ScrollArea::vertical()
                 .id_salt(("values", layer))
                 .max_height(320.0)
-                .show_rows(ui, height, count, |ui, rows| {
+                .show_rows_following(ui, height, count, |ui, rows| {
                     for index in rows {
                         let value = &mut values.values_mut()[index];
                         let text = value_name(info, band, value.value());
@@ -1404,8 +1405,8 @@ fn choose_rule(ui: &mut Ui, channels: &mut [Channel], is_byte: bool) {
 fn choose_where(ui: &mut Ui, channels: &mut [Channel], look_again: impl FnOnce()) {
     let mut within = channels[0].within;
     ui.horizontal_wrapped(|ui| {
-        ui.radio_value(&mut within, Within::File, "In the whole file");
-        ui.radio_value(&mut within, Within::View, "In what the map shows");
+        crate::app::look::radio_value(ui, &mut within, Within::File, "In the whole file");
+        crate::app::look::radio_value(ui, &mut within, Within::View, "In what the map shows");
     });
     if within == Within::View && channels[0].within == within {
         let hint = "The range stays as it is while the map moves, until you ask for it again";

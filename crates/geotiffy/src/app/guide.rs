@@ -323,7 +323,7 @@ fn choose_raster(
     }
     let mut clicked = None;
     for raster in all().filter(|it| !has_heights || it.shows_heights()) {
-        let choice = ui.radio(chosen == Some(raster.layer()), raster.name);
+        let choice = crate::app::look::radio(ui, chosen == Some(raster.layer()), raster.name);
         name(&choice, &format!("{what} {}", raster.name));
         if choice.clicked() {
             clicked = Some(raster.layer());

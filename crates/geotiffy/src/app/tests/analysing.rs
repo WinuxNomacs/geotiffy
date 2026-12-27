@@ -14,7 +14,7 @@ fn a_histogram_shows_below_the_map_and_follows_what_is_chosen() {
     let chart = window.get_by_label("Histogram of map, band 3: Red").rect();
     let after = app(&mut window).here.canvas;
     assert!(after.height() < before.height() && chart.top() >= after.bottom());
-    assert!(chart.height() > 100.0 && chart.bottom() < 700.0, "{chart}");
+    assert!(chart.height() > 100.0 && chart.bottom() < 733.0, "{chart}");
 
     choose(&mut window, "Band:", "4: NIR");
     let csv = save_chart(&mut window, &folder.path().join("counts.csv"));
@@ -776,9 +776,7 @@ fn what_is_not_ground_is_marked_in_a_new_layer_of_one_colour() {
     assert!(!can_write(&window));
     write_in(&mut window, "Widest building or tree:", "0");
     wait(&mut window, "what will be made", is_quiet);
-    window.get_by_label_contains(
-        "the widest thing on the ground has to be a number of metres above 0",
-    );
+    window.get_by_label_contains("the widest thing on the ground has to be a number above 0");
     assert!(!can_write(&window));
     write_in(&mut window, "Widest building or tree:", "36");
     wait(&mut window, "what will be made", is_quiet);
@@ -1163,7 +1161,7 @@ fn zones_are_the_polygons_of_a_file_or_the_values_of_a_layer() {
     click(&mut window, "Remove from the map");
     window.run_steps(2);
     assert!(window.query_by_label("30199").is_none());
-    window.get_by_label("There is no other layer");
+    window.get_by_label("There is no other layer: open the other file too");
     assert!(!is_enabled(&window, "Sum up"));
 }
 
@@ -1477,7 +1475,7 @@ fn a_volume_is_measured_inside_a_drawn_outline() {
     choose(&mut window, "Base:", "Lowest of the outline");
     assert_eq!(areas(&mut window), Some(1));
     choose(&mut window, "Base:", "Another layer");
-    window.get_by_label("There is no other layer");
+    window.get_by_label("There is no other layer: open the other file too");
     // The outline goes with the tool.
     choose(&mut window, "Tool:", "Histogram");
     assert_eq!(areas(&mut window), None);

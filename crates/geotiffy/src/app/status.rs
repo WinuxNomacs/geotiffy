@@ -1,6 +1,6 @@
 //! The bar below the map: where the pointer is, how large the map is shown, and in which coordinate system.
 
-use eframe::egui::{self, Align, Layout, Ui};
+use eframe::egui::{self, Align, Layout, TextStyle, Ui, vec2};
 use geotiffy_core::{Crs, Ruler};
 
 use super::layers::Action;
@@ -27,8 +27,13 @@ impl Status<'_> {
         };
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let crs = self.crs.map_or("no coordinate system", |crs| &crs.name);
+            // A long name leaves room for the place under the pointer.
+            let room = vec2(ui.available_width() * 0.5, ui.available_height());
+            let button = egui::Button::new(crs).small().truncate();
+            let layout = Layout::right_to_left(Align::Center);
             let button = ui
-                .add(egui::Button::new(crs).small().truncate())
+                .allocate_ui_with_layout(room, layout, |ui| ui.add(button))
+                .inner
                 .on_hover_text("The coordinate system of the map. Click to choose another.");
             name(&button, "Coordinate system of the map");
             if button.clicked() {
@@ -47,18 +52,28 @@ impl Status<'_> {
                 };
                 let degrees = self.ruler.and_then(|ruler| ruler.longitude_latitude(place));
                 // A map in degrees shows the same numbers twice.
-                if degrees != Some(place) {
-                    ui.label(place_text(place, view.scale));
-                }
-                if let Some(degrees) = degrees {
-                    if degrees != place {
+                let texts = [
+                    (degrees != Some(place)).then(|| place_text(place, view.scale)),
+                    degrees.map(degrees_text),
+                    self.height.map(|height| format!("height {height:.2}")),
+                ];
+                let mut is_first = true;
+                for text in texts.into_iter().flatten() {
+                    let font = TextStyle::Body.resolve(ui.style());
+                    let ink = ui.visuals().text_color();
+                    let width = ui
+                        .painter()
+                        .layout_no_wrap(text.clone(), font, ink)
+                        .size()
+                        .x;
+                    // What has no room is left out, so that nothing lies over the scale.
+                    if width + 16.0 > ui.available_width() {
+                        break;
+                    }
+                    if !std::mem::take(&mut is_first) {
                         ui.separator();
                     }
-                    ui.label(degrees_text(degrees));
-                }
-                if let Some(height) = self.height {
-                    ui.separator();
-                    ui.label(format!("height {height:.2}"));
+                    ui.label(text);
                 }
             });
         });

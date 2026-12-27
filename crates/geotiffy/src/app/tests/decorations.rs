@@ -90,13 +90,6 @@ fn decorations_chosen_in_the_panel_are_drawn_over_the_view_as_the_engine_places_
                 *drawn == *text && (rect.left() - (window_min.x + from.0)).abs() < 1.5
             })
             .unwrap_or_else(|| panic!("{text} is not drawn where it was placed"));
-        // Clear of the toolbar of the map, which lies over the top of the view.
-        if text == "Hills" || text == "N" {
-            assert!(
-                rect.top() > app(&mut window).toolbar.bottom(),
-                "{text} at {rect:?} is under the toolbar"
-            );
-        }
         // The north arrow's letter stands on the arrow, every other text on a box of its own.
         if text != "N" {
             assert!(

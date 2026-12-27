@@ -3,6 +3,7 @@
 //! the points that goes to each, and each point is drawn in the colour of its difference over the map, and over the ground
 //! in 3D.
 
+use crate::app::keyboard::{Following, in_row};
 use std::sync::Arc;
 
 use eframe::egui::{self, Color32, Rect, Stroke, Ui};
@@ -512,11 +513,12 @@ impl Surveying {
             value.map_or_else(|| "-".to_owned(), |value| rounded(differences.of(value), 3))
         };
         let height = ui.spacing().interact_size.y;
+        let list = ui.scope_id().with("rows of points");
         egui::ScrollArea::both()
             .id_salt("checked points")
             .max_height(height * 16.0)
             .auto_shrink([false, true])
-            .show_rows(ui, height, checked.order.len() + 1, |ui, rows| {
+            .show_rows_following(ui, height, checked.order.len() + 1, |ui, rows| {
                 let grid = egui::Grid::new("points").num_columns(titles.len());
                 grid.striped(true)
                     .min_row_height(height)
@@ -537,7 +539,9 @@ impl Surveying {
                                 Some(name) => name.to_string(),
                                 None => format!("Point {}", index + 1),
                             };
-                            let link = ui.selectable_label(self.chosen == Some(index), name);
+                            let is_chosen = self.chosen == Some(index);
+                            let link =
+                                in_row(ui, list, row, |ui| ui.selectable_label(is_chosen, name));
                             if link.on_hover_text("Shows this point on the map").clicked() {
                                 self.chosen = Some(index);
                                 let (x, y) = point.place;

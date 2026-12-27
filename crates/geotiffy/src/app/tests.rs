@@ -24,12 +24,14 @@ mod decorations;
 mod densities;
 mod designer;
 mod editing;
+mod every_stop;
 mod exporting;
 mod file_layers;
 mod groups;
 mod guide;
 mod indices;
 mod interpolating;
+mod keyboard;
 mod layouts;
 mod live;
 mod map;
@@ -60,7 +62,7 @@ fn stop_at_id_clashes(context: &egui::Context) {
 
 fn window() -> Window {
     let mut window = Harness::builder()
-        .with_size([1000.0, 700.0])
+        .with_size([1000.0, 733.0])
         .with_step_dt(1.0 / 60.0)
         .build_ui_state(
             |ui, app: &mut Option<App>| {

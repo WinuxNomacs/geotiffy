@@ -1,5 +1,6 @@
 //! The map itself, with what lies on top of it.
 
+use crate::app::keyboard::{self, Following};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -19,6 +20,9 @@ use super::{
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
 const VECTOR_UNITS: f64 = 2048.0;
+
+/// The map is at least this wide, or the panels on the left make room for it.
+pub(super) const LEAST_WIDTH: f32 = 280.0;
 
 /// The panels that the menu "View" opens and closes.
 const VIEW_PANELS: [(&str, usize, &str); 3] = [
@@ -40,8 +44,8 @@ const VIEW_PANELS: [(&str, usize, &str); 3] = [
 ];
 
 impl App {
-    /// The views of the map, with what lies over them all: the toolbar, the credits, the messages.
-    pub(super) fn show_map(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
+    /// The views of the map, with what lies over them all: the bar for 3D and comparing, the credits, the messages.
+    pub(super) fn show_map(&mut self, ui: &mut Ui) {
         let window = ui.max_rect();
         let context = ui.ctx().clone();
         let has_raster = |app: &Self| {
@@ -86,7 +90,7 @@ impl App {
                 None => {}
             }
         }
-        self.show_tools(&context, window, frame);
+        self.show_map_bar(&context, window);
         let credits = self.show_credits(&context, window);
         let above = window.with_max_y(window.bottom() - credits);
         self.show_messages(&context, above);
@@ -619,7 +623,7 @@ impl App {
         if self.drawing_other || ui.memory(|memory| memory.focused().is_some()) {
             return;
         }
-        let pressed = |key: Key| ui.input(|input| input.key_pressed(key));
+        let pressed = |key: Key| keyboard::is_pressed_alone(ui, key);
         let step = window.width().min(window.height()) / 4.0;
         for (key, by) in [
             (Key::ArrowLeft, vec2(step, 0.0)),
@@ -685,46 +689,59 @@ impl App {
         view.scale = position.pixel_size * f64::from(context.pixels_per_point());
     }
 
-    pub(super) fn show_tools(
-        &mut self,
-        context: &egui::Context,
-        window: Rect,
-        frame: Option<&eframe::Frame>,
-    ) {
-        let tools = egui::Area::new(Id::unique("tools"))
+    /// The bar across the top of the window. It goes on in another row when the window is narrow.
+    pub(super) fn show_toolbar(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
+        egui::Panel::top("toolbar").resizable(false).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| self.show_buttons(ui, frame));
+        });
+    }
+
+    /// Over the map, while two layers are compared in the view in use, or it is in 3D.
+    fn show_map_bar(&mut self, context: &egui::Context, window: Rect) {
+        self.map_bar = Rect::NOTHING;
+        if self.here.comparing.is_none() && self.here.scene.is_none() {
+            return;
+        }
+        let bar = egui::Area::new(Id::unique("bar over the map"))
             .fixed_pos(window.min + vec2(8.0, 8.0))
             .constrain(false)
             .show(context, |ui| {
-                // Goes on in another row when the window is narrow.
                 ui.set_max_width((window.width() - 32.0).max(80.0));
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| self.show_buttons(ui, frame))
-                });
+                if self.here.scene.is_some() {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| self.show_3d_settings(ui));
+                    });
+                }
                 if self.here.comparing.is_some() {
                     egui::Frame::popup(ui.style()).show(ui, |ui| self.show_comparing(ui));
                 }
             });
+        self.map_bar = bar.response.rect;
         if let Some(comparing) = &mut self.here.comparing {
-            comparing.covered = tools.response.rect.bottom() - window.top();
+            comparing.covered = self.map_bar.bottom() - window.top();
         }
-        self.toolbar = tools.response.rect;
     }
 
     fn show_file_menu(&mut self, ui: &mut Ui, frame: Option<&eframe::Frame>) {
         let context = ui.ctx().clone();
         let has_layers = !self.map.layers().is_empty();
-        let item = |ui: &mut Ui, text: &str, is_possible: bool, hint: &str| {
-            let clicked = (ui.add_enabled(is_possible, egui::Button::new(text)))
-                .on_hover_text(hint)
-                .clicked();
+        let item_with = |ui: &mut Ui, text: &str, keys: &str, is_possible: bool, hint: &str| {
+            let button = egui::Button::new(text).shortcut_text(keys);
+            let button = ui.add_enabled(is_possible, button);
+            // Without the keys.
+            name(&button, text);
+            let clicked = button.on_hover_text(hint).clicked();
             if clicked {
                 ui.close();
             }
             clicked
         };
+        let item = |ui: &mut Ui, text: &str, is_possible: bool, hint: &str| {
+            item_with(ui, text, "", is_possible, hint)
+        };
         let keys = shortcut(&context, Modifiers::COMMAND, Key::O);
-        let hint = format!("Add files as layers, or open a project in place of the map ({keys})");
-        if item(ui, "Open", self.asking.is_none(), &hint) {
+        let hint = "Add files as layers, or open a project in place of the map";
+        if item_with(ui, "Open", &keys, self.asking.is_none(), hint) {
             self.ask_for_files(&context, frame);
         }
         let recent = self.recent.clone();
@@ -736,7 +753,7 @@ impl App {
                 }
             });
         });
-        let can_save = has_layers && self.saving_project.is_none() && !self.is_opening_project();
+        let can_save = self.can_save_project();
         let hint = match &self.project {
             Some(current) => format!("Save the map as {}", current.file.display()),
             None => {
@@ -744,15 +761,13 @@ impl App {
                     .into()
             }
         };
-        if item(ui, "Save project", can_save, &hint) {
+        let keys = shortcut(&context, Modifiers::COMMAND, Key::S);
+        if item_with(ui, "Save project", &keys, can_save, &hint) {
             self.save_project(false, None, &context, frame);
         }
-        if item(
-            ui,
-            "Save project as",
-            can_save,
-            "Save the map as a new project",
-        ) {
+        let keys = shortcut(&context, Modifiers::COMMAND | Modifiers::SHIFT, Key::S);
+        let hint = "Save the map as a new project";
+        if item_with(ui, "Save project as", &keys, can_save, hint) {
             self.save_project(true, None, &context, frame);
         }
         let can_empty = has_layers || self.project.is_some();
@@ -850,10 +865,6 @@ impl App {
         Popup::menu(&view).show(|ui| self.show_view_menu(ui));
         view.on_hover_text("Bookmarks, a small map of everything, decorations and the background");
         background::choose_colour(ui, &mut self.background);
-        if has_map && self.here.scene.is_some() {
-            ui.separator();
-            self.show_3d_settings(ui);
-        }
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);
         if self.moving.is_some()
             || self.saving.as_ref().is_some_and(is_writing)
@@ -949,7 +960,7 @@ impl App {
                 egui::ScrollArea::vertical()
                     .max_height((window.height() * 0.4).max(60.0))
                     .stick_to_bottom(true)
-                    .show(ui, |ui| {
+                    .show_following(ui, |ui| {
                         for (index, message) in self.messages.iter().enumerate() {
                             egui::Frame::popup(ui.style()).show(ui, |ui| {
                                 ui.horizontal_top(|ui| {
@@ -986,16 +997,24 @@ fn show_hint(context: &egui::Context, window: Rect, recent: &[PathBuf]) -> Optio
             egui::Frame::popup(ui.style())
                 .inner_margin(16.0)
                 .show(ui, |ui| {
-                    ui.add(egui::Label::new(text).extend());
-                    ui.add_space(12.0);
-                    ui.weak("Or start with a job:");
-                    let job = guide::choose(ui).map(Hinted::Job);
-                    if recent.is_empty() {
-                        return job;
-                    }
-                    ui.add_space(12.0);
-                    ui.weak("Opened last:");
-                    job.or(show_recent(ui, recent).map(Hinted::File))
+                    // It stays between the panels, however little room they leave.
+                    let room = (window.size() - vec2(48.0, 48.0)).max(vec2(120.0, 80.0));
+                    ui.set_max_width(room.x);
+                    let whole = egui::ScrollArea::vertical().max_height(room.y);
+                    whole
+                        .show_following(ui, |ui| {
+                            ui.add(egui::Label::new(text).wrap());
+                            ui.add_space(12.0);
+                            ui.weak("Or start with a job:");
+                            let job = guide::choose(ui).map(Hinted::Job);
+                            if recent.is_empty() {
+                                return job;
+                            }
+                            ui.add_space(12.0);
+                            ui.weak("Opened last:");
+                            job.or(show_recent(ui, recent).map(Hinted::File))
+                        })
+                        .inner
                 })
                 .inner
         })

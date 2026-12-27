@@ -1,6 +1,7 @@
 //! The panel "Table": the features of a vector layer as rows, sorted by a column and filtered by an expression, and which of
 //! them are selected. Only the rows in sight are drawn, so a layer of a million features scrolls as one of ten does.
 
+use crate::app::keyboard::Following;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -23,6 +24,12 @@ use super::vectors::VectorShown;
 
 /// The height of a row, and of the titles of the columns.
 const ROW: f32 = 18.0;
+
+/// So many rows are seen at least. When there is no room for them, the panel scrolls.
+const LEAST_ROWS: f32 = 4.0;
+
+/// Of the button beside the title of a column while the features are edited.
+const MORE_WIDTH: f32 = 20.0;
 
 /// The width of the column with the numbers of the features.
 const NUMBERS: f32 = 56.0;
@@ -260,6 +267,8 @@ pub struct Table {
     /// Why the expression cannot be used.
     problem: Option<String>,
     pub combine: Combine,
+    /// Whether what selects features is shown, once the user has said so.
+    shows_selecting: Option<bool>,
     pub picking: Option<Picking>,
     /// Features being selected by the expression or by location: of which layer, and how they are combined.
     selecting: Option<(LayerId, Combine, Job<Picked>)>,
@@ -322,6 +331,7 @@ impl Table {
             problem: None,
             combine: Combine::Replace,
             picking: None,
+            shows_selecting: None,
             selecting: None,
             locating: Locating {
                 test: Relation::Intersects,
@@ -385,6 +395,23 @@ impl Table {
         vectors: &mut HashMap<LayerId, VectorShown>,
         actions: &mut Vec<Action>,
     ) {
+        let height = ui.available_height();
+        // In a low or narrow window what is above the rows leaves no room for them.
+        let whole = egui::ScrollArea::vertical().id_salt("table whole");
+        whole.auto_shrink([false, false]).show_following(ui, |ui| {
+            self.show_whole(ui, height, map, vectors, actions);
+        });
+    }
+
+    fn show_whole(
+        &mut self,
+        ui: &mut Ui,
+        room: f32,
+        map: &Map,
+        vectors: &mut HashMap<LayerId, VectorShown>,
+        actions: &mut Vec<Action>,
+    ) {
+        let top = ui.cursor().top();
         let layers: Vec<(LayerId, &str)> = (map.layers().iter())
             .filter(|layer| matches!(layer.data, LayerData::Vector(_)))
             .filter(|layer| vectors.contains_key(&layer.id()))
@@ -435,6 +462,9 @@ impl Table {
         };
         self.work_out(&asked, &features, &vector.selected, ui.ctx());
 
+        // The rows come first where there is little room, as below what edits them.
+        let has_room = vector.edits.is_none() && ui.available_width() > 640.0;
+        let shows_selecting = self.shows_selecting.unwrap_or(has_room);
         let context = ui.ctx().clone();
         ui.horizontal_wrapped(|ui| {
             let label = ui.label("Layer:");
@@ -503,126 +533,132 @@ impl Table {
             {
                 actions.push(Action::StartEditingFeatures(layer));
             }
+            let button = egui::Button::new("Select features").selected(shows_selecting);
+            let hint = "Select on the map, by an expression, or by where features lie";
+            if ui.add(button).on_hover_text(hint).clicked() {
+                self.shows_selecting = Some(!shows_selecting);
+            }
         });
         if let Some(edits) = &vector.edits {
             self.show_editing(ui, layer, &features, (edits, &vector.selected), actions);
         }
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Pick on the map:");
-            for (by, text, hint) in [
-                (
-                    PickBy::Click,
-                    "Click",
-                    "Select by clicking on a feature. Ctrl adds to the selection, Shift takes out of it",
-                ),
-                (
-                    PickBy::Rectangle,
-                    "Rectangle",
-                    "Select the features in a rectangle: click two opposite corners",
-                ),
-                (
-                    PickBy::Polygon,
-                    "Polygon",
-                    "Select the features in an outline: click its corners, double-click or Enter to finish",
-                ),
-            ] {
-                let is_chosen = (self.picking.as_ref()).is_some_and(|picking| picking.by == by);
-                let button = ui
-                    .add(egui::Button::new(text).selected(is_chosen))
-                    .on_hover_text(hint);
-                name(&button, &format!("Pick on the map: {text}"));
-                if button.clicked() {
-                    self.picking = (!is_chosen).then(|| Picking::new(by));
+        if shows_selecting {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Pick on the map:");
+                for (by, text, hint) in [
+                    (
+                        PickBy::Click,
+                        "Click",
+                        "Select by clicking on a feature. Ctrl adds to the selection, Shift takes out of it",
+                    ),
+                    (
+                        PickBy::Rectangle,
+                        "Rectangle",
+                        "Select the features in a rectangle: click two opposite corners",
+                    ),
+                    (
+                        PickBy::Polygon,
+                        "Polygon",
+                        "Select the features in an outline: click its corners, double-click or Enter to finish",
+                    ),
+                ] {
+                    let is_chosen = (self.picking.as_ref()).is_some_and(|picking| picking.by == by);
+                    let button = ui
+                        .add(egui::Button::new(text).selected(is_chosen))
+                        .on_hover_text(hint);
+                    name(&button, &format!("Pick on the map: {text}"));
+                    if button.clicked() {
+                        self.picking = (!is_chosen).then(|| Picking::new(by));
+                    }
                 }
-            }
-            let label = ui.label("Picked features");
-            egui::ComboBox::from_id_salt("table combine")
-                .selected_text(self.combine.text())
-                .show_ui(ui, |ui| {
-                    for how in Combine::ALL {
-                        ui.selectable_value(&mut self.combine, how, how.text());
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-        });
-        ui.horizontal_wrapped(|ui| {
-            let field = egui::TextEdit::singleline(&mut self.expression)
-                .hint_text("field = 'south' and $area > 1000")
-                .desired_width(260.0);
-            let field = ui.add(field).on_hover_text(
-                "Columns by their names, texts in single quotes, and $area, $length, $perimeter, $x and $y",
-            );
-            name_field(&field, "Expression", &self.expression);
-            let is_typed = !self.expression.trim().is_empty();
-            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            let select = ui
-                .add_enabled(is_typed, egui::Button::new("Select"))
-                .on_hover_text("Select the features for which the expression is true");
-            if is_typed && (select.clicked() || entered) {
-                self.select(layer, features.clone(), &context);
-            }
-            let filter = ui
-                .add_enabled(is_typed, egui::Button::new("Filter"))
-                .on_hover_text("Show only the rows for which the expression is true");
-            if filter.clicked() {
-                self.filter = Some(self.expression.trim().to_owned());
-                self.problem = None;
-            }
-            if self.filter.is_some() && ui.button("Show all").clicked() {
-                self.filter = None;
-                self.problem = None;
-            }
-            if self.working.is_some() || self.selecting.is_some() {
-                ui.spinner();
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label("Those that");
-            let locating = &mut self.locating;
-            egui::ComboBox::from_id_salt("table location test")
-                .selected_text(test_text(locating.test))
-                .show_ui(ui, |ui| {
-                    for test in Relation::ALL {
-                        ui.selectable_value(&mut locating.test, test, test_text(test));
-                    }
-                })
-                .response
-                .labelled_by(label.id);
-            let by_name = (layers.iter()).find(|(id, _)| *id == by);
-            let mut picked = by;
-            let list = egui::ComboBox::from_id_salt("table location layer")
-                .selected_text(by_name.map_or("", |(_, name)| *name))
-                .width(140.0)
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (id, name) in &layers {
-                        ui.selectable_value(&mut picked, *id, *name);
-                    }
-                })
-                .response;
-            name(&list, "The other layer");
-            if picked != by {
-                locating.by = Some(picked);
-            }
-            let text = match by_selected {
-                1 => "its selected one".to_owned(),
-                0 => "its selected ones".to_owned(),
-                count => format!("its {count} selected"),
-            };
-            let only_selected = &mut locating.only_selected;
-            ui.add_enabled_ui(by_selected > 0, |ui| ui.checkbox(only_selected, text))
-                .response
-                .on_hover_text("Only the features selected in the other layer");
-            let select = ui
-                .button("Select")
-                .on_hover_text("Select the features that lie so against those of the other layer");
-            name(&select, "Select by location");
-            if select.clicked() {
-                locating.is_asked = true;
-                ui.ctx().request_repaint();
-            }
-        });
+                let label = ui.label("Picked features");
+                egui::ComboBox::from_id_salt("table combine")
+                    .selected_text(self.combine.text())
+                    .show_ui(ui, |ui| {
+                        for how in Combine::ALL {
+                            ui.selectable_value(&mut self.combine, how, how.text());
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+            });
+            ui.horizontal_wrapped(|ui| {
+                let field = egui::TextEdit::singleline(&mut self.expression)
+                    .hint_text("field = 'south' and $area > 1000")
+                    .desired_width(260.0);
+                let field = ui.add(field).on_hover_text(
+                    "Columns by their names, texts in single quotes, and $area, $length, $perimeter, $x and $y",
+                );
+                name_field(&field, "Expression", &self.expression);
+                let is_typed = !self.expression.trim().is_empty();
+                let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                let select = ui
+                    .add_enabled(is_typed, egui::Button::new("Select"))
+                    .on_hover_text("Select the features for which the expression is true");
+                if is_typed && (select.clicked() || entered) {
+                    self.select(layer, features.clone(), &context);
+                }
+                let filter = ui
+                    .add_enabled(is_typed, egui::Button::new("Filter"))
+                    .on_hover_text("Show only the rows for which the expression is true");
+                if filter.clicked() {
+                    self.filter = Some(self.expression.trim().to_owned());
+                    self.problem = None;
+                }
+                if self.filter.is_some() && ui.button("Show all").clicked() {
+                    self.filter = None;
+                    self.problem = None;
+                }
+                if self.working.is_some() || self.selecting.is_some() {
+                    ui.spinner();
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                let label = ui.label("Those that");
+                let locating = &mut self.locating;
+                egui::ComboBox::from_id_salt("table location test")
+                    .selected_text(test_text(locating.test))
+                    .show_ui(ui, |ui| {
+                        for test in Relation::ALL {
+                            ui.selectable_value(&mut locating.test, test, test_text(test));
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
+                let by_name = (layers.iter()).find(|(id, _)| *id == by);
+                let mut picked = by;
+                let list = egui::ComboBox::from_id_salt("table location layer")
+                    .selected_text(by_name.map_or("", |(_, name)| *name))
+                    .width(140.0)
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for (id, name) in &layers {
+                            ui.selectable_value(&mut picked, *id, *name);
+                        }
+                    })
+                    .response;
+                name(&list, "The other layer");
+                if picked != by {
+                    locating.by = Some(picked);
+                }
+                let text = match by_selected {
+                    1 => "its selected one".to_owned(),
+                    0 => "its selected ones".to_owned(),
+                    count => format!("its {count} selected"),
+                };
+                let only_selected = &mut locating.only_selected;
+                ui.add_enabled(by_selected > 0, egui::Checkbox::new(only_selected, text))
+                    .on_hover_text("Only the features selected in the other layer");
+                let select = ui.button("Select").on_hover_text(
+                    "Select the features that lie so against those of the other layer",
+                );
+                name(&select, "Select by location");
+                if select.clicked() {
+                    locating.is_asked = true;
+                    ui.ctx().request_repaint();
+                }
+            });
+        }
         if let Some(problem) = &self.problem {
             warning(ui, problem);
         }
@@ -647,7 +683,8 @@ impl Table {
             true => ROW + 4.0,
             false => 0.0,
         };
-        let height = (ui.available_height() - summary_height).max(ROW * 3.0);
+        let left = room - (ui.cursor().top() - top) - summary_height;
+        let height = left.max(ROW * LEAST_ROWS);
         let editing = (vector.edits.as_ref()).map(|edits| (layer, edits.is_working()));
         ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
             let file = vector.version.file;
@@ -808,7 +845,7 @@ impl Table {
         egui::ScrollArea::horizontal()
             .id_salt("table across")
             .auto_shrink([false, false])
-            .show(ui, |ui| {
+            .show_following(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let (titles, _) = ui.allocate_exact_size(vec2(whole, ROW + 2.0), Sense::hover());
                 let painter = ui.painter();
@@ -838,20 +875,38 @@ impl Table {
                         });
                         self.summarised = Some(column);
                     }
+                    let mut room = cell.shrink2(vec2(2.0, 0.0));
                     if let Some((layer, is_working)) = editing {
-                        if response.secondary_clicked() {
+                        // The same menu at a right click on the title, and behind a button that keys reach.
+                        let place = room.with_min_x(room.right() - MORE_WIDTH);
+                        room.max.x = place.left();
+                        // A child of its own takes no room from the rows below.
+                        let place = place.shrink2(vec2(0.0, 2.0));
+                        let mut beside = ui.new_child(
+                            egui::UiBuilder::new()
+                                .id_salt(("more", column))
+                                .max_rect(place),
+                        );
+                        beside.spacing_mut().button_padding.x = 2.0;
+                        let more = beside.put(place, egui::Button::new("...").small());
+                        name(&more, &format!("Change the column {title}"));
+                        if response.secondary_clicked() || more.clicked() {
                             self.typing.renaming = described.name.clone();
                         }
                         let typing = &mut self.typing;
-                        response.context_menu(|ui| {
+                        let mut show = |ui: &mut Ui| {
                             let step = column_menu(ui, column, &mut typing.renaming, is_working);
                             if let Some(step) = step {
                                 actions.push(Action::EditFeatures(layer, step));
                                 ui.close();
                             }
-                        });
+                        };
+                        response.context_menu(&mut show);
+                        egui::Popup::menu(&more)
+                            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                            .show(&mut show);
                     }
-                    let painter = ui.painter().with_clip_rect(cell.shrink2(vec2(2.0, 0.0)));
+                    let painter = ui.painter().with_clip_rect(room);
                     if response.hovered() {
                         painter.rect_filled(cell, 0.0, ui.visuals().widgets.hovered.weak_bg_fill);
                     }
@@ -887,7 +942,7 @@ impl Table {
                 egui::ScrollArea::vertical()
                     .id_salt("table down")
                     .auto_shrink([false, false])
-                    .show_rows(ui, ROW, rows.len(), |ui, range| {
+                    .show_rows_following(ui, ROW, rows.len(), |ui, range| {
                         ui.spacing_mut().item_spacing.y = 0.0;
                         for index in range {
                             let row = rows[index];
@@ -996,8 +1051,8 @@ impl Table {
         let columns = &features.info().columns;
         let widths: Vec<f32> = (0..columns.len())
             .map(|column| {
-                // With room for the mark of the column sorted by.
-                let title = measure(shown_name(&columns[column].name)) + 14.0;
+                // With room for the mark of the column sorted by, and for the button of its menu.
+                let title = measure(shown_name(&columns[column].name)) + 14.0 + MORE_WIDTH;
                 let entries = (rows.iter().take(MEASURED_ROWS))
                     .filter_map(|&row| entry_text(features, row, column))
                     .map(|(text, _)| measure(text));
@@ -1099,7 +1154,7 @@ impl Table {
             Some(Err(problem)) => warning(ui, problem),
             None if features.is_empty() => {}
             None => {
-                ui.weak("Double-click a cell to change it, or right-click the name of a column.");
+                ui.weak("Double-click a cell to change it, or press \"...\" beside the name of a column.");
             }
         }
     }

@@ -1,5 +1,6 @@
 //! "About this file" in the menu of a raster layer: what `geotiffy info` says about it, and how it was made when it says.
 
+use crate::app::keyboard::Following;
 use eframe::egui::{self, Id};
 use geotiffy_core::{LayerData, LayerId, MadeBy, Raster, RasterInfo};
 
@@ -135,7 +136,7 @@ impl App {
             ui.heading(format!("About {}", about.name));
             egui::ScrollArea::vertical()
                 .max_height((room.y - 200.0).max(120.0))
-                .show(ui, |ui| {
+                .show_following(ui, |ui| {
                     egui::Grid::new("about this file")
                         .num_columns(2)
                         .striped(true)

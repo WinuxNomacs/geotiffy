@@ -220,7 +220,7 @@ impl Stockpiles {
         let mut is_chosen = false;
         for layer in layers {
             let of_layer = Piles::Layer(layer.layer);
-            let choice = ui.radio(piles == Some(of_layer), &layer.name);
+            let choice = crate::app::look::radio(ui, piles == Some(of_layer), &layer.name);
             name(&choice, &format!("Piles {}", layer.name));
             if choice.clicked() {
                 self.piles = Some(of_layer);

@@ -21,6 +21,7 @@ use crate::error::{Error, Result};
 use crate::gaps::Gaps;
 use crate::identify::number_text;
 use crate::job::OnProgress;
+use crate::measures::length_in_both;
 use crate::raster::{Raster, Window};
 use crate::relief::{Ground, metres_of};
 use crate::task::values_of;
@@ -68,12 +69,12 @@ impl GroundFilter {
         let is_length = |value: f64| value.is_finite() && value > 0.0;
         if !is_length(self.cell) {
             return Err(Error::new(
-                "the cells have to be a number of metres above 0",
+                "the size of the cells has to be a number above 0",
             ));
         }
         if !is_length(self.window) {
             return Err(Error::new(
-                "the widest thing on the ground has to be a number of metres above 0",
+                "the widest thing on the ground has to be a number above 0",
             ));
         }
         if !is_length(self.slope) {
@@ -83,7 +84,7 @@ impl GroundFilter {
         }
         if !(self.threshold.is_finite() && self.threshold >= 0.0) {
             return Err(Error::new(
-                "the height above the ground has to be a number of metres from 0",
+                "the height above the ground has to be a number from 0",
             ));
         }
         if !(self.scalar.is_finite() && self.scalar >= 0.0) {
@@ -169,9 +170,9 @@ impl Provisional {
         if cells > MOST_CELLS {
             let larger = filter.cell * (cells as f64 / MOST_CELLS as f64).sqrt();
             return Err(Error::new(format!(
-                "cells of {} m are too many for a file this large: choose cells of {} m or more",
-                number_text(filter.cell),
-                number_text(larger.ceil())
+                "cells of {} are too many for a file this large: choose cells of {} or more",
+                length_in_both(filter.cell, f64::round),
+                length_in_both(larger.ceil(), f64::ceil)
             )));
         }
         let lengths = (wide as f64 * across, high as f64 * down);

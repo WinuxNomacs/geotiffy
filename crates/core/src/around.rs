@@ -6,6 +6,7 @@
 //! median and the most common value are kept up to date as the circle moves along a row, in a tree of the ranks of the values.
 
 use crate::error::{Error, Result};
+use crate::measures::length_in_both;
 use crate::numbers::Numbers;
 use crate::raster::{Raster, Window};
 use crate::relief::{Ground, Steps};
@@ -170,18 +171,18 @@ impl Neighbourhood {
         let side = across.min(down);
         if within < side * (1.0 - 1e-9) {
             return Err(Error::new(format!(
-                "the distance is less than the side of a pixel, {} m",
-                crate::identify::number_text((side * 100.0).round() / 100.0)
+                "the distance is less than the side of a pixel, {}",
+                length_in_both((side * 100.0).round() / 100.0, f64::ceil)
             )));
         }
         let farthest = self.reach_in_rows();
         if farthest > FARTHEST_AROUND {
             let most = within * FARTHEST_AROUND as f64 / farthest as f64;
             return Err(Error::new(format!(
-                "within {} m the circle would reach {farthest} pixels on each side, and it reaches at most {FARTHEST_AROUND}: \
-                 choose at most {} m, or make the pixels larger first",
-                crate::identify::number_text(within),
-                crate::identify::number_text(most.floor())
+                "within {} the circle would reach {farthest} pixels on each side, and it reaches at most {FARTHEST_AROUND}: \
+                 choose at most {}, or make the pixels larger first",
+                length_in_both(within, f64::round),
+                length_in_both(most.floor(), f64::floor)
             )));
         }
         Ok(())

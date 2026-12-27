@@ -800,7 +800,7 @@ fn spikes_are_the_pixels_far_from_the_median_around_them_and_are_filled_as_gdal_
                 row: 10,
             },
             spiky.clone(),
-            "no pixel stands out by more than 5 from the median within 25 m",
+            "no pixel stands out by more than 5 from the median within 25 m (82.02 ft)",
         ),
     ] {
         let refused = failure(&mut editing, &self::change(spot, change));

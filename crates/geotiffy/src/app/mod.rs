@@ -26,10 +26,12 @@ mod helper_window;
 mod identify;
 mod interpolating;
 mod jobs;
+mod keyboard;
 mod labels;
 mod layers;
 mod legend;
 mod limits;
+mod look;
 #[cfg(target_os = "macos")]
 mod macos;
 mod making;
@@ -314,8 +316,9 @@ struct App {
     second: Option<views::Second>,
     /// While the view that is not in use is drawn, which takes no keys.
     drawing_other: bool,
-    /// Where the toolbar of the map was in the last frame, which the bars of the views keep clear of.
-    toolbar: Rect,
+    /// Where the bar over the map was in the last frame, which the bars of the views keep clear of. It is there in 3D, and while
+    /// two layers are compared.
+    map_bar: Rect,
     last_number: u64,
 
     waiting: VecDeque<PathBuf>,
@@ -381,8 +384,10 @@ struct App {
     moving: Option<(Crs, Job<Vec<Moved>>)>,
 
     panels: [Panel; PANELS],
+    left_side: panels::LeftSide,
     /// Those of the last frame, for what is drawn while they are being shown.
     panels_open: [bool; PANELS],
+    focus: keyboard::Focus,
     /// A panel that a button of the toolbar opens or closes, once the panels are back from being drawn.
     toggling: Option<usize>,
     styling: Styling,
@@ -506,6 +511,7 @@ const PANELS: usize = 12;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
+const RESULTS: usize = 1;
 const STYLE: usize = 2;
 const EXPORT: usize = 3;
 const ANALYSE: usize = 4;
@@ -590,6 +596,7 @@ impl App {
     fn new(context: &egui::Context) -> Self {
         // A list opens as tall as `choice` lets it, where the window has room: egui first measures it within this size.
         context.all_styles_mut(|style| style.spacing.default_area_size.y = 720.0);
+        look::set(context);
         App {
             map: Map::default(),
             chosen: None,
@@ -613,7 +620,8 @@ impl App {
             here: MapView::default(),
             second: None,
             drawing_other: false,
-            toolbar: Rect::NOTHING,
+            map_bar: Rect::NOTHING,
+            left_side: panels::LeftSide::default(),
             last_number: 0,
             waiting: VecDeque::new(),
             looks_waiting: HashMap::new(),
@@ -659,6 +667,7 @@ impl App {
                 Panel::closed("Job"),
             ],
             panels_open: [false; PANELS],
+            focus: keyboard::Focus::default(),
             toggling: None,
             styling: Styling::default(),
             exporting: Exporting::new(),
@@ -736,10 +745,11 @@ impl App {
             .exact_size(status::HEIGHT)
             .show(ui, |ui| ui.max_rect())
             .inner;
+        self.follow_panels(&context);
+        self.show_toolbar(ui, frame);
         let window = ui.available_rect_before_wrap();
         let mut actions = Vec::new();
         let mut panels = std::mem::replace(&mut self.panels, [""; PANELS].map(Panel::new));
-        self.panels_open = panels.each_ref().map(|panel| panel.is_open);
         if !self.panels_open[EXPORT] {
             self.exporting.making.rest();
         }
@@ -767,13 +777,22 @@ impl App {
         }
         panels[LAYERS].submenus[0].1 = self.basemap_choices();
         panels[LAYERS].submenus[1].1 = new_layer::CHOICES.map(|(text, _)| text.to_owned()).to_vec();
-        panels::show_docked(ui, &mut panels, &mut |index, ui| {
+        // The page "Layouts" has lists on both sides of its own.
+        let least = match self.designer.is_open {
+            true => designer::LEAST_WIDTH,
+            false => canvas::LEAST_WIDTH,
+        };
+        let mut left_side = std::mem::take(&mut self.left_side);
+        left_side.telling = (!self.designer.is_open && self.has_results()).then_some(RESULTS);
+        left_side.make_room(ui, &panels, least, self.designer.is_open);
+        panels::show_docked(ui, &mut panels, &mut left_side, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
         });
         egui::CentralPanel::no_frame().show(ui, |ui| match self.designer.is_open {
             true => self.show_designer(ui, frame),
-            false => self.show_map(ui, frame),
+            false => self.show_map(ui),
         });
+        self.left_side = left_side;
         panels::show_floating(&context, window, &mut panels, &mut |index, ui| {
             self.show_panel(index, ui, &mut actions);
         });
@@ -823,8 +842,11 @@ impl App {
         self.show_settings_page(&context);
         self.show_about_file(&context);
         self.show_basemap_windows(&context);
+        // Before those for edits, which would take it for theirs.
+        self.save_project_by_key(true, &context, frame);
         actions.extend(self.editing_key(&context));
         actions.extend(self.feature_editing_key(&context));
+        self.save_project_by_key(false, &context, frame);
         self.use_clipboard(&context);
         for action in actions {
             self.act(action, &context, frame);
@@ -832,9 +854,31 @@ impl App {
         if context.input(|input| input.modifiers.command && input.key_pressed(Key::O)) {
             self.ask_for_files(&context, frame);
         }
+        self.focus.settle(&context);
         self.had_keys = context
             .memory(|memory| memory.focused().is_some() || memory.top_modal_layer().is_some())
             || egui::Popup::is_any_open(&context);
+    }
+
+    /// What was opened or closed in the last frame.
+    fn follow_panels(&mut self, context: &egui::Context) {
+        let were_open = self.panels_open;
+        // At the start those that are always open are no news.
+        let is_first = !were_open[LAYERS];
+        self.panels_open = self.panels.each_ref().map(|panel| panel.is_open);
+        let opener = self.focus.opener(context);
+        for (panel, was_open) in self.panels.iter_mut().zip(were_open) {
+            match (was_open, panel.is_open) {
+                (false, true) if !is_first => {
+                    panel.opened(opener);
+                    if panel.place == panels::Place::Left {
+                        self.left_side.open();
+                    }
+                }
+                (true, false) => panel.closed_again(context),
+                _ => {}
+            }
+        }
     }
 
     /// Whether Escape, Enter and Backspace are for the map. A field that they end, or a list that they close, has let go of them
@@ -887,7 +931,7 @@ impl App {
 
     fn show_panel(&mut self, index: usize, ui: &mut Ui, actions: &mut Vec<Action>) {
         match index {
-            1 => return self.show_results(ui, actions),
+            RESULTS => return self.show_results(ui, actions),
             STYLE => {
                 let finding = self.finding.iter().map(|(layer, _)| layer);
                 let finding: Vec<_> = finding
@@ -1025,6 +1069,13 @@ impl App {
     /// Whether a panel is open that shows what the analysis finds.
     fn is_analysing(&self) -> bool {
         self.panels_open[ANALYSE] || self.panels_open[JOB] || self.panels_open[CHART]
+    }
+
+    /// Whether the panel "Results" has more to show than how to get one.
+    fn has_results(&self) -> bool {
+        self.analysing.summing.has_results()
+            || (self.here.measuring.is_some() && self.here.measured.is_some())
+            || self.identified.is_some()
     }
 
     fn show_results(&self, ui: &mut Ui, actions: &mut Vec<Action>) {

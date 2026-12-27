@@ -1,3 +1,4 @@
+use crate::app::keyboard::{self, Following};
 use eframe::egui::{
     self, Align, Color32, CursorIcon, Id, Layout, Pos2, Rect, RichText, Sense, Ui, Vec2, vec2,
 };
@@ -24,6 +25,9 @@ const HEIGHT: f32 = 220.0;
 /// A panel at a side is at least this high. When there is no room for all, the side scrolls.
 const LOWEST: f32 = 130.0;
 
+/// Of the strip that the panels on the left fold to.
+const STRIP_WIDTH: f32 = 26.0;
+
 /// The room for the buttons at the end of a title.
 const BUTTONS_WIDTH: f32 = 56.0;
 
@@ -46,6 +50,12 @@ pub struct Panel {
     is_drawn: bool,
     /// From the corner of the panel to the pointer that moves it.
     held: Option<Vec2>,
+    /// Where the focus was when a key opened it.
+    opener: Option<Id>,
+    /// Its title gets the focus as soon as it is drawn.
+    takes_focus: bool,
+    /// Something in it has the focus.
+    holds_focus: bool,
 }
 
 impl Panel {
@@ -66,6 +76,24 @@ impl Panel {
             fills: false,
             is_drawn: false,
             held: None,
+            opener: None,
+            takes_focus: false,
+            holds_focus: false,
+        }
+    }
+
+    /// It has just been opened, by a key when there is an `opener`: then the focus goes to its title, and Tab from there into it.
+    pub fn opened(&mut self, opener: Option<Id>) {
+        self.opener = opener;
+        self.takes_focus = opener.is_some();
+    }
+
+    /// It has just been closed: the focus goes back when it was in here.
+    pub fn closed_again(&mut self, context: &egui::Context) {
+        let opener = self.opener.take().filter(|_| self.holds_focus);
+        self.holds_focus = false;
+        if let Some(opener) = opener.filter(|it| context.read_response(*it).is_some()) {
+            keyboard::give_focus(context, opener);
         }
     }
 
@@ -119,6 +147,12 @@ impl Panel {
         show: &mut dyn FnMut(&mut Ui),
     ) {
         let top = ui.cursor().top();
+        let context = ui.ctx().clone();
+        let in_here = |context: &egui::Context| {
+            let focused = context.memory(|memory| memory.focused());
+            focused.is_some_and(|id| keyboard::is_drawn(context, id))
+        };
+        let is_before = in_here(&context);
         self.header(ui, window);
         let height = height - (ui.cursor().top() - top);
         // A scope of its own: panels side by side share their parent's, so the same label in two of them, such as
@@ -138,8 +172,9 @@ impl Panel {
                 .id_salt(self.name)
                 .max_height(height)
                 .auto_shrink([false, shrinks])
-                .show(ui, show);
+                .show_following(ui, show);
         }
+        self.holds_focus = !is_before && in_here(&context);
     }
 
     /// The title, which the panel is moved by.
@@ -149,9 +184,25 @@ impl Panel {
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
         // Without the buttons at its end. A click alone does not move the panel: only Sense::drag would start at once.
         let title = bar.with_max_x(bar.right() - BUTTONS_WIDTH);
+        if std::mem::take(&mut self.takes_focus) {
+            keyboard::give_focus(ui.ctx(), id);
+        }
+        // Nothing can be done with it by keys, so it is no stop of Tab, but where Tab starts in a panel that a key has opened.
+        let has_focus = ui.memory(|memory| memory.has_focus(id));
+        let sense = match has_focus {
+            true => Sense::click_and_drag(),
+            false => Sense::click_and_drag() - Sense::FOCUSABLE,
+        };
         let moved = ui
-            .interact(title, id, Sense::click_and_drag())
+            .interact(title, id, sense)
             .on_hover_cursor(CursorIcon::Grab);
+        if has_focus {
+            let text = format!("The panel {}", self.name);
+            moved.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+            let line = ui.visuals().selection.stroke;
+            let inside = egui::StrokeKind::Inside;
+            ui.painter().rect_stroke(title, 2.0, line, inside);
+        }
         let mut content = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(bar)
@@ -251,25 +302,130 @@ fn near_side(window: Rect, pointer: Pos2) -> Option<(Rect, Place)> {
     }
 }
 
+/// Whether the panels on the left are folded to a strip, so that what is in the middle has room.
+pub struct LeftSide {
+    /// There is no room for them beside what is in the middle.
+    is_tight: bool,
+    /// The user has opened them all the same.
+    is_opened: bool,
+    /// Of the panels on the left and on the right, as they were last drawn.
+    widths: [f32; 2],
+    /// The panel that is shown on the right while the others are folded, since it has something to say.
+    pub telling: Option<usize>,
+}
+
+impl Default for LeftSide {
+    fn default() -> Self {
+        LeftSide {
+            is_tight: false,
+            is_opened: false,
+            widths: [WIDTH; 2],
+            telling: None,
+        }
+    }
+}
+
+impl LeftSide {
+    /// Folds them when the middle would be narrower than `least` beside the panels on the right, or, when `alone`, without any there.
+    pub fn make_room(&mut self, ui: &Ui, panels: &[Panel], least: f32, alone: bool) {
+        let has = |side: Place| (panels.iter()).any(|panel| panel.is_open && panel.place == side);
+        let [left, right] = self.widths;
+        let has_right = has(Place::Right);
+        let middle = ui.available_width() - left - if has_right { right } else { 0.0 };
+        self.is_tight = has(Place::Left) && (alone || has_right) && middle < least;
+        self.is_opened &= self.is_tight;
+    }
+
+    /// A panel has been opened among them.
+    pub fn open(&mut self) {
+        self.is_opened = true;
+    }
+
+    /// The panel that is shown on the right for now.
+    fn moved(&self, panels: &[Panel]) -> Option<usize> {
+        let is_folded = self.is_tight && !self.is_opened;
+        let is_on_left = |index: &usize| {
+            let panel = &panels[*index];
+            panel.is_open && panel.place == Place::Left
+        };
+        self.telling.filter(|_| is_folded).filter(is_on_left)
+    }
+
+    /// The strip, with the names of the panels in it from the top down. A press opens or folds them.
+    fn show_strip(&mut self, ui: &mut Ui, names: &[&str]) {
+        let strip = egui::Panel::left("strip").resizable(false);
+        let frame = egui::Frame::side_top_panel(ui.style()).inner_margin(2.0);
+        strip.frame(frame).exact_size(STRIP_WIDTH).show(ui, |ui| {
+            let text = names.join("  ·  ");
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let ink = Color32::PLACEHOLDER;
+            let text = ui.painter().layout_no_wrap(text, font, ink);
+            let size = vec2(STRIP_WIDTH - 5.0, text.size().x + 20.0);
+            let (place, strip) = ui.allocate_exact_size(size, Sense::click());
+            let style = ui.style().interact_selectable(&strip, self.is_opened);
+            let radius = style.corner_radius;
+            ui.painter().rect(
+                place,
+                radius,
+                style.weak_bg_fill,
+                style.bg_stroke,
+                egui::StrokeKind::Inside,
+            );
+            // It reads from the bottom up.
+            let corner = place.center() + vec2(-text.size().y, text.size().x) / 2.0;
+            let text = egui::epaint::TextShape::new(corner, text, style.text_color());
+            (ui.painter()).add(text.with_angle(-std::f32::consts::FRAC_PI_2));
+            let (what, hint) = match self.is_opened {
+                true => ("Fold", "Fold these panels, which gives the map their room"),
+                false => (
+                    "Open",
+                    "Show these panels, which are folded to leave room for the map",
+                ),
+            };
+            name(&strip, &format!("{what} the panels on the left"));
+            if strip.on_hover_text(hint).clicked() {
+                self.is_opened = !self.is_opened;
+                ui.ctx().request_repaint();
+            }
+        });
+    }
+}
+
 /// Shows the panels that are docked, and takes their room from `ui`: one beneath the other at the sides, and one beside the
 /// other at the bottom.
-pub fn show_docked(ui: &mut Ui, panels: &mut [Panel], show: &mut dyn FnMut(usize, &mut Ui)) {
+pub fn show_docked(
+    ui: &mut Ui,
+    panels: &mut [Panel],
+    left_side: &mut LeftSide,
+    show: &mut dyn FnMut(usize, &mut Ui),
+) {
     let window = ui.available_rect_before_wrap();
+    let moved = left_side.moved(panels);
     for panel in &mut *panels {
         panel.is_drawn = false;
     }
     for side in [Place::Left, Place::Right, Place::Bottom] {
-        let here: Vec<usize> = (0..panels.len())
+        let mut here: Vec<usize> = (0..panels.len())
             .filter(|&index| {
                 let panel = &panels[index];
-                panel.is_open && !panel.is_drawn && panel.place == side
+                panel.is_open && !panel.is_drawn && panel.place == side && moved != Some(index)
             })
             .collect();
+        if side == Place::Right {
+            here.extend(moved);
+        }
         for &index in &here {
             panels[index].is_drawn = true;
         }
         if here.is_empty() {
             continue;
+        }
+        if side == Place::Left && left_side.is_tight {
+            let names: Vec<&str> = here.iter().map(|&index| panels[index].name).collect();
+            left_side.show_strip(ui, &names);
+            if !left_side.is_opened {
+                continue;
+            }
         }
         if side == Place::Bottom {
             egui::Panel::bottom("bottom")
@@ -293,7 +449,7 @@ pub fn show_docked(ui: &mut Ui, panels: &mut [Panel], show: &mut dyn FnMut(usize
             Place::Left => egui::Panel::left("left"),
             _ => egui::Panel::right("right"),
         };
-        column
+        let column = column
             .resizable(true)
             .default_size(WIDTH)
             .min_size(200.0)
@@ -302,7 +458,7 @@ pub fn show_docked(ui: &mut Ui, panels: &mut [Panel], show: &mut dyn FnMut(usize
                 let least = LOWEST * here.len() as f32;
                 let whole = ui.available_height().max(least);
                 let column = egui::ScrollArea::vertical().id_salt("column");
-                column.auto_shrink([false, false]).show(ui, |ui| {
+                column.auto_shrink([false, false]).show_following(ui, |ui| {
                     let bottom = ui.cursor().top() + whole;
                     for (position, index) in here.into_iter().enumerate() {
                         let left = bottom - ui.cursor().top();
@@ -320,6 +476,8 @@ pub fn show_docked(ui: &mut Ui, panels: &mut [Panel], show: &mut dyn FnMut(usize
                     }
                 });
             });
+        let number = usize::from(side == Place::Right);
+        left_side.widths[number] = column.response.rect.width();
     }
 }
 

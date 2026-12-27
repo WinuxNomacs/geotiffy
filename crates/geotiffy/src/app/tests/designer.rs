@@ -17,10 +17,16 @@ fn button(window: &mut Window, label: &str) {
 #[test]
 fn in_a_narrow_window_with_a_panel_on_each_side_the_bar_of_layouts_goes_on_in_another_row() {
     let (_folder, mut window) = designing();
-    window.set_size(vec2(800.0, 700.0));
+    // "Layouts" needs more room than the map, so the layers are folded beside it already.
+    click(&mut window, "Open the panels on the left");
     open_panel(&mut window, "map", "Edit");
+    click(&mut window, "Fold the panels on the left");
+    window.set_size(vec2(800.0, 700.0));
+    window.run_steps(4);
     wait(&mut window, "the panel", is_quiet);
-    let canvas = app(&mut window).toolbar.left() - 8.0;
+    // "Layers" and "Results" are folded beside it.
+    let strip = window.get_by_label("Open the panels on the left").rect();
+    let canvas = strip.right();
     let right = window.get_by_label("Keep the old file").rect().left();
     let buttons = ["Back to the map", "Map", "Fit", "Export"];
     let places = buttons.map(|button| {

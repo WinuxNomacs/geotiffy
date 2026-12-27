@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::features::refuse_unwritten_changes;
 use crate::job::OnProgress;
 use crate::lines::{Draw, LineFile};
+use crate::measures::length_in_both;
 use crate::new_file::NewFile;
 use crate::placed::Affine;
 use crate::raster::Raster;
@@ -94,7 +95,7 @@ pub fn write_contours(
             && !(shortest.is_finite() && shortest > 0.0)
         {
             return Err(Error::new(
-                "the length of the shortest ring has to be a number of metres above 0",
+                "the length of the shortest ring has to be a number above 0",
             ));
         }
         let file = LineFile::named(result)?;
@@ -176,8 +177,8 @@ pub fn write_contours(
         })?;
         if lines == 0 && left_out > 0 {
             return Err(Error::new(format!(
-                "every line is a ring shorter than {} m",
-                crate::identify::number_text(marking.shortest_ring.unwrap_or_default())
+                "every line is a ring shorter than {}",
+                length_in_both(marking.shortest_ring.unwrap_or_default(), f64::round)
             )));
         }
         if lines == 0 {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use eframe::egui::{self, Id, Rect, Ui, ViewportCommand};
+use eframe::egui::{self, Id, Key, Modifiers, Rect, Ui, ViewportCommand};
 use geotiffy_core::{
     Area, Arranged, BasemapLayer, Layer, LayerContent, LayerData, LayerId, Listed, LiveOf, Map,
     MissingLayer, MissingLook, PROJECT_ENDING, Project, ProjectGroup, ProjectLayer, ProjectRow,
@@ -866,6 +866,30 @@ impl App {
     }
 
     /// Saves the map as its project, or asks where to when it has none.
+    pub(super) fn can_save_project(&self) -> bool {
+        !self.map.layers().is_empty() && self.saving_project.is_none() && !self.is_opening_project()
+    }
+
+    /// Saves the project when these keys are pressed, unless a page over the window waits for an answer.
+    pub(super) fn save_project_by_key(
+        &mut self,
+        is_new: bool,
+        context: &egui::Context,
+        frame: Option<&eframe::Frame>,
+    ) {
+        let keys = match is_new {
+            true => Modifiers::COMMAND | Modifiers::SHIFT,
+            false => Modifiers::COMMAND,
+        };
+        let is_covered = context.memory(|memory| memory.top_modal_layer().is_some());
+        if !is_covered
+            && context.input_mut(|input| input.consume_key(keys, Key::S))
+            && self.can_save_project()
+        {
+            self.save_project(is_new, None, context, frame);
+        }
+    }
+
     pub(super) fn save_project(
         &mut self,
         is_new: bool,

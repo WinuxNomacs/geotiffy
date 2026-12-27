@@ -114,6 +114,32 @@ fn a_click_on_a_row_selects_it_and_ctrl_adds_or_takes_out() {
 }
 
 #[test]
+fn the_rows_are_seen_first_in_a_small_window_and_while_they_are_edited() {
+    let (_folder, _, mut window) = open_fields();
+    let shows_selecting = |window: &Window| window.query_by_label("Expression").is_some();
+    let is_seen = |window: &mut Window, row: &str| {
+        let place = window.get_by_label(row).rect();
+        // The bar with the scale is below the panel.
+        place.bottom() <= window.ctx.content_rect().bottom() - crate::app::status::HEIGHT
+    };
+    assert!(shows_selecting(&window) && is_seen(&mut window, "Feature 1"));
+    click(&mut window, "Edit");
+    assert!(!shows_selecting(&window) && is_seen(&mut window, "Feature 1"));
+    click(&mut window, "Done");
+    assert!(shows_selecting(&window));
+
+    window.set_size(vec2(683.0, 384.0));
+    window.run_steps(6);
+    assert!(!shows_selecting(&window) && is_seen(&mut window, "Feature 1"));
+    // They are a press away, and stay as they were chosen.
+    click(&mut window, "Select features");
+    assert!(shows_selecting(&window));
+    window.set_size(vec2(1000.0, 733.0));
+    window.run_steps(6);
+    assert!(shows_selecting(&window));
+}
+
+#[test]
 fn an_expression_selects_features_and_filters_the_rows() {
     let (_folder, _path, mut window) = open_fields();
     // Enter selects.
@@ -363,6 +389,7 @@ fn said(window: &mut Window) -> Option<Result<String, String>> {
 
 /// A double-click on the first cell of a row, after a pause that keeps it from joining an earlier click.
 fn double_click_first_cell(window: &mut Window, row: &str) {
+    window.get_by_label(row).scroll_to_me();
     window.run_steps(30);
     let place = window.get_by_label(row).rect();
     let at = pos2(place.left() + 60.0, place.center().y);
@@ -405,7 +432,8 @@ fn the_features_are_edited_in_the_table_and_saved_into_their_file() {
     window.run_steps(4);
     write_in(&mut window, "New name of the column", "remark");
     assert_eq!(column_names(&mut window), ["field", "remark", "letters"]);
-    window.get_by_label("Sort by letters").click_secondary();
+    // The button beside the title has the same menu.
+    window.get_by_label("Change the column letters").click();
     window.run_steps(4);
     click(&mut window, "Remove");
     wait(&mut window, "the column gone", is_quiet);
@@ -477,4 +505,15 @@ fn removing_a_layer_with_edits_of_its_features_asks_to_save_them_first() {
     let saved: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(saved["features"][1]["properties"]["field"], "NORTH");
+}
+
+#[test]
+fn the_button_of_a_column_stays_beside_its_title() {
+    let (_folder, _path, mut window) = open_fields();
+    click(&mut window, "Edit");
+    let title = window.get_by_label("Sort by field").rect();
+    let button = window.get_by_label("Change the column field").rect();
+    assert!(title.contains_rect(button), "{button} in {title}");
+    let row = window.get_by_label("Feature 1").rect();
+    assert!(button.bottom() <= row.top(), "{button} over {row}");
 }

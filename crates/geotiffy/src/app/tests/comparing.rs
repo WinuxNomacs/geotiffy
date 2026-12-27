@@ -309,7 +309,7 @@ fn the_panel_says_whether_two_layers_hold_the_same() {
     click(&mut window, "Remove from the map");
     window.run_steps(2);
     assert!(window.query_by_label("They are the same.").is_none());
-    window.get_by_label("There is no other layer");
+    window.get_by_label("There is no other layer: open the other file too");
 }
 
 fn drag(window: &mut Window, from: egui::Pos2, to: egui::Pos2) {

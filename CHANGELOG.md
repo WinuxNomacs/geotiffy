@@ -26,6 +26,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   its name instead of entries of its "..." menu. The panel "Style" follows the chosen layer. The toolbar is shorter: "Measure" is a menu with
   length and area, and "View" one with "Actual size", bookmarks, the small map of everything, decorations and the background. The list
   "Tool:" has headings and a search that knows other words for the tools ("stockpile", "flood", "bare earth"), and finds the shape tools too.
+- **Room for the map, and a window that works by keyboard:** the toolbar is one bar across the top, and "Layers" and "Results" fold to a strip at
+  the left edge when the map would get too narrow. Tab reaches everything in menus, panels and jobs, scrolls to it and draws a ring around it; a
+  panel that a key opens gets the focus and gives it back. Ctrl+S saves the project when nothing is being edited, and the menus show their keys.
+  "Settings" has the theme (light, dark or as the system) and the size of text and buttons, from 80% to 200%. Faint text, warnings and links
+  have more contrast, and explanations are larger.
 - **Geotiffy for macOS,** on Macs with Apple silicon and macOS 11 or newer: a disk image with the application, signed and notarized by Apple,
   and the package for Python. Projects open from the Finder, and so do GeoTIFFs with "Open With". Quitting (Cmd+Q, the Dock, logging out)
   asks before edits are lost, as closing the window does. The commands are inside the application.
@@ -350,7 +355,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The way of water, and what drains to a place:** `geotiffy flow --path-from X,Y` follows the water from a place to where it leaves the
   file, says how far it runs and how much lower it ends, and names the hollows on the way where it gathers first; `--path` writes the way
   as a line. `--drains-to X,Y` finds the land that drains to a place, moved first onto a stream nearby with `--snap`, and `--watershed`
-  writes a polygon around it. In the window, "Water flow" asks "Where does water from here go?": once the flow of the layer is worked
+  writes a polygon around it. In the window, "Water flow" asks "Where does it flow?": once the flow of the layer is worked
   out, the way follows the pointer, dashed where it runs through a hollow, and a click keeps it. "What drains to here?" outlines the land
   that drains to a click. Both are drawn over the map and over the ground in 3D, with their numbers in the panel, and "Make a file" writes
   either as a layer. Python has `raster.flow_field()`, with `downhill` and `drains_to`, which keeps the flow for many places.

@@ -22,9 +22,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 4. ~~Fix: "Layouts" and edits that are not saved~~ (found on 2026-12-26): done the same day. The page and its dialog "Export" name the layers whose edits
    are not in the files yet, and the page is printed again once a file is saved or read anew: before, it went on showing the old picture. Code:
    `lacking_edits` in `app/projects.rs`, `app/designer/page.rs`; tests in `app/tests/designer.rs`.
-5. The interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; part 5, units and settings, is next and is planned first): the review of the whole interface
+5. Done on 2026-12-27: the interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; parts 5 and 6 below): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
-   Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. **Next: part 6**, the review of the whole interface, not planned in detail yet.
+   Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. [Part 6](#plan-of-part-6-the-review-of-the-whole-drafted-2026-12-27), the review of the whole interface, is done and merged the same day, which ends this phase. Code: `app/look.rs`, `app/keyboard.rs`, `app/settings_page.rs`; tests: `app/tests/every_stop.rs`, `keyboard.rs`, `settings.rs`.
 6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
    Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
 7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
@@ -35,6 +35,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
+- `cargo deny check` fails since 2026-12-27 on RUSTSEC-2026-0724 in `zbus` 5.19.0, on `main` too: on Linux, a message from another program of the same user can cut the
+  window off from D-Bus, and so from screen readers. Corrected only in zbus 6.0, while `accesskit_unix` 0.24.2 (through eframe 0.38) requires 5. To do: update when
+  AccessKit and eframe allow it. The check is not told to ignore it: that is the user's to decide.
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
   not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
@@ -1523,6 +1526,59 @@ whether its values are heights. The window's note says what they count as.
 
 **For part 6:** with a job open, the toolbar takes two rows in a window of the usual size, since "View" has no room. Messages and results that name metres in the engine's own
 errors stay metric whatever "Units:" says.
+
+### Plan of part 6: the review of the whole (drafted 2026-12-27)
+
+**Decided by the user, 2026-12-27:** the toolbar is a bar across the top of the window; when the map would get too narrow, "Layers" and "Results" fold to a
+strip at the left edge by themselves; "Settings" gets a section "Look" with "Theme:" (as the system, light, dark) and "Size:" (80% to 200%).
+
+On branch `surveyor-interface-6`. Looked at first: 26 places of the window (the map, menus, jobs, panels, "Layouts", "Settings"), each at 1200 x 800 in
+dark and light, at 800 x 600, and at 200% on a screen of 1366 x 768, drawn by a test without a real window, and walked through with Tab. Three of them also at the
+smallest size, 480 x 320. Tools other than "Histogram", the steps of jobs after the one they open at, and 3D were not looked at yet.
+
+**Found:**
+
+| What | Where it is seen |
+|---|---|
+| With a panel open on the right, the toolbar wraps and covers the map: two rows at the usual size, five at 800 x 600, and at 200% a column over nearly all that is left of the map | Every panel and job |
+| At 200% two panels leave the map 108 points of 683 | Every panel and job |
+| "No layouts yet" is written one letter below the other, and the page has no room; in "Table" the features are out of sight, below the fields | "Layouts" at 800 x 600 and 200%, "Table" at 200% |
+| The text of the empty map lies over the panel "Layers" at 200%, and is cut at 480 x 320 | Empty map |
+| Ctrl and Plus makes the text larger and also zooms the map in to twice its scale. Nothing says that the keys are there | Map |
+| Faint text has a contrast of 2.7 (dark) and 2.9 (light), warnings and links 2.8 in light; 4.5 is the least for text (WCAG 2.2, 1.4.3) | Hints, notes, answers of steps, units |
+| In light, an empty checkbox (1.2) and a field (1.1) hardly differ from what is behind them; 3 is the least (WCAG 2.2, 1.4.11) | All panels |
+| A panel opened by keyboard is 16 stops of Tab away from its button. After Esc in a menu, the focus is lost | All panels, menus |
+| What has the focus can be out of sight, since nothing scrolls to it | "Style" at 200%, lists of tools, several panels at once |
+| The title of a panel is a stop of Tab without a name, and does nothing by keyboard | All panels |
+
+All else is in reach by Tab, and Esc closes menus and "Settings".
+
+**Steps:**
+1. (built, 2026-12-27) The toolbar and narrow windows, as decided above; the empty map stays beside the panels; "Layouts" and "Table" give their room to the page and the features.
+   While the left side is folded, "Results" is shown at the bottom of the right side when it has something to say. The settings of the 3D view are in a bar over the map, so that the
+   toolbar keeps its height. What selects features in "Table" is behind a button "Select features", which starts closed in a narrow window and while features are edited.
+2. (built, 2026-12-27) Contrast: faint text, warnings, errors and links have at least 4.5, and checkboxes, choices and fields an edge with at least 3, in both themes, in one
+   place (`app/look.rs`). Buttons have no edge: their text says what they are. egui is now also a direct dependency, for its feature `experimental`, which lets a widget be drawn so.
+3. (built, 2026-12-27) Keyboard: the focus goes to a panel that is opened and back to its button when it is closed, and back to the button of a menu after Esc; what gets the focus is scrolled to;
+   titles of panels are no stop; Ctrl and Plus no longer moves the map; Ctrl+S saves the project when nothing is being edited; menus show their keys.
+   In `app/keyboard.rs`. The focus moves only for what a key opened, so a click still leaves the keys to the map, and a chart that is ready later takes nothing from where
+   the user types. Ctrl+Shift+S saves the project under another name. While a page waits for an answer, the keys do nothing. A panel that opens on the left while that side is folded opens it.
+4. (built, 2026-12-27) "Settings", as decided above; egui keeps the theme and the size, and the page scrolls in a small window. The engine's errors name lengths in metres and feet,
+   since they do not know what their reader measures in, and how accurate a conversion is follows "Units:". The symbol in the colour picker is only missing in the tests: the
+   program takes it from the fonts of the system (to be seen in step 7).
+5. (built, 2026-12-27) The same look at the 27 other tools, four more menus, the later steps of three jobs, the split map and 3D. It found, and what was done:
+   - Explanations in small letters were 9 points: 10.5 now. "Opacity" had no name beside its slider, and some questions were cut or read badly ("Where does it flow?").
+   - The focus was lost in a long list of checked points and of areas of change, since egui numbers rows by their place: each row has an ID of its own (`keyboard::in_row`).
+   - The bar below a narrow map drew its texts over each other: what has no room is left out, and the coordinate system takes at most half.
+   - Renaming and removing a column of "Table" needed a right click: "..." beside the title has the same menu. Changing one cell still takes a double-click; "Calculate" for
+     the selected features does it by keyboard.
+6. (built, 2026-12-27) Tests that stay (`app/tests/every_stop.rs`): in 16 places at 200%, Tab comes around, every stop has a name and is in sight, and it looks different while it has
+   the focus. The last found what the looks had missed: the map, the edges that resize panels, the line between two maps and the rows of "Table" did not show it. A ring is now
+   drawn around whatever a key gives the focus, in one place (`keyboard::ring`), and a click takes it away. Contrasts in both themes are tested in `look.rs`.
+7. (done, 2026-12-27) The README by job (built: the six jobs with their commands first, then the window by purpose, then the command line). The real window on Windows passed, 2026-12-27:
+   the eight runs of `jobs.ps1`, `toolbar.ps1`, and a new `look.ps1` (theme and size kept after a restart, each stop of Tab named for Windows, the symbol of the colour picker there).
+   All 1831 tests pass on Windows. On Linux 1827 tests and 274 of Python, and the window
+   on Wayland and X11. A test of the job for CAD pressed "Go on" while the button was still moving, which failed once there: it waits now.
 
 ### How it is judged
 
