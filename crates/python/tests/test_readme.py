@@ -105,7 +105,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 36, **addresses)
+        script = run_examples("docs/python.md", 37, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -157,9 +157,11 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "surface.old.tif",
     ]
     results += [
+        "surface.mbtiles",
         "surface.png",
         "survey.geotiffy",
         "survey.tif",
+        "tiles",
         "town.png",
         "verges.gpkg",
         "viridis.png",
@@ -168,6 +170,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "well.gpkg",
     ]
     assert names(folder) == sorted([*before, *results])
+    assert (folder / "tiles/15/17604/10750.jpg").is_file(), list((folder / "tiles/15").rglob("*.jpg"))
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
     assert (geotiffy.open("ndvi.tif").read() == 0.5).all()

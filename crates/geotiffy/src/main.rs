@@ -46,8 +46,8 @@ use clap::{Parser, Subcommand};
 use geotiffy_core::{Joining, Raster};
 
 /// GeoTIFFs made simple: open, fix, analyse and map them. Also reads PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine,
-/// ASCII grid, XYZ text and SRTM files and the rasters of GeoPackages, and shows the points, lines and polygons of GeoJSON,
-/// Shapefile, DXF, GeoPackage, KML, KMZ and GPX files.
+/// ASCII grid, XYZ text, SRTM and MBTiles files and the rasters of GeoPackages, and shows the points, lines and polygons of
+/// GeoJSON, Shapefile, DXF, GeoPackage, KML, KMZ and GPX files.
 ///
 /// With only a file, or nothing, opens the window.
 #[derive(Parser)]
