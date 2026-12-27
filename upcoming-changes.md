@@ -1409,7 +1409,7 @@ is built, the report says which systems the two files name, or that they name no
 **The user's answers after the trial (2026-12-26):** the steps read well; "Results" beside the total stays as it is; and "a job should allow you to
 draw several different areas/piles that are related to the job, as one job may have 12 piles of material".
 
-**Several piles drawn** (branch `stockpiles-several-piles`, 2026-12-26): `app/areas.rs`, `Outlines::save` in the core; tests in `app/tests/guide.rs`,
+**Several piles drawn: done and merged on 2026-12-26** (branch `stockpiles-several-piles`; 1734 tests on Windows, 1731 on Linux): `app/areas.rs`, `Outlines::save` in the core; tests in `app/tests/guide.rs`,
 `analysing.rs` and `core/tests/zones.rs`.
 - "Draw on the map" goes on with the next outline after each, until "Done", Escape or another step. Each has a name that can be changed ("Pile 1"),
   shown on the map, and "Remove". One that crosses itself is not kept, and the others stay.
@@ -1433,6 +1433,12 @@ Both are built on what there is: `SurveyCheck` (`surveyed.rs`), `CutAndFill` and
    moved copy, used from there on, or "Leave them as they are"), 4 "What to ignore" (changes smaller than so much; areas, drawn or of a layer, or
    everything), 5 "The report".
 4. As before, a job fills in the fields of its tool ("Check against points", "Cut and fill"), so both give the same numbers.
+
+**Where it stands** (branch `surveyor-interface-3`):
+- *Item 1, the reports, is built and tested* on Windows: `survey_report.rs` and `change_report.rs` in the core, with `Raster::cut_and_fill_within`
+  for areas; `sample --report --allowed` and `change --polygons --report` on the command line; `sample` and `cut_and_fill` in Python. Tests in
+  `core/tests/surveyed.rs`, `core/tests/change.rs`, `crates/geotiffy/tests/command_line.rs` and the Python tests.
+- *Next:* the two jobs in the window (items 2 and 3), with "Save the report" in both tools and "Areas:" in "Cut and fill".
 
 ### How it is judged
 

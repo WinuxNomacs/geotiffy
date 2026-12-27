@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 
 use geotiffy_core::{
-    Base, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet, Outlines, PlacedRaster, Profile,
-    ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, StockpileReport,
-    SurveyedPoints, Values, ZoneName, Zones,
+    AccuracyReport, Base, ChangeReport, CutAndFill, Features, Filling, FlowFiles, Hint, Outlet,
+    Outlines, PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift,
+    Sighting, StockpileReport, SurveyedPoints, Values, ZoneName, Zones,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -103,6 +103,7 @@ impl From<CutAndFill> for CutAndFilled {
 }
 
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 pub fn cut_and_fill(
     py: Python,
     raster: &Raster,
@@ -110,15 +111,56 @@ pub fn cut_and_fill(
     band: usize,
     before_band: usize,
     ignore_below: f64,
+    polygons: Option<(PathBuf, Option<String>, Option<String>)>,
+    report: Option<(PathBuf, bool)>,
     progress: Progress,
-) -> PyResult<CutAndFilled> {
+) -> PyResult<(CutAndFilled, Vec<(String, CutAndFilled)>)> {
     let before = before.source(py)?;
+    let polygon_file = polygons.as_ref().map(|(file, ..)| file.clone());
     raster.open.with(py, |open| {
+        let outlines = polygons
+            .map(|(file, layer, column)| read_polygons(&(file, layer), column.as_deref()))
+            .transpose()?;
         let before = before.open().map_err(failed)?;
-        let found = job::run(progress, |on_progress| {
-            (open.raster).cut_and_fill(band, &before, before_band, ignore_below, on_progress)
+        let after = &open.raster;
+        let steps = 1 + usize::from(outlines.is_some()) + usize::from(report.is_some());
+        let share = 1.0 / steps as f64;
+        let (whole, within) = job::run(progress, |on_progress| {
+            let whole =
+                after.cut_and_fill(band, &before, before_band, ignore_below, &mut |done| {
+                    on_progress(done * share)
+                })?;
+            let within = match &outlines {
+                Some(outlines) => after.cut_and_fill_within(
+                    band,
+                    &before,
+                    before_band,
+                    ignore_below,
+                    outlines,
+                    &mut |done| on_progress((1.0 + done) * share),
+                )?,
+                None => Vec::new(),
+            };
+            if let Some((file, overwrite)) = &report {
+                let asked = ChangeReport {
+                    band,
+                    before: &before,
+                    before_band,
+                    ignore_below,
+                    outlines: outlines.as_ref(),
+                };
+                let report = after
+                    .change_report(&asked, &mut |done| on_progress(1.0 - share + done * share))?;
+                let mut sources = vec![&*before.info().path, &*after.info().path];
+                sources.extend(polygon_file.as_deref());
+                report.save(file, &sources, *overwrite)?;
+            }
+            Ok((whole, within))
         })?;
-        Ok(CutAndFilled::from(found))
+        let names = outlines.into_iter().flat_map(|outlines| outlines.list);
+        let within = names.zip(within);
+        let within = within.map(|(outline, change)| (outline.name, change.into()));
+        Ok((whole.into(), within.collect()))
     })?
 }
 
@@ -339,7 +381,7 @@ pub struct SampledHint {
 
 /// Points from a file, with how a table is read and the layer of a file that holds several, or else given by their places.
 #[pyfunction]
-#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, progress=None))]
+#[pyo3(signature = (raster, band, file=None, table=None, layer=None, places=None, crs=None, report=None, progress=None))]
 #[allow(clippy::too_many_arguments)]
 pub fn sample(
     py: Python,
@@ -350,6 +392,7 @@ pub fn sample(
     layer: Option<String>,
     places: Option<Vec<(f64, f64, Option<f64>)>>,
     crs: Option<String>,
+    report: Option<(PathBuf, bool, Option<f64>)>,
     progress: Progress,
 ) -> PyResult<Sampled> {
     let crs = read(crs)?;
@@ -372,7 +415,23 @@ pub fn sample(
         .map_err(failed)?;
         let placed = open.on_map(None).map_err(failed)?;
         job::run(progress, |on_progress| {
-            placed.check(band, &points, on_progress)
+            let check = placed.check(band, &points, on_progress)?;
+            if let Some((written, overwrite, allowed)) = &report {
+                let name = file.as_ref().and_then(|file| file.file_name());
+                let name = name.map(|name| name.to_string_lossy().into_owned());
+                let own = features.as_ref().and_then(|it| it.info().crs.as_ref());
+                let report = placed.accuracy_report(&AccuracyReport {
+                    check: &check,
+                    band,
+                    points: name.as_deref().unwrap_or("points given by a script"),
+                    points_crs: own.or(crs.as_ref()),
+                    allowed: *allowed,
+                })?;
+                let mut sources = vec![placed.raster().info().path.as_path()];
+                sources.extend(file.as_deref());
+                report.save(written, &sources, *overwrite)?;
+            }
+            Ok(check)
         })
     })??;
     let number = |value: Option<f64>| value.unwrap_or(f64::NAN);

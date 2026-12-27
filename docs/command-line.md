@@ -10,7 +10,7 @@ geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--de
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
 geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE --width DISTANCE [--line-crs EPSG] [--band N] [--drawing sections.dxf [--overwrite]] [--json | --csv]
-geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--band N] [--json | --csv]
+geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--report check.html [--allowed RMSE] [--overwrite]] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy validate buildings.gpkg [--where EXPRESSION] [--layer NAME] [--json]
@@ -62,7 +62,7 @@ geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-dep
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
-geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT] [--overwrite]] [--band N] [--before-band N] [--json]
+geotiffy change may.tif june.tif [--ignore-below HEIGHT] [--areas areas.gpkg [--smallest PIXELS] [--most COUNT]] [--polygons FILE [--polygons-layer NAME] [--name COLUMN]] [--report change.html] [--overwrite] [--band N] [--before-band N] [--json]
 geotiffy overviews map.tif [--overwrite]
 geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--scale-bar[=UNITS]] [--north-arrow[=NORTH]] [--grid[=SYSTEM] [--grid-spacing NUMBER]] [--title TEXT] [--note TEXT] [--overwrite]
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
@@ -298,6 +298,11 @@ that were surveyed on the ground.
 - `--band`: counted from 1, which is the default.
 - `--csv`: a table with the columns `name`, `x`, `y`, `height`, `surface` and `difference`, or without heights in the points only
   `name`, `x`, `y` and `value`.
+- `--report FILE.html`: a report of the check, in one HTML file that loads nothing from elsewhere and can be sent as it is. It gives
+  the numbers of the summary, the hints, the coordinate system and the height system that each file names, or that it names none,
+  a picture of the surface with the points in the colours of their differences, and a table of the points, the furthest first (at most
+  1000). It needs points with heights. `--allowed RMSE` is the largest RMSE allowed, in the unit of the surface, and the report then
+  says whether it is met; without it the report gives no verdict. `--overwrite` replaces the file if it exists.
 
 Each point takes the value between the middles of the four pixels around it, weighed by how near they are, as GDAL's bilinear
 interpolation does, with the scale and the offset that the file names. A band of whole numbers, which may be classes, gives the value
@@ -1712,7 +1717,13 @@ Line them up first.
   count them.
 - `--most COUNT`: more areas than this, 1,000,000 by default, are an error before any is drawn.
 - `--band`, `--before-band`: counted from 1, which is the default.
-- `--overwrite` replaces a file of areas that exists, with all files of a Shapefile.
+- `--polygons FILE`: also the change inside each polygon, such as the parts of a site, with `--polygons-layer` and `--name` as in
+  [zones](#zones). A pixel in several polygons counts in each.
+- `--report FILE.html`: a report of the change, in one HTML file that loads nothing from elsewhere and can be sent as it is. It gives
+  cut, fill and net with their areas and what was ignored, the same for each polygon of `--polygons`, whether the surveys look shifted,
+  a picture of the change with cut in red and fill in blue, and the coordinate system and the height system that each file names, or
+  that it names none.
+- `--overwrite` replaces a file of areas, with all files of a Shapefile, and a report that exist.
 
 In JSON:
 
@@ -1728,6 +1739,8 @@ In JSON:
 | `area_without_data` | Where one of the surveys has no data |
 | `shift` | When they look shifted: `east`, `north` and `unit` as in [lineup](#lineup), and `across`, `down` in pixels. Otherwise `null` |
 | `areas` | With `--areas`: `file`, `list` (each area with `number`, `change`, `pixels`, `area`, `volume`, `largest`, and `west`, `south`, `east`, `north` in the coordinates of the later survey), `left_out` (the areas not numbered) and `left_out_cut`, `left_out_fill` (what they hold). Otherwise `null` |
+| `within` | With `--polygons`, for each: its `name` and the fields from `cut` to `area_without_data` above, for the pixels inside it. Otherwise `null` |
+| `left_out` | With `--polygons`, how many features have no polygons and are left out. Otherwise `null` |
 
 ## overviews
 

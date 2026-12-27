@@ -370,6 +370,8 @@ fn figure(
     Ok(Figure {
         picture: drawing.picture,
         outlines,
+        dots: Vec::new(),
+        labels: Vec::new(),
         caption: format!("{name}, with its outline"),
     })
 }
@@ -395,7 +397,7 @@ fn ruler_length(ruler: &Ruler, one: (f64, f64), other: (f64, f64)) -> f64 {
     ruler.length(&[one, other]).map_or(0.0, |it| it.value)
 }
 
-fn name_of(raster: &Raster) -> String {
+pub(crate) fn name_of(raster: &Raster) -> String {
     let path = &raster.info().path;
     path.file_name().map_or_else(
         || path.display().to_string(),
@@ -407,7 +409,7 @@ fn unit_text(unit: Option<&str>) -> String {
     unit.map_or(String::new(), |it| format!(" {it}"))
 }
 
-fn count_text(count: usize, one: &str, more: &str) -> String {
+pub(crate) fn count_text(count: usize, one: &str, more: &str) -> String {
     match count {
         1 => format!("1 {one}"),
         count => format!("{count} {more}"),
@@ -415,7 +417,7 @@ fn count_text(count: usize, one: &str, more: &str) -> String {
 }
 
 /// Without the digits that come only from binary numbers.
-fn plain(number: f64) -> String {
+pub(crate) fn plain(number: f64) -> String {
     crate::identify::number_text(number)
 }
 

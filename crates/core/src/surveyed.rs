@@ -10,6 +10,7 @@ use crate::job::{OnProgress, report};
 use crate::numbers::Numbers;
 use crate::placed::PlacedRaster;
 use crate::profile::{ProfileValues, read_pixels, together};
+use crate::ramps::Ramp;
 use crate::raster::Raster;
 use crate::relief::metres_of;
 use crate::ruler::compass;
@@ -36,6 +37,8 @@ const GEOID_LEAST: f64 = 3.0;
 const FEET_CLOSE: f64 = 0.02;
 /// Heights closer to 0 than this, in their unit, say little about the ratio of two units.
 const FEET_LEAST: f64 = 1.0;
+/// How far from the middle of Vik the colours of differences go, of 127.5: its ends are too dark to see on a map.
+const SPAN: f64 = 100.0;
 const FOOT: f64 = 0.3048;
 /// The fewest points for a ratio or a shift, and for a tilt.
 const FEWEST: usize = 3;
@@ -67,6 +70,12 @@ pub struct SurveyedPoint {
     pub surface: Option<f64>,
 }
 
+/// The colour of a difference: blue below 0, red above, and the darkest from `strongest` on.
+pub fn difference_colour(difference: f64, strongest: f64) -> [u8; 3] {
+    let share = (difference / strongest).clamp(-1.0, 1.0);
+    Ramp::Vik.colours()[(127.5 + share * SPAN).round() as usize]
+}
+
 impl SurveyedPoint {
     /// How far the surface lies above the point, below it when less than 0.
     pub fn difference(&self) -> Option<f64> {
@@ -90,6 +99,31 @@ pub struct SurveyCheck {
 }
 
 impl SurveyCheck {
+    /// The points by their place in `points`, from the largest difference down. Those without one come last.
+    pub fn furthest_first(&self) -> Vec<usize> {
+        let size = |index: usize| self.points[index].difference().map(f64::abs);
+        let mut order: Vec<usize> = (0..self.points.len()).collect();
+        order.sort_by(|&one, &other| match (size(one), size(other)) {
+            (Some(one), Some(other)) => other.total_cmp(&one),
+            (one, other) => other.is_some().cmp(&one.is_some()),
+        });
+        order
+    }
+
+    /// The difference that the strongest colours stand for: three times one that two in three are within, which is about three
+    /// standard deviations for errors that are spread normally, so that a few far off stand out and do not make all others
+    /// look alike.
+    pub fn strongest(&self) -> f64 {
+        let differences = self.points.iter().filter_map(SurveyedPoint::difference);
+        let mut sizes: Vec<f64> = differences.map(f64::abs).collect();
+        sizes.sort_by(f64::total_cmp);
+        let within = match sizes.len() {
+            0 => return 1.0,
+            count => sizes[(count - 1) * 68 / 100],
+        };
+        (3.0 * within).max(f64::EPSILON)
+    }
+
     /// A row for each point: its name, its place on the map, its height, that of the surface, and the difference, which
     /// is empty where there is none. Without heights only the surface's, as `value`.
     pub fn table(&self) -> Table {

@@ -6,16 +6,15 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    ChangedAreas, Changing, CutAndFill, MOST_POLYGONS, Raster, Shift, write_change_areas,
+    ChangeReport, ChangedAreas, Changing, CutAndFill, MOST_POLYGONS, Raster, Shift,
+    write_change_areas,
 };
 use serde_json::{Value, json};
 
+use crate::convert::{polygons, wrong};
 use crate::lineup::describe;
 use crate::output::{self, number};
 use crate::progress::Progress;
-
-/// A shift of more than this many pixels shows slopes as cut and fill that is not there.
-const SHIFTED: f64 = 0.2;
 
 #[derive(Args)]
 pub struct Comparing {
@@ -37,6 +36,18 @@ pub struct Comparing {
     /// More areas than this are an error, before any is drawn
     #[arg(long, value_name = "COUNT", default_value_t = MOST_POLYGONS, requires = "areas")]
     most: usize,
+    /// Also the change inside each polygon of a file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
+    #[arg(long, value_name = "FILE")]
+    polygons: Option<PathBuf>,
+    /// The layer of that file whose polygons are used, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "polygons")]
+    polygons_layer: Option<String>,
+    /// The column of that file that names the polygons. Without it they have numbers
+    #[arg(long, value_name = "COLUMN", requires = "polygons")]
+    name: Option<String>,
+    /// Write a report into an HTML file: cut, fill and net, also inside each polygon, and a picture of the change
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
     /// The band of the later survey, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
@@ -46,15 +57,25 @@ pub struct Comparing {
     /// Print JSON, for scripts
     #[arg(long)]
     json: bool,
-    /// Replace the file of areas if it exists
-    #[arg(long, requires = "areas")]
+    /// Replace the file of areas and the report if they exist
+    #[arg(long)]
     overwrite: bool,
 }
 
 pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
+    if arguments.overwrite && arguments.areas.is_none() && arguments.report.is_none() {
+        wrong("--overwrite is for the files of --areas and --report, and neither is given");
+    }
     let before = Raster::open(&arguments.before)?;
     let after = Raster::open(&arguments.after)?;
     let (band, before_band) = (arguments.band, arguments.before_band);
+    let ignore_below = arguments.ignore_below;
+    let outlines = (arguments.polygons.as_ref())
+        .map(|file| {
+            let layer = arguments.polygons_layer.as_deref();
+            polygons(file, layer, arguments.name.as_deref())
+        })
+        .transpose()?;
     let mut progress = Progress::new("Comparing");
     // Surveys that do not line up cannot say how they are shifted.
     let shift = after
@@ -62,18 +83,17 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
             progress.update(done * 0.2)
         })
         .ok()
-        .filter(|shift| shift.pixels.0.hypot(shift.pixels.1) > SHIFTED);
+        .filter(Shift::matters);
     let on_progress = &mut |done| progress.update(0.2 + done * 0.8);
     let (totals, areas) = match &arguments.areas {
         None => {
-            let ignore_below = arguments.ignore_below;
             let totals =
                 after.cut_and_fill(band, &before, before_band, ignore_below, on_progress)?;
             (totals, None)
         }
         Some(result) => {
             let how = Changing {
-                ignore_below: arguments.ignore_below,
+                ignore_below,
                 smallest: arguments.smallest,
                 most: arguments.most,
             };
@@ -91,6 +111,42 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
         }
     };
     drop(progress);
+    let within = match &outlines {
+        Some(outlines) => {
+            let mut progress = Progress::new("Reading");
+            let on_progress = &mut |done| progress.update(done);
+            after.cut_and_fill_within(
+                band,
+                &before,
+                before_band,
+                ignore_below,
+                outlines,
+                on_progress,
+            )?
+        }
+        None => Vec::new(),
+    };
+    let within: Option<Vec<(&str, CutAndFill)>> = (outlines.as_ref()).map(|outlines| {
+        let names = outlines.list.iter().map(|outline| &*outline.name);
+        names.zip(within).collect()
+    });
+    if let Some(file) = &arguments.report {
+        let asked = ChangeReport {
+            band,
+            before: &before,
+            before_band,
+            ignore_below,
+            outlines: outlines.as_ref(),
+        };
+        let report = {
+            let mut progress = Progress::new("Reporting");
+            after.change_report(&asked, &mut |done| progress.update(done))?
+        };
+        let mut sources = vec![arguments.before.as_path(), arguments.after.as_path()];
+        sources.extend(arguments.polygons.as_deref());
+        sources.extend(arguments.areas.as_deref());
+        report.save(file, &sources, arguments.overwrite)?;
+    }
     if let Some(shift) = &shift {
         output::note(format_args!(
             "the surveys look shifted. {} Slopes then show as cut and fill that is not there: line them up first, with geotiffy lineup",
@@ -99,28 +155,31 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
     }
     let unit = after.info().bands[band - 1].unit.as_deref();
     if arguments.json {
-        return output::print_json(&json!({
+        let mut found = totals_json(&totals);
+        let about = json!({
             "before": arguments.before.display().to_string(),
             "after": arguments.after.display().to_string(),
-            "ignore_below": number(arguments.ignore_below),
+            "ignore_below": number(ignore_below),
             "unit": unit,
             "in_metres": totals.in_metres,
-            "cut": number(totals.cut),
-            "fill": number(totals.fill),
-            "net": number(totals.net()),
-            "cut_area": number(totals.cut_area),
-            "fill_area": number(totals.fill_area),
-            "largest_cut": totals.largest_cut.map(number),
-            "largest_fill": totals.largest_fill.map(number),
-            "ignored_cut": number(totals.ignored_cut),
-            "ignored_fill": number(totals.ignored_fill),
-            "ignored_area": number(totals.ignored_area),
-            "area_without_data": number(totals.area_without_data),
             "shift": shift.as_ref().map(shift_json),
             "areas": areas.as_ref().map(|made| areas_json(made, arguments)),
-        }));
+            "within": within.as_ref().map(|within| {
+                let named = within.iter().map(|(name, change)| {
+                    let mut found = totals_json(change);
+                    found["name"] = (*name).into();
+                    found
+                });
+                named.collect::<Vec<Value>>()
+            }),
+            "left_out": outlines.as_ref().map(|outlines| outlines.left_out),
+        });
+        if let (Value::Object(found), Value::Object(about)) = (&mut found, about) {
+            found.extend(about);
+        }
+        return output::print_json(&found);
     }
-    let mut text = describe_totals(&totals, arguments.ignore_below, unit);
+    let mut text = describe_totals(&totals, ignore_below, unit);
     if let (Some(made), Some(file)) = (&areas, &arguments.areas) {
         text += &describe_areas(
             made,
@@ -129,7 +188,28 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
             totals.in_metres,
         );
     }
+    for (name, change) in within.iter().flatten() {
+        write!(text, "\nInside {name}\n").expect("a String takes any text");
+        text += &describe_totals(change, ignore_below, unit);
+    }
     output::print(&text)
+}
+
+/// The names are documented in docs/command-line.md: scripts depend on them.
+fn totals_json(totals: &CutAndFill) -> Value {
+    json!({
+        "cut": number(totals.cut),
+        "fill": number(totals.fill),
+        "net": number(totals.net()),
+        "cut_area": number(totals.cut_area),
+        "fill_area": number(totals.fill_area),
+        "largest_cut": totals.largest_cut.map(number),
+        "largest_fill": totals.largest_fill.map(number),
+        "ignored_cut": number(totals.ignored_cut),
+        "ignored_fill": number(totals.ignored_fill),
+        "ignored_area": number(totals.ignored_area),
+        "area_without_data": number(totals.area_without_data),
+    })
 }
 
 fn shift_json(shift: &Shift) -> Value {

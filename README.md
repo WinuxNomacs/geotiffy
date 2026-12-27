@@ -79,6 +79,7 @@ geotiffy stats elevation.tif           # lowest, highest and mean value of each 
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
 geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how far it lies from them, and what may be wrong
+geotiffy sample surface.tif survey.csv --allowed 0.05 --report check.html   # and a report to send, which says whether the RMSE is within that
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts
 geotiffy convert elevation.tif cloud.tif --layout cog
@@ -120,6 +121,7 @@ geotiffy distance roads.gpkg to-roads.tif --pixel-size 5 --within 200        # o
 geotiffy stats-in fields.gpkg fields-with-heights.gpkg --raster ground.tif --stats mean,highest   # also values-at points, drape
 geotiffy lineup june.tif may.tif june-moved.tif --unchanged roads.geojson   # moves a survey onto another of the same ground
 geotiffy change may.tif june.tif --ignore-below 0.05 --areas changes.gpkg     # cut and fill since an earlier survey, and where
+geotiffy change may.tif june.tif --polygons parts.geojson --name part --report change.html     # also in each part of the site, and a report to send
 geotiffy colours ground.tif picture.tif               # as it looks on the map
 geotiffy picture elevation.tif elevation.png
 geotiffy picture survey.geotiffy survey.png           # a project: its layers in their styles

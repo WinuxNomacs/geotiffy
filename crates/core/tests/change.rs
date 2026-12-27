@@ -4,7 +4,10 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use geotiffy_core::{Base, Changing, CutAndFill, Raster, Window, write_change_areas};
+use geotiffy_core::{
+    Base, Block, ChangeReport, Changing, CutAndFill, Outline, Outlines, Raster, Report,
+    ReportTable, Window, write_change_areas,
+};
 use tempfile::TempDir;
 use test_files::{NODATA, write_heights};
 
@@ -326,4 +329,174 @@ fn what_cannot_be_numbered_is_refused_and_leaves_nothing() {
     });
     assert!(made.unwrap_err().is_cancelled());
     assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+fn rectangle(name: &str, x: (f64, f64), y: (f64, f64)) -> Outline {
+    let at = |x: f64, y: f64| (CORNER.0 + x * PIXEL, CORNER.1 - y * PIXEL);
+    Outline {
+        name: name.into(),
+        polygons: vec![vec![vec![
+            at(x.0, y.0),
+            at(x.1, y.0),
+            at(x.1, y.1),
+            at(x.0, y.1),
+        ]]],
+    }
+}
+
+fn areas(after: &Raster, list: Vec<Outline>) -> Outlines {
+    Outlines {
+        list,
+        crs: after.info().crs.clone(),
+        fields: Vec::new(),
+        left_out: 0,
+    }
+}
+
+#[test]
+fn cut_and_fill_inside_areas_are_those_of_their_pixels_each_on_its_own() {
+    let (_folder, before, after) = surveys();
+    let (before, after) = (Raster::open(before).unwrap(), Raster::open(after).unwrap());
+    let outlines = areas(
+        &after,
+        vec![
+            rectangle("everything", (0.0, 40.0), (0.0, 30.0)),
+            rectangle("heap", (4.0, 16.0), (4.0, 11.0)),
+            rectangle("pit", (24.0, 31.0), (19.0, 25.0)),
+            rectangle("over the edge", (30.0, 50.0), (0.0, 10.0)),
+        ],
+    );
+    let found = after
+        .cut_and_fill_within(1, &before, 1, 0.01, &outlines, &mut go_on)
+        .unwrap();
+    let whole = after.cut_and_fill(1, &before, 1, 0.01, &mut go_on).unwrap();
+    let [everything, heap, pit, edge] = &found[..] else {
+        panic!("{found:?}");
+    };
+    let same = |one: f64, other: f64| near(one, other, 1e-6);
+    assert!(same(everything.cut, whole.cut) && same(everything.fill, whole.fill));
+    assert!(same(everything.area_without_data, whole.area_without_data));
+    assert_eq!(everything.largest_cut, whole.largest_cut);
+    let pixel = ground_of_pixel(&whole);
+    let close = |one: f64, other: f64| near(one, other, 0.01);
+    // The hole of two pixels in the heap is cut.
+    assert!(close(heap.fill, 48.0 * 2.0 * pixel), "{heap:?}");
+    assert!(close(heap.cut, 2.0 * pixel), "{heap:?}");
+    assert!(close(pit.cut, 20.5 * pixel) && pit.fill == 0.0, "{pit:?}");
+    assert!(close(edge.fill, 0.5 * pixel) && edge.cut == 0.0, "{edge:?}");
+    // Ten columns of ten rows lie beside the surveys.
+    assert!(near(edge.area_without_data, 100.0 * pixel, 0.5), "{edge:?}");
+}
+
+#[test]
+fn a_change_report_gives_the_totals_each_area_and_a_picture_with_cut_in_red() {
+    let (_folder, before_file, after_file) = surveys();
+    let (before, after) = (
+        Raster::open(&before_file).unwrap(),
+        Raster::open(&after_file).unwrap(),
+    );
+    let outlines = areas(
+        &after,
+        vec![
+            rectangle("heap", (4.0, 16.0), (4.0, 11.0)),
+            rectangle("<b>pit</b>", (24.0, 31.0), (19.0, 25.0)),
+        ],
+    );
+    let mut asked = ChangeReport {
+        band: 1,
+        before: &before,
+        before_band: 1,
+        ignore_below: 0.01,
+        outlines: Some(&outlines),
+    };
+    let report = after.change_report(&asked, &mut go_on).unwrap();
+    assert_eq!(report.title, "Change from before.tif to after.tif");
+    let tables = |report: &Report| -> Vec<ReportTable> {
+        let tables = report.blocks.iter().filter_map(|block| match block {
+            Block::Table(table) => Some(table.clone()),
+            _ => None,
+        });
+        tables.collect()
+    };
+    let number = |cell: &str| -> f64 { cell.replace('\u{202f}', "").parse().unwrap() };
+    let whole = after.cut_and_fill(1, &before, 1, 0.01, &mut go_on).unwrap();
+    let within = after
+        .cut_and_fill_within(1, &before, 1, 0.01, &outlines, &mut go_on)
+        .unwrap();
+    let [totals, each, compared] = &tables(&report)[..] else {
+        panic!("{:?}", tables(&report));
+    };
+    for (row, volume) in totals.rows.iter().zip([whole.cut, whole.fill, whole.net()]) {
+        assert!(near(number(&row[1]), volume, 0.051), "{row:?} {volume}");
+    }
+    assert!(totals.rows[3][0].starts_with("Ignored, less than 0.01"));
+    assert_eq!(
+        (&*each.rows[0][0], &*each.rows[1][0]),
+        ("heap", "<b>pit</b>")
+    );
+    for (row, change) in each.rows.iter().zip(&within) {
+        assert!(near(number(&row[1]), change.cut, 0.051), "{row:?}");
+        assert!(near(number(&row[2]), change.fill, 0.051), "{row:?}");
+        assert!(near(number(&row[3]), change.net(), 0.051), "{row:?}");
+    }
+    // The earlier one comes first.
+    assert_eq!(
+        (&*compared.rows[0][1], &*compared.rows[1][1]),
+        ("before.tif", "after.tif")
+    );
+
+    let figure = report.blocks.iter().find_map(|block| match block {
+        Block::Figure(figure) => Some(figure),
+        _ => None,
+    });
+    let figure = figure.unwrap();
+    let (width, height) = (figure.picture.width, figure.picture.height);
+    assert_eq!((width, height), (640, 480));
+    let colour = |x: usize, y: usize| {
+        let at = ((y * 16 + 8) * width + x * 16 + 8) * 4;
+        <[u8; 4]>::try_from(&figure.picture.rgba[at..at + 4]).unwrap()
+    };
+    let (fill, cut, none, without) = (colour(6, 6), colour(26, 21), colour(20, 15), colour(0, 0));
+    assert!(fill[2] > fill[0] && cut[0] > cut[2], "{fill:?} {cut:?}");
+    assert!(none[0] == none[1] && none[3] == 255, "ignored: {none:?}");
+    assert_eq!(without[3], 0);
+    // The heap's outline lies around it.
+    let (x, y) = figure.outlines[0][0];
+    assert!(near(x, 64.0, 0.5) && near(y, 64.0, 0.5), "{x} {y}");
+    // Its name is in its middle.
+    let (name, (x, y)) = &figure.labels[0];
+    assert!(
+        name == "heap" && near(*x, 160.0, 1.0) && near(*y, 120.0, 1.0),
+        "{x} {y}"
+    );
+    let html = report.html().unwrap();
+    assert!(html.contains("&lt;b&gt;pit") && !html.contains("<b>pit"));
+
+    // Without areas and with nothing ignored.
+    asked.outlines = None;
+    asked.ignore_below = 0.0;
+    let report = after.change_report(&asked, &mut go_on).unwrap();
+    let found = tables(&report);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].rows[3][0], "Not changed");
+    let error = after
+        .change_report(&asked, &mut |_| ControlFlow::Break(()))
+        .unwrap_err();
+    assert!(error.is_cancelled());
+}
+
+#[test]
+fn a_change_report_of_surveys_that_are_the_same_says_that_nothing_changed() {
+    let (_folder, before, _) = surveys();
+    let survey = Raster::open(before).unwrap();
+    let asked = ChangeReport {
+        band: 1,
+        before: &survey,
+        before_band: 1,
+        ignore_below: 0.0,
+        outlines: None,
+    };
+    let report = survey.change_report(&asked, &mut go_on).unwrap();
+    let said = "Nothing changed by as much as is not ignored.";
+    assert!(report.blocks.contains(&Block::Text(said.into())));
 }

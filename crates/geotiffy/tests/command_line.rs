@@ -774,6 +774,36 @@ fn sample_checks_a_surface_against_surveyed_points() {
     assert_eq!(found["points"][2]["surface"], Value::Null);
     assert_eq!(found["hints"], json!([]));
 
+    let report = folder.path().join("check.html");
+    let reported = |more: &[&str]| {
+        let mut command = geotiffy();
+        command.arg("sample").arg(&path).arg(points).args(more);
+        let output = command.output().unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let file = report.to_str().unwrap();
+    assert_eq!(
+        reported(&["--report", file, "--allowed", "0.21"]),
+        (Some(0), String::new())
+    );
+    let html = fs::read_to_string(&report).unwrap();
+    assert!(
+        html.contains("The RMSE is 0.204, within the 0.21 allowed."),
+        "{html}"
+    );
+    assert!(html.contains("points.csv") && html.contains("Largest, at P1"));
+    let (code, errors) = reported(&["--report", file]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    assert_eq!(reported(&["--report", file, "--overwrite"]).0, Some(0));
+    assert!(!fs::read_to_string(&report).unwrap().contains("allowed"));
+    let (code, errors) = reported(&["--allowed", "0.21"]);
+    assert_eq!(code, Some(2));
+    assert!(errors.contains("--report"), "{errors}");
+
     // In degrees: beside the raster unless they are said to be in degrees.
     let degrees = folder.path().join("degrees.csv");
     fs::write(&degrees, "lon,lat\n3.01,44.99\n3.02,44.99\n").unwrap();
@@ -2805,7 +2835,63 @@ fn change_sums_cut_and_fill_numbers_its_areas_and_warns_when_the_surveys_are_shi
     assert!(near(&found["shift"]["east"], -1.5, 0.1), "{found}");
     assert!(near(&found["shift"]["across"], -1.5, 0.1), "{found}");
 
+    // Inside areas, and as a report.
+    let (parts, report) = (at("parts.geojson"), at("change.html"));
+    let square = |name: &str, x: f64, y: f64| {
+        let (x, y) = (CORNER.0 + x, CORNER.1 + y);
+        json!({"type": "Feature", "properties": {"part": name}, "geometry": {"type": "Polygon", "coordinates":
+            [[[x, y], [x + 40.0, y], [x + 40.0, y + 40.0], [x, y + 40.0], [x, y]]]}})
+    };
+    let collection = json!({
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::32631"}},
+        "features": [square("heap", 90.0, 140.0), square("pit", 45.0, 185.0)],
+    });
+    fs::write(&parts, collection.to_string()).unwrap();
+    let with_parts = [
+        "change",
+        &before,
+        &after,
+        "--polygons",
+        &parts,
+        "--name",
+        "part",
+        "--report",
+        &report,
+        "--ignore-below",
+        "0.1",
+        "--json",
+    ];
+    let found = run_json(&with_parts);
+    let within = found["within"].as_array().unwrap();
+    assert_eq!(
+        (&within[0]["name"], &within[1]["name"]),
+        (&json!("heap"), &json!("pit"))
+    );
+    assert!(
+        near(&within[0]["fill"], 800.0, 2.0) && near(&within[0]["cut"], 0.0, 0.0),
+        "{found}"
+    );
+    assert!(near(&within[1]["cut"], 100.0, 0.5) && near(&within[1]["net"], -100.0, 0.5));
+    assert_eq!(found["left_out"], 0);
+    let html = fs::read_to_string(&report).unwrap();
+    assert!(html.contains("Change from before.tif to after.tif") && html.contains("In each area"));
+    let output = geotiffy().args(with_parts).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("exists"));
+    let output = geotiffy()
+        .args(&with_parts[..with_parts.len() - 1])
+        .arg("--overwrite")
+        .output()
+        .unwrap();
+    let text = stdout(&output);
+    assert!(
+        text.contains("\nInside pit\nCut                   100.0"),
+        "{text}"
+    );
+
     let code = |arguments: &[&str]| geotiffy().args(arguments).output().unwrap().status.code();
+    assert_eq!(code(&["change", &before, &after, "--overwrite"]), Some(2));
     assert_eq!(
         code(&["change", &before, &after, "--smallest", "2"]),
         Some(2)
