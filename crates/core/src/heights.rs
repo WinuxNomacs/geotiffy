@@ -330,6 +330,13 @@ impl fmt::Display for HeightsFrom {
     }
 }
 
+/// How far the sea lies above the ellipsoid of WGS 84 by the world's model EGM2008, at a longitude and latitude, in metres: what
+/// a height above the sea becomes, less what it was, as a height above the ellipsoid. `None` when it cannot be found.
+pub fn geoid_height(longitude: f64, latitude: f64) -> Option<f64> {
+    let height = Grid::packed(EGM2008).ok()?.height(longitude, latitude);
+    height.ok().filter(|it| it.is_finite())
+}
+
 /// How much is added to heights at a place to count them from something else.
 pub(crate) struct HeightChange {
     from: Option<Zero>,
@@ -369,7 +376,6 @@ impl HeightChange {
     }
 
     /// In metres, for places in the raster's system. NaN where a model has nothing.
-    #[cfg(test)]
     pub(crate) fn at(&mut self, places: &[(f64, f64)]) -> Result<Vec<f64>> {
         let mut change = vec![0.0; places.len()];
         for (zero, sign) in [(&mut self.from, 1.0), (&mut self.to, -1.0)] {
@@ -474,16 +480,71 @@ pub struct ConvertHeights {
     pub options: ConvertOptions,
 }
 
-/// What [`Raster::convert_heights`] did.
+/// What [`Raster::convert_heights`] or [`crate::Features::convert_heights`] did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConvertedHeights {
     /// The least, the mean and the most that was added to a height, in the unit of the heights.
     pub added: (f64, f64, f64),
+    /// `None` when nothing says it.
     pub unit: Option<String>,
-    /// Pixels with a height that have none now, since a model has nothing there.
+    /// Pixels, corners or features with a height that have none now, since a model has nothing there.
     pub outside: u64,
     /// What to know about the result.
     pub notes: Vec<String>,
+}
+
+/// What was added to heights so far.
+pub(crate) struct AddedHeights {
+    least: f64,
+    most: f64,
+    sum: f64,
+    count: u64,
+    outside: u64,
+}
+
+impl Default for AddedHeights {
+    fn default() -> Self {
+        AddedHeights {
+            least: f64::INFINITY,
+            most: f64::NEG_INFINITY,
+            sum: 0.0,
+            count: 0,
+            outside: 0,
+        }
+    }
+}
+
+impl AddedHeights {
+    /// The height with the change added, which is not a number where there is no height or no change.
+    pub(crate) fn to(&mut self, height: f64, change: f64) -> f64 {
+        if height.is_finite() {
+            if change.is_nan() {
+                self.outside += 1;
+            } else {
+                self.least = self.least.min(change);
+                self.most = self.most.max(change);
+                self.sum += change;
+                self.count += 1;
+            }
+        }
+        height + change
+    }
+
+    /// An error when no height was changed.
+    pub(crate) fn finish(self, notes: Vec<String>) -> Result<ConvertedHeights> {
+        if self.count == 0 {
+            return Err(Error::new(match self.outside {
+                0 => "nothing in it has a height",
+                _ => "the model has no heights for this place",
+            }));
+        }
+        Ok(ConvertedHeights {
+            added: (self.least, self.sum / self.count as f64, self.most),
+            unit: None,
+            outside: self.outside,
+            notes,
+        })
+    }
 }
 
 /// What to know about heights that were taken from one zero to another in this system.
@@ -546,10 +607,7 @@ impl Raster {
             HeightsFrom::Model(model) => crs.with_heights(model.to, metres).map(Some),
         }?;
         if named.is_none() {
-            notes.push(format!(
-                "{} cannot name heights above the ellipsoid, so the file does not say what its heights count from",
-                crs.name
-            ));
+            notes.push(crs.names_no_ellipsoid());
         }
 
         let options = &how.options.for_file(result)?;
@@ -597,8 +655,7 @@ impl Raster {
         }
 
         let (times, plus) = about.conversion;
-        let (mut least, mut most, mut sum) = (f64::INFINITY, f64::NEG_INFINITY, 0.0);
-        let (mut count, mut outside) = (0_u64, 0_u64);
+        let mut added = AddedHeights::default();
         self.each_part(
             how.band,
             &mut |done| on_progress(done * 0.85),
@@ -607,35 +664,14 @@ impl Raster {
                 let mut pixels = vec![0; values.len() * numbers.bytes()];
                 let stored = pixels.chunks_exact_mut(numbers.bytes());
                 for ((&value, change), stored) in values.iter().zip(changes).zip(stored) {
-                    let added = change / metres;
-                    if !value.is_nan() {
-                        if added.is_nan() {
-                            outside += 1;
-                        } else {
-                            least = least.min(added);
-                            most = most.max(added);
-                            sum += added;
-                            count += 1;
-                        }
-                    }
-                    numbers.store(value * times + plus + added, stored);
+                    numbers.store(added.to(value * times + plus, change / metres), stored);
                 }
                 new.write(1, part, &pixels)
             },
         )?;
-        if count == 0 {
-            return Err(Error::new(match outside {
-                0 => "no pixel has a height".to_owned(),
-                _ => "the model has no heights for this place".to_owned(),
-            }));
-        }
+        let converted = added.finish(notes)?;
         new.finish(&mut |done| on_progress(0.85 + done * 0.15))?;
-        Ok(ConvertedHeights {
-            added: (least, sum / count as f64, most),
-            unit,
-            outside,
-            notes,
-        })
+        Ok(ConvertedHeights { unit, ..converted })
     }
 }
 

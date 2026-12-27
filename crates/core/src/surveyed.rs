@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
-use crate::crs::{Crs, convert_points, geoid_height};
+use crate::crs::{Crs, convert_points};
 use crate::error::{Error, Result};
 use crate::features::{Entry, Features, Holds, ShapeKind};
+use crate::heights::{HeightChange, HeightsFrom, ModelFolder, geoid_height};
 use crate::identify::shortest;
 use crate::job::{OnProgress, report};
 use crate::numbers::Numbers;
@@ -231,7 +232,7 @@ impl Hint {
                 side(offset)
             ),
             Hint::Geoid { offset, geoid } => format!(
-                "The surface lies {} {} the points, and the geoid lies {} {} the ellipsoid here (EGM96): {}",
+                "The surface lies {} {} the points, and the geoid lies {} {} the ellipsoid here (EGM2008): {}",
                 length(offset.abs()),
                 side(offset),
                 length(geoid.abs()),
@@ -336,6 +337,27 @@ impl SurveyedPoints {
             })
             .collect();
         SurveyedPoints::on_map(points, crs, map)
+    }
+
+    /// The same points with their heights, in units of `metres` metres, counted from something else, so that they can be checked
+    /// against a surface that counts from there. A point where the model has nothing has no height.
+    pub fn recounted(
+        &self,
+        (from, to): (HeightsFrom, HeightsFrom),
+        metres: f64,
+        models: &ModelFolder,
+    ) -> Result<SurveyedPoints> {
+        let map = (self.map.as_ref()).ok_or_else(|| {
+            Error::new("the map has no coordinate system, so nobody can tell where the points are")
+        })?;
+        let places: Vec<_> = self.points.iter().map(|point| point.place).collect();
+        let changes = HeightChange::new(map, from, to, models)?.at(&places)?;
+        let mut new = self.clone();
+        for (point, change) in new.points.iter_mut().zip(changes) {
+            let height = point.height.map(|height| height + change / metres);
+            point.height = height.filter(|it| it.is_finite());
+        }
+        Ok(new)
     }
 
     fn on_map(

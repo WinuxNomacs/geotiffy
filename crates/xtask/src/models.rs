@@ -1,5 +1,7 @@
 //! Packs the world's geoid models, which the program carries, from the files that are published.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::fs::{self, File};
 use std::io::BufReader;
 
@@ -56,15 +58,21 @@ fn pack(published: &Download) -> Result<&'static [u8], String> {
     let packed = Packed::new(bytes).ok_or("the packed grid cannot be read")?;
     // Half a step, and what a fraction of 32 bits cannot hold.
     let most = f64::from(MICROMETRES) / 2e6 + 1e-5;
-    let mut unpacked = (usize::MAX, Vec::new());
+    // The pieces that the current rows lie in.
+    let mut unpacked = HashMap::new();
     for (index, &value) in values.iter().enumerate() {
-        let (piece, at) = packed.place(index % columns, index / columns);
-        if unpacked.0 != piece {
-            let heights = packed.piece(piece).ok_or("a packed piece cannot be read")?;
-            unpacked = (piece, heights);
+        if index % (columns * packed::SIDE) == 0 {
+            unpacked.clear();
         }
-        if (f64::from(unpacked.1[at]) - f64::from(value)).abs() > most {
-            return Err(format!("{value} came out as {}", unpacked.1[at]));
+        let (piece, at) = packed.place(index % columns, index / columns);
+        let heights = match unpacked.entry(piece) {
+            Entry::Occupied(there) => there.into_mut(),
+            Entry::Vacant(new) => {
+                new.insert(packed.piece(piece).ok_or("a packed piece cannot be read")?)
+            }
+        };
+        if (f64::from(heights[at]) - f64::from(value)).abs() > most {
+            return Err(format!("{value} came out as {}", heights[at]));
         }
     }
     Ok(bytes)

@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use geotiffy_core::{
-    ConvertHeights, ConvertOptions, ConvertedHeights, Crs, HeightModel, HeightsFrom, ModelFolder,
-    Raster, Result, Window,
+    ConvertHeights, ConvertOptions, ConvertedHeights, Crs, Entry, Features, HeightModel,
+    HeightsFrom, HeightsIn, ModelFolder, PlacedRaster, Raster, Result, SurveyedPoints, Window,
 };
 use tempfile::TempDir;
 use test_files::NODATA;
@@ -216,4 +216,122 @@ fn what_cannot_be_converted_says_why_and_leaves_no_file() {
     fails(&nowhere, (HeightsFrom::Ellipsoid, sea), "coordinate system");
     test_files::measure_in(&surface, "bananas");
     fails(&surface, (HeightsFrom::Ellipsoid, sea), "bananas");
+}
+
+/// Three points in longitudes and latitudes, the last without a height, with heights in their corners and in a column.
+fn points(folder: &TempDir) -> PathBuf {
+    let path = folder.path().join("points.geojson");
+    let point = |place: &str, name: &str, height: &str| {
+        format!(
+            r#"{{"type": "Feature", "geometry": {{"type": "Point", "coordinates": [{place}]}},
+                "properties": {{"name": "{name}", "h": {height}}}}}"#
+        )
+    };
+    let all = [
+        point("3.0, 48.0, 150", "a", "150"),
+        point("3.0, 48.0, 90.5", "b", "91"),
+        point("3.0, 48.0", "c", "null"),
+    ];
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        all.join(",")
+    );
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn read(path: &Path) -> Features {
+    Features::open(path, &mut |_| ControlFlow::Continue(())).unwrap()
+}
+
+/// By EGM2008 at 3 degrees east and 48 north: PROJ 9.5.1 with the published model, through pyproj 3.7.2.
+const SEA: f64 = 45.9428;
+
+#[test]
+fn points_have_their_heights_counted_from_the_sea_in_their_corners() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = read(&points(&folder));
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    let models = ModelFolder::default();
+    let (after, made) = (before.convert_heights(HeightsIn::Shapes, way, 1.0, &models)).unwrap();
+    let low = after.heights(0).unwrap().0;
+    assert!((low - (150.0 - SEA)).abs() < 0.003, "{low}");
+    assert!((after.heights(1).unwrap().0 - (90.5 - SEA)).abs() < 0.003);
+    assert_eq!(after.heights(2), None);
+    assert!((made.added.1 + SEA).abs() < 0.003, "{made:?}");
+    // The column stays, and so do the points before.
+    assert_eq!(after.entry(0, 1), Some(Entry::Whole(150)));
+    assert_eq!(before.heights(0).unwrap().0, 150.0);
+    let highest = after.info().heights.unwrap().1;
+    assert!((highest - (150.0 - SEA)).abs() < 0.003, "{highest}");
+    let crs = after.info().crs.clone().unwrap();
+    assert_eq!(crs.heights().as_deref(), Some("EGM2008 height"));
+
+    // Written and read again, with the system of the heights.
+    let file = folder.path().join("points.gpkg");
+    after
+        .save(&file, None, None, false, &mut |_| ControlFlow::Continue(()))
+        .unwrap();
+    let again = read(&file);
+    assert!((again.heights(0).unwrap().0 - low).abs() < 1e-9);
+    assert_eq!(
+        again.info().crs.as_ref().and_then(Crs::heights).as_deref(),
+        Some("EGM2008 height")
+    );
+    let place =
+        |features: &Features| features.shapes(0).next().unwrap().rings().next().unwrap().0[0];
+    assert_eq!(place(&again), (3.0, 48.0));
+}
+
+#[test]
+fn points_have_their_heights_counted_from_the_sea_in_a_column() {
+    let folder = tempfile::tempdir().unwrap();
+    let before = read(&points(&folder));
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    let models = ModelFolder::default();
+    // In feet.
+    let column = HeightsIn::Column(1);
+    let (after, _) = before
+        .convert_heights(column, way, 0.3048, &models)
+        .unwrap();
+    let Some(Entry::Number(height)) = after.entry(1, 1) else {
+        panic!("{:?}", after.entry(1, 1));
+    };
+    assert!((height - (91.0 - SEA / 0.3048)).abs() < 0.01, "{height}");
+    assert_eq!(after.entry(2, 1), None);
+    // The corners stay, and the system says nothing of a column.
+    assert_eq!(after.heights(1).unwrap().0, 90.5);
+    assert_eq!(after.info().crs, before.info().crs);
+
+    let fails = |held, expected: &str| {
+        let error = before
+            .convert_heights(held, way, 1.0, &models)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+    };
+    fails(HeightsIn::Column(0), "the column name holds text");
+    fails(HeightsIn::Column(9), "no such column");
+}
+
+#[test]
+fn surveyed_points_above_the_sea_check_a_surface_above_the_ellipsoid_once_recounted() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = surface(&folder);
+    let raster = Raster::open(&path).unwrap();
+    let crs = raster.info().crs.clone().unwrap();
+    // As above: the surface is 100 m high in the first pixel, where the sea lies 47.1100 m above the ellipsoid.
+    let place = (500_050.0, 3_999_950.0, Some(100.0 - 47.11));
+    let points = SurveyedPoints::of_places(&[place], Some(&crs), Some(&crs)).unwrap();
+    let placed = PlacedRaster::new(raster, Some(&crs)).unwrap();
+    let mean = |points: &SurveyedPoints| {
+        let check = placed
+            .check(1, points, &mut |_| ControlFlow::Continue(()))
+            .unwrap();
+        check.summary.unwrap().mean
+    };
+    assert!((mean(&points) - 47.11).abs() < 0.003);
+    let way = (model("EGM2008"), HeightsFrom::Ellipsoid);
+    let recounted = points.recounted(way, 1.0, &ModelFolder::default()).unwrap();
+    assert!(mean(&recounted).abs() < 0.003, "{}", mean(&recounted));
 }

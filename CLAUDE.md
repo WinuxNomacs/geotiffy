@@ -21,7 +21,7 @@ Building GDAL and PROJ from source needs more than Rust: a C++ compiler, CMake 3
 command on `PATH`. On Windows, use the MSVC Rust toolchain with the Visual Studio Build Tools (C++ workload).
 
 ```
-cargo xtask fetch                            # once, and when downloads.rs changes: GDAL, PROJ and the datum grids
+cargo xtask fetch                            # once, and when downloads.rs changes: GDAL, PROJ, the datum grids and the geoid models
 cargo build --release
 cargo nextest run
 cargo clippy --all-targets -- -D warnings
@@ -63,6 +63,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 
 - `crates/core`: the engine. No GDAL types in its public API. Long work reports through `job.rs`, every file is
   written through `new_file.rs`, `web.rs` is the only place that uses the network, and `database.rs` the only one that calls SQLite.
+  `heights/` reads geoid models itself, since PROJ is built to open no grid on disk; its list `models.txt` is written by `list_models.py`.
 - `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`). Its window tests (`app/tests/`) click
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.

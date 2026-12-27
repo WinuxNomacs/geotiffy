@@ -327,7 +327,7 @@ first of several as far.
 | `kind` | When | Numbers |
 |---|---|---|
 | `shift` | The surface lies above or below the points by nearly the same everywhere: the mean is more than three times the standard deviation, over 3 points or more | `offset`, the mean |
-| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM96, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
+| `geoid` | Such a shift that comes within 2 m of the height of the world's geoid, EGM2008, above the ellipsoid at the middle of the points, where it is 3 m or more: one has heights above the ellipsoid, the other above the sea. It takes the place of `shift`. The program carries the geoid | `offset`, and `geoid` in the unit of the surface |
 | `feet` | The heights of the surface are about 0.3048 times those of the points, or the other way round (within 2%, as a median over 3 points or more whose heights are 1 or more from 0). It takes the place of the others but `outside` | `surface_in_feet`, `ratio` |
 | `outside` | More than half of the points lie beside the raster: they may be in another coordinate system | `outside`, `of` |
 | `tilt` | The differences grow from one side of 6 points or more to the other, by more than three times what is left after a plane is fitted to them, which is less than half the standard deviation | `change` across the points, and `bearing` in degrees from north, clockwise, towards where they grow |

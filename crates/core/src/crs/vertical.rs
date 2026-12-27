@@ -92,6 +92,14 @@ impl Crs {
         }
     }
 
+    /// What to say when [`Crs::above_ellipsoid`] gives none.
+    pub(crate) fn names_no_ellipsoid(&self) -> String {
+        format!(
+            "{} cannot name heights above the ellipsoid, so the result does not say what its heights count from",
+            self.name
+        )
+    }
+
     /// The same with the heights that have this EPSG code, in units of this many metres.
     pub(crate) fn with_heights(&self, code: u32, metres: f64) -> Result<Crs> {
         let is = |unit: f64| (metres / unit - 1.0).abs() < 1e-7;

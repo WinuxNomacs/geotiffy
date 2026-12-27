@@ -210,5 +210,5 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     assert "photo 256 256 4" in printed
     assert "field south.pdf')]" in printed
     # The survey lies about as far below the surface as the geoid lies above the ellipsoid in Berlin.
-    assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM96)" in printed
+    assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM2008)" in printed
     assert geotiffy.open("photo.tif").format == "GeoTIFF"

@@ -468,6 +468,21 @@ compare heights.
   "Convert the heights". Nothing is converted before that is pressed, and the report says what was.
 - **"Convert heights"** works on surfaces, and on layers of points with their height in the shape or in a column.
 
+**Progress of part 1, the engine** (branch `height-systems`)
+
+- **Built:** `heights.rs` in the core: `HeightModel` (the list), `ModelFolder` (downloads, kept only when they are the published file), `HeightsFrom`,
+  `Raster::convert_heights`, `Features::convert_heights` (`features/recounting.rs`) and `SurveyedPoints::recounted`, which a check can use without
+  writing a file. `geoid_height`, behind the hint of "Check against points", now goes by EGM2008.
+- **The models are read by the engine, not by PROJ,** which is built so that no file can name a grid on disk. `cargo xtask fetch` packs the two of the
+  world to 12.3 MB (EGM2008) and 0.7 MB (EGM96, 2.7 before), at most 2.5 mm off, and compares every number with the published file.
+- **The list** (`heights/models.txt`, written by `heights/list_models.py`) has 54 national files, 124 MB in all. Left out: Cyprus, whose file names
+  Latvian heights on the server, and Hawaii, which has no height system in PROJ's database.
+- **Checked once** with all 54 files: 2,733 heights at 40 places each are within 1 mm of PROJ's. At 7 places on the edge of a model only PROJ gives a value.
+- **To mind for part 3:** the boxes of countries overlap (Canada's reaches down to 38 degrees north), so the window must not guess the country there: it
+  prefers the model whose system is the file's, and otherwise shows the list with its areas. And before a download it says that PROJ's server learns
+  which model was asked for.
+- **Tests:** `heights/tests.rs` and `core/tests/heights.rs`, each seen failing on a deliberate break.
+
 ## Planning: more formats
 
 Drafted 2026-12-26, on branch `more-formats`. The feature list gives it: JPEG 2000, WebP and JPEG XL, saving as other formats, map tiles

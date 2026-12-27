@@ -170,17 +170,17 @@ fn a_place_without_data_has_no_value_and_a_neighbour_without_data_is_left_out() 
 }
 
 #[test]
-fn the_geoid_lies_where_egm96_puts_it() {
-    // Read from us_nga_egm96_15.tif of PROJ-data 1.25.0 with rasterio 1.5.2, between the four nearest points of its grid.
+fn the_geoid_lies_where_egm2008_puts_it() {
+    // By PROJ with the published us_nga_egm08_25.tif, through pyproj 3.7.2. The packed model is at most 2.5 mm off.
     for (longitude, latitude, expected) in [
-        (10.0, 50.0, 48.0294),
-        (-75.0, 40.0, -34.0403),
-        (0.0, 0.0, 17.1616),
-        (147.3, -42.9, -3.7555),
+        (10.0, 50.0, 47.9926),
+        (-75.0, 40.0, -33.7427),
+        (0.0, 0.0, 17.2251),
+        (147.3, -42.9, -3.7958),
     ] {
         let found = geoid_height(longitude, latitude).unwrap();
         assert!(
-            (found - expected).abs() < 0.001,
+            (found - expected).abs() < 0.003,
             "{longitude}, {latitude}: {found}"
         );
     }
