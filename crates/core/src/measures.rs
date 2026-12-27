@@ -239,7 +239,9 @@ mod tests {
             let (factor, unit) = measures.differences(unit, true);
             (factor, unit.unwrap_or_default())
         };
-        assert_eq!(Measures::Us.differences(None, false), (1.0, None));
+        for measures in Measures::ALL {
+            assert_eq!(measures.differences(None, false), (1.0, None));
+        }
         let (factor, unit) = of(Measures::Us, Some("m"));
         assert!(is_near(factor, 3.280_839_895_013_123) && unit == "ft");
         assert_eq!(of(Measures::Us, None), (factor, "ft".into()));
@@ -249,7 +251,7 @@ mod tests {
         assert!((factor - 1.000_002).abs() < 1e-7 && unit == "ft");
         assert_eq!(of(Measures::Metric, Some("ft")), (0.3048, "m".into()));
         assert_eq!(of(Measures::Metric, Some("metre")), (1.0, "metre".into()));
-        assert_eq!(of(Measures::Metric, None), (1.0, String::new()));
+        assert_eq!(of(Measures::Metric, None), (1.0, "m".into()));
         assert_eq!(of(Measures::Us, Some("dB")), (1.0, "dB".into()));
     }
 }
