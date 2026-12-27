@@ -48,6 +48,8 @@ rstar = "=0.14.0"
 # `geo` brings in.
 robust = "=1.2.0"
 libc = "=0.2.191"
+# The SQLite that GDAL and PROJ have inside, called directly for files of map tiles. The version of `crates/gdal-src`.
+libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
 objc2 = "=0.6.5"
 log = "=0.4.35"
 png = "=0.18.1"

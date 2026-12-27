@@ -293,7 +293,7 @@ impl Arranged {
     }
 
     /// Whether each layer of a project of this many is inside a hidden group.
-    fn hidden(&self, layers: usize) -> Vec<bool> {
+    pub(crate) fn hidden(&self, layers: usize) -> Vec<bool> {
         let mut hidden = vec![false; layers];
         let mut above: Vec<bool> = Vec::new();
         for row in &self.rows {
@@ -827,6 +827,18 @@ impl Project {
         own: &[Service],
         on_progress: OnProgress,
     ) -> Result<OpenedProject> {
+        self.open_onto(also, own, None, on_progress)
+    }
+
+    /// The same for a picture in another coordinate system than the map has. What names none of its own lies where the map
+    /// has it.
+    pub(crate) fn open_onto(
+        &self,
+        also: &[usize],
+        own: &[Service],
+        onto: Option<&Crs>,
+        on_progress: OnProgress,
+    ) -> Result<OpenedProject> {
         let mut notes = Vec::new();
         if let Some(mistake) = self.arranged.mistake(self.layers.len()) {
             return Err(Error::new(mistake));
@@ -938,6 +950,16 @@ impl Project {
         let crs = (self.crs.clone())
             .or_else(|| rasters.iter().find_map(|raster| raster.info().crs.clone()))
             .or_else(|| vectors.iter().find_map(of_vector));
+        let is_empty = rasters.is_empty() && vectors.is_empty();
+        if onto.is_some() && crs.is_none() && !is_empty {
+            return Err(Error::new(
+                "the map has no coordinate system, so nobody knows where on the earth it lies",
+            ));
+        }
+        // What is without a coordinate system is in that of the map. When it is drawn in that too, there is nothing to convert.
+        let of_map = onto.and(crs.as_ref());
+        let drawn_in = onto.or(crs.as_ref());
+        let place_raster = |raster: Raster| PlacedRaster::assuming(raster, of_map, drawn_in);
         let mut rasters = rasters.into_iter();
         let mut vectors = vectors.into_iter();
         // Placed once too, when layers show the same file in the same way.
@@ -956,7 +978,7 @@ impl Project {
                     .open()
                     .map_err(|error| cannot_live(heights, error))?,
             };
-            PlacedRaster::new(raster, crs.as_ref()).map_err(|error| cannot_live(heights, error))
+            place_raster(raster).map_err(|error| cannot_live(heights, error))
         };
         // The heights that shade a layer.
         let shading = |layer: &ProjectLayer| -> Result<Shading> {
@@ -977,15 +999,13 @@ impl Project {
             match &layer.content {
                 LayerContent::File { file, style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
-                    let placed = PlacedRaster::new(raster, crs.as_ref())
-                        .map_err(|error| cannot(file, error))?;
+                    let placed = place_raster(raster).map_err(|error| cannot(file, error))?;
                     let shading = shading(layer)?;
                     show(Shown::Raster(style.clone(), placed.into(), shading));
                 }
                 LayerContent::Live { style, .. } => {
                     let raster = rasters.next().expect("each has been opened above");
-                    let placed = PlacedRaster::new(raster, crs.as_ref())
-                        .map_err(|error| cannot_live(layer, error))?;
+                    let placed = place_raster(raster).map_err(|error| cannot_live(layer, error))?;
                     let shading = shading(layer)?;
                     show(Shown::Raster(style.clone(), placed.into(), shading));
                 }
@@ -1008,7 +1028,7 @@ impl Project {
                                 return Err(too_much());
                             }
                             let placed =
-                                PlacedFeatures::new(features.clone(), assumed, crs.as_ref())
+                                PlacedFeatures::new(features.clone(), assumed.or(of_map), drawn_in)
                                     .map_err(|error| cannot(file, error))?;
                             let placed = Arc::new(placed);
                             placed_before.push((features, assumed, placed.clone()));

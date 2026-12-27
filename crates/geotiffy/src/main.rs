@@ -5,6 +5,7 @@ mod compare;
 mod compute;
 mod console;
 mod convert;
+mod drawn;
 mod edit;
 mod edit_features;
 mod flow;
@@ -30,6 +31,7 @@ mod shapes;
 mod stats;
 mod table;
 mod terrain;
+mod tiles;
 mod two_layers;
 mod validate;
 mod viewshed;
@@ -44,8 +46,8 @@ use clap::{Parser, Subcommand};
 use geotiffy_core::{Joining, Raster};
 
 /// GeoTIFFs made simple: open, fix, analyse and map them. Also reads PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine,
-/// ASCII grid, XYZ text and SRTM files and the rasters of GeoPackages, and shows the points, lines and polygons of GeoJSON,
-/// Shapefile, DXF, GeoPackage, KML, KMZ and GPX files.
+/// ASCII grid, XYZ text, SRTM and MBTiles files and the rasters of GeoPackages, and shows the points, lines and polygons of
+/// GeoJSON, Shapefile, DXF, GeoPackage, KML, KMZ and GPX files.
 ///
 /// With only a file, or nothing, opens the window.
 #[derive(Parser)]
@@ -211,6 +213,8 @@ enum Command {
     },
     /// Draw a file as a PNG picture
     Picture(picture::Arguments),
+    /// Make map tiles of a file or a project, for web maps and phones: a folder of them, or one MBTiles file
+    Tiles(tiles::Arguments),
     /// Print a layout of a project: its page as a PNG picture
     Print(print::Arguments),
     /// Open a file or a project in the window
@@ -295,6 +299,7 @@ fn main() -> ExitCode {
         Some(Command::Drape(arguments)) => from_raster::drape(&arguments),
         Some(Command::Overviews { file, overwrite }) => overviews::run(&file, overwrite),
         Some(Command::Picture(arguments)) => picture::run(&arguments),
+        Some(Command::Tiles(arguments)) => tiles::run(&arguments),
         Some(Command::Print(arguments)) => print::run(&arguments),
         Some(Command::View { file }) => view(file),
         Some(Command::Licences) => output::print(geotiffy_core::LICENCES),

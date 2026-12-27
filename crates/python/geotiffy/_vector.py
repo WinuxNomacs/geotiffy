@@ -12,7 +12,7 @@ import numpy as np
 import numpy.typing as npt
 
 from . import _engine
-from ._basics import Bounds, Path, to_path
+from ._basics import Bounds, Path, Progress, to_path
 from ._crs import AnyCrs, Crs, to_crs
 from ._crs import definition as _definition
 from ._looks import Basemap, VectorStyle
@@ -20,6 +20,7 @@ from ._options import Grid, wanted
 from ._projects import Layer, Project, to_table
 from ._raster import Distances, Raster
 from ._raster import open as _open_raster
+from ._results import MapTiles
 from ._vector_editing import VectorEditing
 
 Tool: TypeAlias = tuple[str, float | None, list[str], bool]
@@ -274,6 +275,30 @@ class Vector:
     ) -> None:
         """Writes what `picture` draws to a PNG file."""
         self._alone(style, basemap).save_picture(path, size, overwrite=overwrite)
+
+    def save_tiles(
+        self,
+        path: Path,
+        *,
+        levels: int | tuple[int, int] | None = None,
+        format: Literal["png", "jpeg", "webp"] = "png",
+        quality: int | None = None,
+        tile_size: Literal[256, 512] = 256,
+        style: VectorStyle | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> MapTiles:
+        """Makes map tiles of it, for web maps and phones: a folder of them, or one MBTiles file. `Project.save_tiles`
+        describes the options, and makes tiles of several layers."""
+        return self._alone(style, None).save_tiles(
+            path,
+            levels=levels,
+            format=format,
+            quality=quality,
+            tile_size=tile_size,
+            overwrite=overwrite,
+            progress=progress,
+        )
 
     def kept_style(self) -> VectorStyle | None:
         """The look kept beside the file, as the window saves it there. `None` when there is none."""

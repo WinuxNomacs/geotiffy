@@ -125,6 +125,16 @@ pointer do not show in this capture, and the window test checks them), the fill 
 (`sections-3d.png`), and "compared said: True" and
 "sections.dxf exists: True".
 
+After a change to "Map tiles" (delete `$out\pieces` first, since a folder is never replaced):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/tiles.ps1 -Out $out -File "$out\hills.tif"
+powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/check-window/check-windows.ps1 -Out "$out\opened.png" -File "$out\hills.mbtiles"
+```
+
+Expect "hills.mbtiles exists: True" and "tiles.json exists: True", the levels, the count and the size above the button (`tiles.png`,
+`tiles-folder.png`), and in `opened.png` the hills in their place, turned by a hair, with the grid through the round hole.
+
 After a change to "Volume" or to the report of the piles, with three piles on a slope:
 
 ```powershell

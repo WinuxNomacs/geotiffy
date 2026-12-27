@@ -69,6 +69,7 @@ geotiffy picture map.tif map.png [--style ...] [--size ...] [--basemap ...] [--s
 geotiffy picture map.geotiffy map.png [--view N] [--theme NAME] [--bookmark NAME] [--size ...] [--basemap ...] [the decorations, as above] [--other-computers] [--overwrite]
 geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite]
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
+geotiffy tiles map.tif tiles.mbtiles|FOLDER [--levels 14-21] [--format png|jpeg|webp] [--quality 1-100] [--tile-size 256|512] [--style ...] [--theme NAME] [--layer NAME] [--crs EPSG] [--other-computers] [--overwrite] [--json]
 geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--page NUMBER] [--other-computers] [--overwrite]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
@@ -87,8 +88,8 @@ Results go to stdout. Errors and progress go to stderr, and progress only appear
 In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since JSON has no such numbers. What is not
 known is `null`.
 
-Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, XYZ text whose points lie on a grid (`.xyz`), SRTM heights (`.hgt`), a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change` and the picture of `picture`.
+Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, XYZ text whose points lie on a grid (`.xyz`), SRTM heights (`.hgt`), map tiles in an MBTiles file (`.mbtiles`), a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
+`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change`, the picture of `picture` and the tiles of `tiles`.
 
 ## info
 
@@ -97,7 +98,7 @@ What the file says about itself. Its pixels are not read.
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes |
-| `format` | `GeoTIFF`, `PNG`, `JPEG`, `WebP`, `JPEG 2000`, `JPEG XL`, `GeoTIFF with JPEG XL`, `ERDAS Imagine`, `ASCII grid`, `XYZ text`, `SRTM heights`, `GeoPackage`, `KML` or `KMZ` |
+| `format` | `GeoTIFF`, `PNG`, `JPEG`, `WebP`, `JPEG 2000`, `JPEG XL`, `GeoTIFF with JPEG XL`, `ERDAS Imagine`, `ASCII grid`, `XYZ text`, `SRTM heights`, `MBTiles`, `GeoPackage`, `KML` or `KMZ` |
 | `layer` | The name of the raster of a GeoPackage or the picture of a KML or KMZ, and `null` for other files |
 | `width`, `height` | In pixels |
 | `compression` | Such as `DEFLATE`, or `null` for none |
@@ -1867,6 +1868,36 @@ the one beside the file. The window opens such a file in its first look instead,
 
 Of a large file without overviews only samples are read, so the picture is rough. A note on stderr says so, and the exit code
 is still 0. [`geotiffy overviews`](#overviews) builds them, and so does opening the file in the window.
+
+## tiles
+
+Makes map tiles: the map cut into small square pictures at several levels of zoom, as web maps and apps on phones load them. It takes what
+[`picture`](#picture) takes and draws it in the same way: a raster, a file of points, lines and polygons, or a project with its shown layers and
+their labels. The tiles are in Web Mercator (EPSG:3857) and cover all that the layers cover, wherever the project was looking. A map without a
+coordinate system is an error.
+
+- **A name ending in `.mbtiles`** makes one file, which apps on phones and QGIS open.
+- **Any other name** makes a folder with a picture for each tile, `14/8190/5449.png`: its level, its column from the west and its row from the
+  north. A web map takes them as `{z}/{x}/{y}.png`. `tiles.json` beside them (TileJSON) has the area and the levels. A folder that holds
+  anything already is an error, also with `--overwrite`.
+
+A tile where the map shows nothing is not written. Colours that follow the values in sight are worked out once for the whole map, and
+labels are placed once for each level, so that neighbouring tiles fit together. Basemaps are left out, since their tiles belong to the service, and
+so are decorations; a note on stderr says so. Every tile is read back before the result gets its name, and one that is stopped or fails leaves
+nothing behind.
+
+- `--levels 14-21`: the coarsest and the finest level, or a single one, from 0 to 22. Each level is twice as fine as the one before and takes
+  up to four times as many tiles. Without it, from the level at which the map fits in a tile to the one whose pixels are closest to those of
+  the finest raster; for shapes alone, to 18. More than a million tiles are an error.
+- `--format`: `png` (the default) loses no detail and is see-through where the map is empty, `jpeg` is smaller and white there, `webp` is
+  smaller and see-through there.
+- `--quality`: of `jpeg` and `webp`, from 1 to 100, and 85 without it. For `png` it is an error.
+- `--tile-size 512`: tiles of 512 pixels for the same ground, with lines and letters twice as large, for screens with small pixels. 256 is the
+  usual.
+- `--style`, `--theme`, `--layer`, `--crs`, `--other-computers`: as for `picture`.
+- `--overwrite`: replaces an existing `.mbtiles` file.
+- `--json`: prints `file`, `is_folder`, `levels` (each with its `level` and `tiles`), `tiles` and `bytes` together, and `bounds`, the area of
+  the map with `west`, `south`, `east` and `north` in degrees.
 
 ## print
 

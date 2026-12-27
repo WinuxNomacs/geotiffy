@@ -4,7 +4,7 @@
 
 GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macOS, from one self-contained program.
 
-It views, edits and analyses GeoTIFF files, reads and writes PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text files, and reads JPEG 2000, JPEG XL and SRTM (`.hgt`) files, as a native desktop app, a command line for
+It views, edits and analyses GeoTIFF files, reads and writes PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text files, reads JPEG 2000, JPEG XL, SRTM (`.hgt`) and MBTiles files, and makes map tiles, as a native desktop app, a command line for
 automation, and an SDK for Rust and Python, all on the same engine.
 
 **Status: the first release.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)
@@ -329,6 +329,9 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   page shown. Pages show the files as they are saved, and the layers with edits that are not saved are named.
 - "Decorations" in the menu "View" puts a scale bar, a north arrow, a grid with its coordinates, a title and a note over the map, each in a
   corner or the middle of an edge. Saved pictures show them, projects keep them, and `geotiffy picture` draws them.
+- "Save map tiles" in the menu "File" cuts what the map shows into the small pictures that web maps and apps on phones load: rasters in
+  their styles, shapes and labels, at every level of zoom that suits the map. It makes one MBTiles file, or a folder of pictures for a web
+  site, and says before how many tiles there will be and about how large they are. `geotiffy tiles` does the same.
 
 ### Projects
 
@@ -443,6 +446,8 @@ geotiffy picture elevation.tif print.png --scale-bar --north-arrow --grid=degree
 geotiffy picture fields.geojson fields.png            # points, lines and polygons, in the style kept beside the file or --style
 geotiffy picture survey.csv points.png --columns x,y  # the points of a table (.csv, .txt)
 geotiffy picture elevation.tif town.png --basemap openstreetmap   # over map tiles downloaded for its area
+geotiffy tiles survey.geotiffy survey.mbtiles         # map tiles of a project for a phone, in one file
+geotiffy tiles ortho.tif tiles --format jpeg          # a folder of them for a web map
 geotiffy print survey.geotiffy page.pdf --layout Site --dpi 300    # a layout of a project: its page of paper, as PDF or PNG
 geotiffy print survey.geotiffy "{feature.name}.pdf" --layout Fields   # an atlas: a file of each feature, named after it
 ```

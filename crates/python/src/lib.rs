@@ -168,7 +168,7 @@ mod _engine {
     #[pymodule_export]
     use super::projects::{
         basemap, basemaps, describe_vector, draw_project, load_project, print_project,
-        save_project, save_project_picture,
+        save_project, save_project_picture, save_project_tiles,
     };
     #[pymodule_export]
     use super::raster::Raster;

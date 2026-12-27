@@ -1628,6 +1628,7 @@ dependencies = [
  "hayro",
  "hayro-jpeg2000",
  "jxl",
+ "libsqlite3-sys",
  "pdf-writer",
  "png",
  "quick-xml",

@@ -287,7 +287,7 @@ fn draw_labels<W: Write>(
     let mut inner = Ops::default();
     let mut canvas = PdfCanvas::new(pdf, &mut inner, [0.0; 4]);
     let all: Vec<&PlacedLabel> = labels.placed.iter().collect();
-    labels.draw_on(&mut canvas, &all, 0.0);
+    labels.draw_on(&mut canvas, &all, (0.0, 0.0));
     canvas.finish().map_err(written)?;
     if inner.is_empty() {
         return Ok(());

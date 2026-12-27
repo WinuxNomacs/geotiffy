@@ -550,8 +550,17 @@ fn is_geopackage(file: &Path) -> bool {
         && [b"GPKG", b"GP10", b"GP11"].contains(&&[start[68], start[69], start[70], start[71]])
 }
 
-/// Whether a file begins as a database of SQLite does.
+/// Whether a file is a database of map tiles, by its name: such files need not say it themselves.
+pub(crate) fn is_tiled(file: &Path) -> bool {
+    begins_as_database(file) && crate::map_tiles::is_one_file(file) && !is_geopackage(file)
+}
+
+/// Whether a file is a database of SQLite that can hold layers, as a GeoPackage does.
 pub(crate) fn is_database(file: &Path) -> bool {
+    begins_as_database(file) && !is_tiled(file)
+}
+
+fn begins_as_database(file: &Path) -> bool {
     use std::io::Read;
     let mut start = [0; DATABASE.len()];
     let read = fs::File::open(file).and_then(|mut file| file.read_exact(&mut start));

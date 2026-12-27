@@ -218,6 +218,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **XYZ text and SRTM heights:** an `.xyz` file whose points lie on a grid opens as a raster: its lines in any order, with commas,
   semicolons, tabs or spaces, a decimal point or comma, with or without a header, and with the coordinate system of a `.prj` beside it.
   Points it leaves out have no data. `.hgt` files of SRTM open too, and lie where their names say. Both are only read.
+- **Map tiles:** "Save map tiles" in the menu "File", `geotiffy tiles` and `save_tiles` in Python cut a map into tiles for web maps and phones,
+  as one MBTiles file or a folder of pictures with a `tiles.json`. They show rasters in their styles, shapes and labels as the map does, as PNG,
+  JPEG or WebP, with 256 pixels or 512 for sharp screens. Colours are the same in every tile, and no label is cut where two meet. Basemaps and
+  decorations are left out.
+- **MBTiles:** `.mbtiles` files of pictures open as rasters, and use their levels when zoomed out. They are only read. Those of vector tiles are
+  refused with a message.
 - **Rasters are saved as other kinds of file:** PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text. "Format:" in the
   panel "Export" and in the tools that make a raster chooses it; "Save as" of edits, the commands and Python take it from the ending of
   the name (`geotiffy convert ground.tif ground.asc`). What a kind cannot hold, such as fractions in a PNG, is refused before the work. Pictures

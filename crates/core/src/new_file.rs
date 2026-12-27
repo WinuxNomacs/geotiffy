@@ -251,6 +251,76 @@ impl NewFile {
     }
 }
 
+/// A folder being filled. As with [`NewFile`], it takes its final name only when [`NewFolder::finish`] is called.
+pub(crate) struct NewFolder {
+    /// Lies beside the result. Deleted with everything in it on drop.
+    outer: TempDir,
+    unfinished: PathBuf,
+    result: PathBuf,
+}
+
+impl NewFolder {
+    /// Only an empty folder is ever replaced: what is in another could be anybody's.
+    pub(crate) fn create(result: &Path) -> Result<Self> {
+        let result = std::path::absolute(result).map_err(cannot)?;
+        refuse_filled(&result)?;
+        let Some(parent) = result.parent().filter(|_| result.file_name().is_some()) else {
+            return Err(Error::new("it has no name"));
+        };
+        if !parent.is_dir() {
+            return Err(Error::new(format!(
+                "there is no folder {}",
+                parent.display()
+            )));
+        }
+        let cannot_write = |error: std::io::Error| {
+            Error::new(format!("cannot write in {}: {}", parent.display(), error))
+        };
+        let outer = tempfile::Builder::new()
+            .prefix("geotiffy-unfinished-")
+            .tempdir_in(parent)
+            .map_err(cannot_write)?;
+        // Nobody else may look into the outer one, and into the result those that the system lets.
+        let unfinished = outer.path().join("result");
+        fs::create_dir(&unfinished).map_err(cannot_write)?;
+        Ok(NewFolder {
+            outer,
+            unfinished,
+            result,
+        })
+    }
+
+    /// Where to write for now.
+    pub(crate) fn path(&self) -> &Path {
+        &self.unfinished
+    }
+
+    pub(crate) fn finish(self) -> Result<()> {
+        refuse_filled(&self.result)?;
+        if self.result.exists() {
+            fs::remove_dir(&self.result).map_err(cannot)?;
+        }
+        fs::rename(&self.unfinished, &self.result).map_err(cannot)?;
+        // One that cannot be removed is litter, not a failed write.
+        let _ = self.outer.close();
+        Ok(())
+    }
+}
+
+fn refuse_filled(folder: &Path) -> Result<()> {
+    if fs::symlink_metadata(folder).is_err() {
+        return Ok(());
+    }
+    let mut inside = fs::read_dir(folder)
+        .map_err(|_| Error::new("there is a file of this name already, and not a folder"))?;
+    match inside.next() {
+        None => Ok(()),
+        Some(_) => Err(Error::new(
+            "this folder holds files already, and a folder is never replaced: name another one",
+        )),
+    }
+}
+
 /// Why files could not take the places of others, and whether those are back where they were.
 struct Unswapped {
     error: std::io::Error,

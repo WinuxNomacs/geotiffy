@@ -62,7 +62,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 ## Structure
 
 - `crates/core`: the engine. No GDAL types in its public API. Long work reports through `job.rs`, every file is
-  written through `new_file.rs`, and `web.rs` is the only place that uses the network.
+  written through `new_file.rs`, `web.rs` is the only place that uses the network, and `database.rs` the only one that calls SQLite.
 - `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`). Its window tests (`app/tests/`) click
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.

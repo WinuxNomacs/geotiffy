@@ -25,8 +25,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 5. Done on 2026-12-27: the interface, built around surveyors' jobs ([planned](#planning-the-interface-built-around-surveyors-jobs), with the user's three decisions; [its part 1](#plan-of-part-1-layers-toolbar-and-the-list-of-tools-2026-12-26) is done and merged, and [part 2](#plan-of-part-2-the-panel-job-with-measure-stockpiles-2026-12-26), the panel "Job" with "Measure stockpiles", is done, tried by the user and merged; [part 3](#plan-of-part-3-check-accuracy-and-compare-two-surveys-2026-12-26), "Check accuracy" and "Compare two surveys", is done and merged; [part 4](#plan-of-part-4-bare-ground-cad-and-a-page-for-the-client-2026-12-26), "Clean to bare ground", "Contours and sections for CAD" and "Make a page to print", is done and merged; parts 5 and 6 below): the review of the whole interface
    that the user asked for on 2026-12-22, so that it is one cohesive and intuitive setup.
    Before the map tiles, by the user's choice (2026-12-26). [Part 5](#plan-of-part-5-units-and-settings-2026-12-26), units and settings, is done and merged on 2026-12-27. [Part 6](#plan-of-part-6-the-review-of-the-whole-drafted-2026-12-27), the review of the whole interface, is done and merged the same day, which ends this phase. Code: `app/look.rs`, `app/keyboard.rs`, `app/settings_page.rs`; tests: `app/tests/every_stop.rs`, `keyboard.rs`, `settings.rs`.
-6. More formats ([plan](#planning-more-formats), agreed on 2026-12-26): parts 1 to 3 done and merged (WebP, JPEG 2000 and JPEG XL, saving as other formats, XYZ text).
-   Left: part 4, map tiles and opening MBTiles, which ends the phase ([ready to build](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Part 5, the conversions, is moved to after the release.
+6. ~~More formats~~ ([plan](#planning-more-formats), agreed on 2026-12-26): done on 2026-12-27. Parts 1 to 3 are WebP, JPEG 2000 and JPEG XL, saving as other formats and XYZ
+   text; part 4 is map tiles and opening MBTiles ([results](#results-of-part-4-map-tiles-and-mbtiles)). Part 5, the conversions, is moved to after the release.
 7. Height systems: vertical coordinate systems and geoid models, so that heights above the ellipsoid become heights above the sea. "Check against points"
    only hints at it today. To research first: the size of the models (EGM2008 at 2.5' is 80.6 MB) against "one file to run".
 8. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
@@ -551,7 +551,8 @@ By the user, 2026-12-26:
   - 36 million pixels take 2 s as JPEG or Imagine, 4 s as a GeoPackage of heights, 17 s as PNG, 27 s as WebP, 16 s as an ASCII grid and 27 s
     as XYZ text (1.1 GB), each read back.
   - On Windows 1709 tests pass, and 262 of Python; on Linux 1706 and 274. The program is 99.0 MB, 0.4 MB more.
-- Next: part 4, map tiles, and opening MBTiles ([its plan](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Nothing of it is built.
+- Part 4, map tiles, and opening MBTiles ([its plan](#plan-of-part-4-map-tiles-and-opening-mbtiles-2026-12-26)). Done and merged on
+  2026-12-27 ([results](#results-of-part-4-map-tiles-and-mbtiles)), which ends the phase.
 
 ### Plan of part 4: map tiles, and opening MBTiles (2026-12-26)
 
@@ -608,6 +609,34 @@ program grows by, and the time and size for 36 million pixels in each format.
 - A folder with a file of the user's is left as it was.
 - A damaged `.mbtiles`: tiles of another size than the first, levels above 22, no tiles, a tile that claims to be huge. A message, no crash and no large allocation.
 - A basemap in the map: no tile of it in the result, and nothing is downloaded.
+
+### Results of part 4: map tiles and MBTiles
+
+Code: `crates/core/src/map_tiles.rs` (the maker), `mbtiles.rs`, `database.rs` (SQLite), `labels.rs`, `new_file.rs` (`NewFolder`); `crates/geotiffy/src/tiles.rs`,
+`drawn.rs` (the file a command draws, shared with `picture`) and `app/map_tiles.rs`. Tests: `crates/core/tests/map_tiles.rs`, `app/tests/map_tiles.rs`, `command_line.rs`.
+
+Built differently from the plan:
+
+- **Labels** are placed once for a whole level, not in regions: what is taken is kept in blocks that exist only where a label is. At most 2,000 labels for each 4
+  million pixels, and 200,000 in all. A label that reaches past the map adds a tile there, so the count that is foretold is "about".
+- **The file is written with SQLite directly** (`libsqlite3-sys`, which GDAL and PROJ already link to), not through GDAL's driver.
+- **Drawing goes in pieces** of at most 4 million pixels of a row of tiles.
+- **The panel is a job beside the map,** opened by "Save map tiles", as the interface has had them since its review.
+- **Found on the way:** GDAL took a damaged tile of an MBTiles or GeoPackage raster for an empty one when another was read after it. `repair_readers` in
+  `build.rs` changes that: check after an update of GDAL whether it is still needed.
+
+Measured on Windows, 2026-12-27, with a synthetic picture of 6000 x 6000 pixels of 5 cm with overviews, levels 16 to 22, 1498 tiles, each read back:
+
+| Tiles | Time | Size |
+|---|---|---|
+| WebP | 10 s | 14.0 MB |
+| JPEG of 512 pixels (409 tiles) | 6 s | 16.2 MB |
+| JPEG | 5 s | 16.5 MB |
+| PNG, one file or a folder | 6 to 7 s | 134.9 MB |
+
+- The program is 100.0 MB, about 0.6 MB more for this part.
+- On Windows 1848 tests pass (one, a list of kinds that MBTiles was missing from, after its correction), and 264 of Python; on Linux 1844 and 276. Each new
+  test of the engine was seen to fail when what it checks was broken. The real window made both results and opened the file (`tiles.ps1` of the skill `check-window`).
 
 ## Planning: maps for print
 

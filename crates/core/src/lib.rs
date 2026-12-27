@@ -22,6 +22,7 @@ mod counting;
 mod crs;
 mod cut;
 mod damage;
+mod database;
 mod decoded;
 mod decorations;
 mod description;
@@ -59,6 +60,8 @@ mod map;
 mod map_contours;
 mod map_pdf;
 mod map_picture;
+mod map_tiles;
+mod mbtiles;
 mod measures;
 mod new_file;
 mod numbers;
@@ -204,6 +207,10 @@ pub use map::{
     MissingLook, MoveTo, RasterLayer, RowAt, Scales, VectorLayer,
 };
 pub use map_picture::{Drawn, draw_map};
+pub use map_tiles::{
+    MBTILES_ENDING, MOST_MAP_TILES, SavedTiles, TileFormat, TileLevel, TileOptions, TilePlan,
+    USUAL_TILE_QUALITY, is_one_file,
+};
 pub use measures::{Measures, Unit, metres_in};
 pub use numbers::Numbers;
 pub use overlay::EditedView;

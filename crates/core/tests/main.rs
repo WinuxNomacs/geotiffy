@@ -37,6 +37,7 @@ mod legends;
 mod lineup;
 mod live;
 mod made_by;
+mod map_tiles;
 mod map_tools;
 mod measuring;
 mod other_formats;

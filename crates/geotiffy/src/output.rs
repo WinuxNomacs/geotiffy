@@ -54,6 +54,18 @@ pub fn say(line: impl Display) {
     let _ = writeln!(io::stderr(), "{line}");
 }
 
+/// As 3.4 MB.
+pub fn bytes_text(bytes: u64) -> String {
+    let units = ["KB", "MB", "GB", "TB"];
+    let mut size = bytes as f64 / 1000.0;
+    let mut unit = 0;
+    while size >= 1000.0 && unit + 1 < units.len() {
+        size /= 1000.0;
+        unit += 1;
+    }
+    format!("{size:.1} {}", units[unit])
+}
+
 pub fn print_json(value: &Value) -> Result<(), Box<dyn Error>> {
     print(&format!("{value:#}\n"))
 }

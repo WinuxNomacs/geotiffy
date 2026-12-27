@@ -7,7 +7,7 @@ use geotiffy_core::{
     LEAST_SHARE, LayerContent, MapPicture, OnProgress, PointTable, Printing, Project, ProjectGroup,
     ProjectLayer, ProjectLayout, ProjectRow, ProjectScene, ProjectSplit, ProjectTheme,
     ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade, Style, Styled, TableColumn,
-    TableReading, ThemeLayer, VectorStyle,
+    TableReading, ThemeLayer, TileFormat, TileOptions, VectorStyle,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -867,6 +867,50 @@ pub fn save_project_picture(
         let picture = &drawn.drawing.picture;
         (picture.save_png_credited(&file, &sources, overwrite, &drawn.credits)).map_err(failed)?;
         Ok((drawn.drawing.is_rough, drawn.notes))
+    })
+}
+
+/// The levels with the tiles of each, the bytes of all, where they lie in degrees, whether they are rough, and what they lack.
+type MadeTiles = (Vec<(u8, u64)>, u64, [f64; 4], bool, Vec<String>);
+
+/// Makes map tiles of the project as [`Project::save_tiles`] does.
+#[pyfunction]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn save_project_tiles(
+    py: Python,
+    project: Given,
+    result: PathBuf,
+    levels: Option<(u8, u8)>,
+    format: &str,
+    quality: Option<u8>,
+    is_double: bool,
+    theme: Option<String>,
+    overwrite: bool,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<MadeTiles> {
+    let format = TileFormat::named(format)
+        .ok_or_else(|| Error::new_err(format!("tiles are png, jpeg or webp, and not {format}")))?;
+    let options = TileOptions {
+        levels: levels.map(|(coarsest, finest)| coarsest..=finest),
+        format,
+        is_double,
+        quality,
+        name: None,
+    };
+    py.detach(|| {
+        let (project, _) = project.project()?;
+        let (project, _) = (project.as_drawn(None, theme.as_deref(), None)).map_err(failed)?;
+        let saved = job::run(progress, |on_progress| {
+            project.save_tiles(&options, &result, overwrite, on_progress)
+        })?;
+        let levels = saved.levels.iter().map(|made| (made.level, made.tiles));
+        Ok((
+            levels.collect(),
+            saved.bytes,
+            saved.bounds,
+            saved.is_rough,
+            saved.notes,
+        ))
     })
 }
 

@@ -1677,6 +1677,127 @@ fn picture_draws_a_project_with_the_styles_of_its_layers() {
 }
 
 #[test]
+fn tiles_makes_map_tiles_of_a_file_or_a_project_as_a_folder_or_one_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    test_files::write_hills(
+        &at("hills.tif"),
+        32617,
+        (500_000.0, 4_500_000.0),
+        (2.0, -2.0),
+    );
+    let run = |arguments: &[&str]| {
+        let mut command = geotiffy();
+        command
+            .args(["tiles"])
+            .args(arguments)
+            .current_dir(folder.path());
+        let output = command.output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (code, text, errors) = run(&["hills.tif", "web", "--levels", "14-16"]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    let last = text.lines().last().unwrap();
+    assert!(
+        text.starts_with("Level 14: ") && last.contains(" tiles, "),
+        "{text}"
+    );
+    assert!(at("web/14").is_dir() && at("web/16").is_dir() && !at("web/17").exists());
+
+    let (code, text, _) = run(&[
+        "hills.tif",
+        "web.mbtiles",
+        "--levels",
+        "15",
+        "--format",
+        "jpeg",
+        "--quality",
+        "60",
+        "--tile-size",
+        "512",
+        "--json",
+    ]);
+    assert_eq!(code, Some(0));
+    let made: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (&made["is_folder"], &made["levels"][0]["level"]),
+        (&json!(false), &json!(15))
+    );
+    assert_eq!(made["tiles"], made["levels"][0]["tiles"]);
+    assert_eq!(made["bytes"].as_u64().map(|bytes| bytes > 1000), Some(true));
+    let bounds = &made["bounds"];
+    assert!(
+        bounds["west"].as_f64() < Some(-80.99) && bounds["north"].as_f64() > Some(40.64),
+        "{made}"
+    );
+    let info =
+        serde_json::from_str::<Value>(&stdout(&self::run(&["info", "--json"], &at("web.mbtiles"))))
+            .unwrap();
+    assert_eq!(
+        (&info["format"], &info["compression"]),
+        (&json!("MBTiles"), &json!("JPEG"))
+    );
+    assert_eq!(info["bands"][0]["block_width"], 512);
+
+    // Of a project, those layers that a theme shows.
+    let relief = json!({"geotiffy_style": 1, "show": {"relief": {"band": 1, "light": {"direction": 315, "height": 45, "exaggeration": 1}}}});
+    let project = json!({
+        "geotiffy_project": 7,
+        "crs": null,
+        "view": null,
+        "layers": [{"file": "hills.tif", "name": "Hills", "shown": false, "opacity": 1.0, "style": relief}],
+        "themes": [{"name": "Whole", "layers": [{"layer": 1, "shown": true, "opacity": 1.0}], "groups": []}],
+    });
+    fs::write(at("map.geotiffy"), project.to_string()).unwrap();
+    let (code, _, errors) = run(&["map.geotiffy", "no"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("no layer that tiles can be made of"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&[
+        "map.geotiffy",
+        "themed",
+        "--theme",
+        "Whole",
+        "--levels",
+        "14-16",
+    ]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+
+    // A table has to be told where it lies.
+    fs::write(at("points.csv"), "x,y\n500100,4499900\n500300,4499700\n").unwrap();
+    let (code, _, errors) = run(&["points.csv", "points"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("the map has no coordinate system"),
+        "{errors}"
+    );
+    let (code, _, errors) = run(&["points.csv", "points", "--crs", "32617", "--levels", "16"]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+
+    let (code, _, errors) = run(&["hills.tif", "web"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        errors.contains("this folder holds files already"),
+        "{errors}"
+    );
+    for wrong in [
+        ["--levels", "a-b"],
+        ["--tile-size", "300"],
+        ["--quality", "0"],
+    ] {
+        assert_eq!(
+            run(&["hills.tif", "new", wrong[0], wrong[1]]).0,
+            Some(2),
+            "{wrong:?}"
+        );
+    }
+    assert!(!at("new").exists() && !at("no").exists());
+}
+
+#[test]
 fn picture_draws_a_map_theme_of_a_project_by_its_name() {
     let (folder, path) = sample("sample.tif");
     let at = |name: &str| folder.path().join(name);

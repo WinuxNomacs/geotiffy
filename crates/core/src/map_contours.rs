@@ -11,6 +11,9 @@ use crate::picture::Picture;
 use crate::placed::{Area, PlacedRaster};
 use crate::style::{ContourLines, Style};
 
+/// The most pixels that contour lines are traced in at once to label them: 128 MB of values.
+const MOST_TRACED: f64 = 16.0 * 1024.0 * 1024.0;
+
 impl PlacedRaster {
     /// The difference between two contour lines of a style in a picture whose pixels are `pixel` wide on the map: the one
     /// that it gives, or one that follows the zoom, of 1, 2 or 5 times a power of ten. `None` when it draws none: without
@@ -111,9 +114,17 @@ impl PlacedRaster {
             interval: heavier,
             base: 0.0,
         };
+        // A very large picture is traced in fewer pixels than it has, whose lines lie within a pixel or two of its own.
+        let coarser = ((width as f64 * height as f64 / MOST_TRACED).sqrt().ceil() as usize).max(1);
+        let traced = (width.div_ceil(coarser), height.div_ceil(coarser));
+        let scale = (
+            width as f64 / traced.0 as f64,
+            height as f64 / traced.1 as f64,
+        );
         let mut found = Vec::new();
-        let is_traced = self.trace_in(style, area, (width, height), 1, &every, |level, line| {
-            found.push((level_text(level, heavier), level, line.to_vec()));
+        let is_traced = self.trace_in(style, area, traced, 1, &every, |level, line| {
+            let line = line.iter().map(|&(x, y)| (x * scale.0, y * scale.1));
+            found.push((level_text(level, heavier), level, line.collect()));
         })?;
         if !is_traced {
             return Ok(None);

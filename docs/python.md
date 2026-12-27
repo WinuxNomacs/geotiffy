@@ -329,6 +329,20 @@ surface.save_picture("contours.png", 2000, style=style)
   differences, is twice as wide, and with `labels` it carries its value where there is room.
 - `"alone": True` draws the lines without the colours under them. `colours` leaves the lines out.
 
+**Map tiles**, for web maps and phones, are made of a raster, a file of shapes or a [project](#projects), with their styles and labels:
+
+```python
+made = surface.save_tiles("surface.mbtiles")                         # one file, for a phone or QGIS
+print(made.count, "tiles at the levels", list(made.levels))
+surface.save_tiles("tiles", levels=(12, 15), format="jpeg", quality=80)   # a folder, with tiles/15/17604/10750.jpg
+```
+
+- `levels` are the coarsest and the finest, or a single one. Without it they suit the raster: from the level at which it fits in a tile to the
+  one that shows its pixels as they are.
+- `format` is `"png"`, `"jpeg"` or `"webp"`, and `tile_size=512` makes tiles for screens with small pixels.
+- The `MapTiles` that comes back has the tiles of each level (`levels`), their `bounds` in degrees and the `size` in bytes.
+- `overwrite=True` replaces a file. A folder that holds anything is never replaced.
+
 **Basemaps** are map tiles under the raster. They are downloaded when you ask for them, and only then:
 
 ```python
@@ -730,6 +744,8 @@ grouped.save("survey.geotiffy")
 - `project.themes` holds the themes by their names. `project.theme()` makes one of the map as it is; `geotiffy.Theme({layer:
   geotiffy.ThemeLayer(visible=True, opacity=0.5, style=style)}, {group: False})` gives each layer and group that it names how it shows
   them. A layer that a theme does not name, added after it, is hidden by it; a group that it does not name stays as it is.
+- `save_tiles(path)` makes [map tiles](#pictures-styles-and-basemaps) of all that the shown layers cover, and with `theme=` as a theme shows them.
+  Basemaps and decorations are left out, with an `IncompletePicture` warning.
 - `picture(theme=...)` and `save_picture(theme=...)` draw the map as a theme shows it, and change nothing in the project. A name that it
   has no theme of is a `geotiffy.Error` that lists those it has. Earlier versions of Geotiffy refuse a project with groups or themes.
 - `project.bookmarks` holds places by their names, as the panel "Bookmarks" of the window keeps them: `geotiffy.Bookmark((west, south,

@@ -966,8 +966,8 @@ impl App {
         self.editing.mark(layer).is_some() || edits().is_some_and(FeatureEdits::has_unsaved)
     }
 
-    /// What is made from the files of the map, as pages are, lacks these edits. `None` when there are none.
-    pub(super) fn lacking_edits(&self) -> Option<String> {
+    /// What is made from the files of the map, as "Pages" are, lacks these edits. `None` when there are none.
+    pub(super) fn lacking_edits(&self, what: &str) -> Option<String> {
         let edited: Vec<&str> = (self.map.layers().iter())
             .filter(|layer| Some(layer.id()) != self.guide.marks())
             .filter(|layer| self.is_ahead_of_its_file(layer.id()))
@@ -975,7 +975,7 @@ impl App {
             .collect();
         (!edited.is_empty()).then(|| {
             format!(
-                "Pages show the files as they are saved. Not in them yet: the edits of {}.",
+                "{what} show the files as they are saved. Not in them yet: the edits of {}.",
                 edited.join(", ")
             )
         })

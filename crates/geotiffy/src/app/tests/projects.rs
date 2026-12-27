@@ -267,7 +267,13 @@ fn the_menu_file_offers_what_the_map_allows() {
     let mut window = window();
     click(&mut window, "File");
     assert!(is_enabled(&window, "Open"));
-    for item in ["Save project", "Save project as", "New", "Save picture"] {
+    for item in [
+        "Save project",
+        "Save project as",
+        "New",
+        "Save picture",
+        "Save map tiles",
+    ] {
         assert!(!is_enabled(&window, item), "{item}");
     }
     window.key_press(Key::Escape);
@@ -282,6 +288,7 @@ fn the_menu_file_offers_what_the_map_allows() {
         "Save project as",
         "New",
         "Save picture",
+        "Save map tiles",
     ] {
         assert!(is_enabled(&window, item), "{item}");
     }

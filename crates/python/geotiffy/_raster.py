@@ -61,6 +61,7 @@ from ._results import (
     LinedUp,
     LineOfSight,
     MadeBy,
+    MapTiles,
     Polygonized,
     Profile,
     Sample,
@@ -390,6 +391,32 @@ class Raster:
     ) -> None:
         """Writes what `picture` draws to a PNG file, with the credit of its basemap as its copyright."""
         warn_of(*self._engine.save_picture(to_path(path), *drawing(size, area, crs, style, basemap), overwrite))
+
+    def save_tiles(
+        self,
+        path: Path,
+        *,
+        levels: int | tuple[int, int] | None = None,
+        format: Literal["png", "jpeg", "webp"] = "png",
+        quality: int | None = None,
+        tile_size: Literal[256, 512] = 256,
+        style: Style | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> MapTiles:
+        """Makes map tiles of it, for web maps and phones: a folder of them, or one MBTiles file. `Project.save_tiles`
+        describes the options, and makes tiles of several layers."""
+        from ._projects import Layer, Project
+
+        return Project([Layer(self, style=style)]).save_tiles(
+            path,
+            levels=levels,
+            format=format,
+            quality=quality,
+            tile_size=tile_size,
+            overwrite=overwrite,
+            progress=progress,
+        )
 
     def convert(self, path: Path, *, bands: Iterable[int] | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file of it, of the kind that the ending of its name says: see `Changes`. Without options, a copy with
@@ -1469,8 +1496,8 @@ class Raster:
 
 def open(path: Path, layer: str | None = None) -> Raster:
     """Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is,
-    SRTM heights (.hgt), XYZ text whose points lie on a grid (.xyz), a raster of a GeoPackage, or a picture that a KML or
-    KMZ lays on the ground. Reads its description, not its pixels.
+    SRTM heights (.hgt), XYZ text whose points lie on a grid (.xyz), map tiles in an MBTiles file (.mbtiles), a raster of a
+    GeoPackage, or a picture that a KML or KMZ lays on the ground. Reads its description, not its pixels.
 
     layer: the name of the raster in a file that holds several, as `geotiffy.rasters` lists them. One that holds a single
         raster needs none. Such files are only read: `raster.convert` makes a GeoTIFF file of one to edit.

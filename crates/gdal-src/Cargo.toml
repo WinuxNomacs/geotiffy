@@ -15,7 +15,7 @@ links = "gdal_src"
 # "nothing": this repository chooses how the C++ runtime is linked (.cargo/config.toml, and build.rs for macOS).
 link-cplusplus = { version = "=1.0.12", features = ["nothing"] }
 # Versions before 0.39 contain the SQLite of RUSTSEC-2026-0459. PROJ keeps its database in it.
-libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
+libsqlite3-sys.workspace = true
 # Decodes and writes Deflate, the most common compression, much faster than the zlib inside GDAL.
 libdeflate-sys = "=1.26.1"
 zstd-sys = { version = "=2.2.0", default-features = false }

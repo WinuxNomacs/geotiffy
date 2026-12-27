@@ -61,8 +61,16 @@ pub struct Labels {
 /// A label has at most this many characters. A longer text ends in three dots.
 const LONGEST: usize = 40;
 
-/// The most labels in one picture.
+/// The most labels for each [`MANY_PIXELS`] of a picture, and in all of a large one.
 const MOST: usize = 2000;
+const MANY_PIXELS: usize = 4 * 1024 * 1024;
+const MOST_OF_ALL: usize = 200_000;
+
+/// The most labels in a picture of this size: a screen has room for [`MOST`], and larger pictures for more.
+fn most_in(width: usize, height: usize) -> usize {
+    let parts = (width.saturating_mul(height) / MANY_PIXELS).max(1);
+    parts.saturating_mul(MOST).min(MOST_OF_ALL)
+}
 
 /// The picture is divided into squares of this many pixels, each of which is free or taken by a label.
 const SQUARE: usize = 4;
@@ -226,6 +234,7 @@ impl PlacedFeatures {
         let writer = Writer::new(label.size);
         let room = ROOM + label.edge_width() / 2.0;
         let mut taken = Taken::new(width, height);
+        let most = most_in(width, height);
 
         let found = self.found(&tile.reach());
         let mut rest = found.as_slice();
@@ -251,7 +260,7 @@ impl PlacedFeatures {
                 !taken.is_taken(&[[pixel.0, pixel.1, pixel.0, pixel.1]])
             };
             // Before the text is made: with very many features in a picture, nearly all end here.
-            let is_full = labels.placed.len() >= MOST;
+            let is_full = labels.placed.len() >= most;
             if is_full
                 || !middles
                     .iter()
@@ -573,6 +582,7 @@ pub(crate) fn along_lines(
     let writer = Writer::new(label.size);
     let room = ROOM + label.edge_width() / 2.0;
     let mut taken = Taken::new(width, height);
+    let most = most_in(width, height);
     for (number, (text, height, line)) in lines.iter().enumerate() {
         let written = writer.write(text);
         if written.width <= 0.0 {
@@ -600,7 +610,7 @@ pub(crate) fn along_lines(
                     continue;
                 }
                 let squares = room_of.squares();
-                if labels.placed.len() >= MOST || taken.is_taken(&squares) {
+                if labels.placed.len() >= most || taken.is_taken(&squares) {
                     labels.left_out += 1;
                     continue;
                 }
@@ -697,21 +707,43 @@ impl Room {
     }
 }
 
-/// Which squares of a picture have a label over them.
+/// Which squares of a picture have a label over them. They lie in blocks of [`BLOCK`] by [`BLOCK`], and only those with a label
+/// take memory, since all map tiles of a level are labelled as one picture, which can be very large.
 struct Taken {
     across: usize,
     down: usize,
-    squares: Vec<bool>,
+    blocks_across: usize,
+    /// For each row of a block, a bit for each square.
+    blocks: Vec<Option<Box<[u64; BLOCK]>>>,
 }
+
+const BLOCK: usize = 64;
 
 impl Taken {
     fn new(width: usize, height: usize) -> Self {
         let (across, down) = (width.div_ceil(SQUARE), height.div_ceil(SQUARE));
+        let blocks_across = across.div_ceil(BLOCK);
         Taken {
             across,
             down,
-            squares: vec![false; across * down],
+            blocks_across,
+            blocks: vec![None; blocks_across * down.div_ceil(BLOCK)],
         }
+    }
+
+    /// The blocks that a row of squares from `left` up to `right` touches, by their place, and the bits of those squares in each.
+    fn bits(
+        &self,
+        row: usize,
+        left: usize,
+        right: usize,
+    ) -> impl Iterator<Item = (usize, u64)> + use<> {
+        let first = row / BLOCK * self.blocks_across;
+        (left / BLOCK..=(right - 1) / BLOCK).map(move |block| {
+            let from = left.max(block * BLOCK) - block * BLOCK;
+            let end = right.min((block + 1) * BLOCK) - block * BLOCK;
+            (first + block, u64::MAX >> (BLOCK - (end - from)) << from)
+        })
     }
 
     /// The squares that a box of pixels touches, from one up to another across and down. `None` outside the picture.
@@ -736,7 +768,11 @@ impl Taken {
             let Some([left, top, right, bottom]) = self.squares(*around) else {
                 return false;
             };
-            (top..bottom).any(|row| self.squares[row * self.across..][left..right].contains(&true))
+            (top..bottom).any(|row| {
+                self.bits(row, left, right).any(|(block, bits)| {
+                    (self.blocks[block].as_ref()).is_some_and(|rows| rows[row % BLOCK] & bits != 0)
+                })
+            })
         })
     }
 
@@ -744,7 +780,10 @@ impl Taken {
         for around in boxes {
             if let Some([left, top, right, bottom]) = self.squares(*around) {
                 for row in top..bottom {
-                    self.squares[row * self.across..][left..right].fill(true);
+                    for (block, bits) in self.bits(row, left, right) {
+                        let rows = self.blocks[block].get_or_insert_with(|| Box::new([0; BLOCK]));
+                        rows[row % BLOCK] |= bits;
+                    }
                 }
             }
         }
@@ -756,27 +795,60 @@ impl Labels {
         self.placed.is_empty()
     }
 
+    /// The box around all of them in the picture: left, top, right and bottom. `None` without any.
+    pub(crate) fn around(&self) -> Option<[f32; 4]> {
+        let boxes = self.placed.iter().map(|label| label.around);
+        boxes.reduce(|one, other| {
+            [
+                one[0].min(other[0]),
+                one[1].min(other[1]),
+                one[2].max(other[2]),
+                one[3].max(other[3]),
+            ]
+        })
+    }
+
     /// Draws the labels over `rows` rows of the picture they were placed in, from the row `top` on. `rgba` holds those
     /// rows in their whole width.
     pub fn print(&self, rgba: &mut [u8], top: usize, rows: usize) {
-        let rows = rows.min(rgba.len() / (self.width * 4));
-        let (first, end) = (top as f32, (top + rows) as f32);
+        self.print_part(rgba, (0, top as i64), self.width, rows);
+    }
+
+    /// The same over a part of the picture that begins at a column and a row of it and is `width` pixels wide. It can lie
+    /// beside the picture, where labels reach beyond it.
+    pub(crate) fn print_part(
+        &self,
+        rgba: &mut [u8],
+        (left, top): (i64, i64),
+        width: usize,
+        rows: usize,
+    ) {
+        let rows = rows.min(rgba.len() / (width * 4));
+        let (first, end) = (top as f32, (top + rows as i64) as f32);
+        let (start, stop) = (left as f32, (left + width as i64) as f32);
         let edge = self.edge_width();
-        let shown =
-            |label: &&PlacedLabel| label.around[1] - edge < end && label.around[3] + edge > first;
+        let shown = |label: &&PlacedLabel| {
+            let [left, top, right, bottom] = label.around;
+            top - edge < end && bottom + edge > first && left - edge < stop && right + edge > start
+        };
         let mut shown = self.placed.iter().filter(shown).peekable();
         if shown.peek().is_none() {
             return;
         }
         let shown: Vec<&PlacedLabel> = shown.collect();
-        let mut canvas = Pixels::new(rgba, self.width, rows);
-        self.draw_on(&mut canvas, &shown, first);
+        let mut canvas = Pixels::new(rgba, width, rows);
+        self.draw_on(&mut canvas, &shown, (start, first));
     }
 
-    /// Draws `shown` of them on a canvas whose top is the row `top` of the picture they were placed in.
-    pub(crate) fn draw_on(&self, canvas: &mut impl Canvas, shown: &[&PlacedLabel], top: f32) {
+    /// Draws `shown` of them on a canvas whose top left corner is at `corner` of the picture they were placed in.
+    pub(crate) fn draw_on(
+        &self,
+        canvas: &mut impl Canvas,
+        shown: &[&PlacedLabel],
+        corner: (f32, f32),
+    ) {
         let writer = Writer::new(self.size);
-        let place = |label: &PlacedLabel| (label.from.0, label.from.1 - top);
+        let place = |label: &PlacedLabel| (label.from.0 - corner.0, label.from.1 - corner.1);
         // All edges below all letters, so that the edge of one label never lies over the letters of another.
         for label in shown {
             let from = place(label);
