@@ -25,7 +25,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and name it in the file. EGM2008 and EGM96 are in the program; those of national survey agencies, such as GEOID18, are
   downloaded once from the server of the PROJ project, only when you say so. In the window it is the tool "Convert heights" of the panel
   "Analyse". "Check accuracy", "Compare two surveys", "Check against points" and "Cut and fill" warn when two files name different heights,
-  and convert one side when you press "Convert the heights"; the reports say so.
+  and convert one side when you press "Convert the heights"; the reports say so. `geotiffy info` and the list of layers name heights above
+  the ellipsoid.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under

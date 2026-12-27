@@ -8215,6 +8215,18 @@ fn heights_shows_what_a_surface_counts_from_and_counts_it_from_the_sea() {
             "{errors}"
         );
     }
+    for arguments in [
+        &["info", "back.tif"][..],
+        &["compare", "dsm.tif", "back.tif"],
+    ] {
+        let output = geotiffy()
+            .current_dir(here)
+            .args(arguments)
+            .output()
+            .unwrap();
+        let text = stdout(&output);
+        assert!(text.contains(", heights above the ellipsoid"), "{text}");
+    }
     let text = stdout(&back);
     assert!(
         text.starts_with("From EGM2008 height (EGM2008) to above the ellipsoid: +47."),

@@ -46,7 +46,7 @@ pub struct AccuracyReport<'a> {
 pub(crate) fn systems(crs: Option<&Crs>) -> [String; 2] {
     let none = || "not named in the file".to_owned();
     [
-        crs.map_or_else(none, |crs| crs.name.clone()),
+        crs.map_or_else(none, |crs| crs.text(false)),
         crs.and_then(Crs::heights).unwrap_or_else(none),
     ]
 }

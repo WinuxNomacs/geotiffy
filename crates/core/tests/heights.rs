@@ -104,6 +104,20 @@ fn heights_above_the_ellipsoid_become_heights_above_the_sea_and_come_back() {
 
     convert(&sea, (model("EGM2008"), HeightsFrom::Ellipsoid), &back).unwrap();
     assert_eq!(heights(&back).as_deref(), Some("above the ellipsoid"));
+    // Its system has the name of the one without heights, so the text says it.
+    let system = |path| Raster::open(path).unwrap().info().crs.clone().unwrap();
+    assert_eq!(system(&back).name, system(&surface).name);
+    let texts = [&surface, &sea, &back].map(|path| system(path).text(false));
+    assert_eq!(
+        texts,
+        [
+            "WGS 84 / UTM zone 31N",
+            "WGS 84 / UTM zone 31N + EGM2008 height",
+            "WGS 84 / UTM zone 31N, heights above the ellipsoid"
+        ]
+    );
+    let world = Crs::from_epsg(4979).unwrap().text(true);
+    assert_eq!(world, "WGS 84 (EPSG:4979), heights above the ellipsoid");
     for (index, (one, other)) in before.iter().zip(pixels(&back)).enumerate() {
         assert!(
             index == 5 || (one - other).abs() < 1e-4,

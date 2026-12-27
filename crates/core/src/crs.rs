@@ -21,9 +21,27 @@ pub struct Crs {
     /// All of it, as PROJJSON. GDAL wrote it, so it is never a path or an address for GDAL to look up. `None` when the
     /// file describes a system that cannot be written down whole.
     definition: Option<String>,
+    /// What its heights are counted from, read from the definition once: the window asks for it whenever it draws.
+    heights: Option<String>,
 }
 
+/// What `Crs::heights` says of a system of three dimensions.
+const ABOVE_THE_ELLIPSOID: &str = "above the ellipsoid";
+
 impl Crs {
+    /// Its name, with the code when asked for and there is one. A system of three dimensions has the name of the one without
+    /// heights, so it says that it has them.
+    pub fn text(&self, with_code: bool) -> String {
+        let mut text = self.name.clone();
+        if let Some(code) = self.epsg.filter(|_| with_code) {
+            text += &format!(" (EPSG:{code})");
+        }
+        if self.heights.as_deref() == Some(ABOVE_THE_ELLIPSOID) {
+            text += &format!(", heights {ABOVE_THE_ELLIPSOID}");
+        }
+        text
+    }
+
     /// The coordinate system with this code in the EPSG register.
     pub fn from_epsg(code: u32) -> Result<Self> {
         engine::start();
@@ -80,6 +98,10 @@ impl Crs {
     /// What its heights are counted from, when it says so: the name of its vertical part, or the ellipsoid of a system of three
     /// dimensions.
     pub fn heights(&self) -> Option<String> {
+        self.heights.clone()
+    }
+
+    fn heights_of(definition: &str) -> Option<String> {
         #[derive(Deserialize)]
         struct System {
             #[serde(rename = "type", default)]
@@ -105,25 +127,24 @@ impl Crs {
             }
             let axes = system.coordinate_system.as_ref().map(|it| it.axis.len());
             if axes == Some(3) {
-                return Some("above the ellipsoid".to_owned());
+                return Some(ABOVE_THE_ELLIPSOID.to_owned());
             }
             system.components.iter().find_map(of)
         }
-        of(&serde_json::from_str(self.definition.as_deref()?).ok()?)
+        of(&serde_json::from_str(definition).ok()?)
     }
 
     pub(crate) fn of(srs: &SpatialRef) -> Self {
         let is_epsg = srs.auth_name().is_some_and(|name| name == "EPSG");
+        let definition = (srs.to_projjson().ok()).filter(|it| it.starts_with('{'));
         Crs {
             name: srs
                 .name()
                 .map(|name| printable(&name))
                 .unwrap_or_else(|| "unnamed".into()),
             epsg: is_epsg.then(|| srs.auth_code().ok()).flatten(),
-            definition: srs
-                .to_projjson()
-                .ok()
-                .filter(|definition| definition.starts_with('{')),
+            heights: definition.as_deref().and_then(Crs::heights_of),
+            definition,
         }
     }
 

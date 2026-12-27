@@ -270,6 +270,9 @@ fn cut_and_fill_offers_the_copy_and_takes_it_as_the_later_survey() {
     let folder = tempfile::tempdir().unwrap();
     let (may, june) = mixed_surveys(folder.path());
     let mut window = open(&[&may, &june]);
+    // The list of layers tells the two apart.
+    window.get_by_label_contains("+ EGM2008 height");
+    window.get_by_label_contains(", heights above the ellipsoid");
     use_tool(&mut window, "june", "Cut and fill");
     wait(&mut window, "the tool", is_quiet);
     window.get_by_label_contains(NOT_THE_SAME);

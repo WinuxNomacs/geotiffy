@@ -78,7 +78,7 @@ fn raster_summary(raster: &FileRaster) -> String {
         count => format!("{count} bands"),
     });
     parts.push(match &raster.crs {
-        Some(crs) => crs.name.clone(),
+        Some(crs) => crs.text(false),
         None => "no coordinate system".to_owned(),
     });
     parts.join(", ")
@@ -92,7 +92,7 @@ fn summary(layer: &FileLayer) -> String {
         count => format!("{count} features"),
     }));
     parts.push(match &layer.crs {
-        Some(crs) => crs.name.clone(),
+        Some(crs) => crs.text(false),
         None => "no coordinate system".to_owned(),
     });
     parts.join(", ")

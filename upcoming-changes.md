@@ -499,6 +499,8 @@ count from, which saving now says. All tests pass on Linux too (1870, and 280 of
 - **Reports** say what was converted, or that the two do not match. That of a change reads it from the record of how the file was made. `sample` and
   `change` give a note. The hint of a shift by the height of the sea leads to the tool.
 - **Tests:** `app/tests/heights.rs`, three more in `core/tests/heights.rs`, and one place in `every_stop.rs`, each seen failing on a deliberate break.
+- **Found in the real window:** a file with heights above the ellipsoid looked like one that says nothing of its heights, in the list of layers, "About this
+  file", `info` and `compare`. `Crs::text` in the engine now names them, for all of these.
 
 ## Planning: more formats
 
