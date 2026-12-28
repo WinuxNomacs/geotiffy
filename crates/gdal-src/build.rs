@@ -556,6 +556,20 @@ fn reopen_after_fork(proj: &Path) {
     );
 }
 
+/// PROJ knows a datum such as WGS 84 in two forms: as an ensemble of its realizations, which systems of the EPSG register have, and
+/// as a plain datum, which reading a GeoTIFF asks for. It kept both under one key, so when a thread read a GeoTIFF before anything
+/// else, the systems it made from then on had the plain form, and were not equal to the same systems of another thread. Now each
+/// form has a key of its own.
+fn keep_ensembles_apart(proj: &Path) {
+    change(
+        &proj.join("src/iso19111/factory.cpp"),
+        &[(
+            "    datum::DatumEnsemblePtr &outDatumEnsemble, bool turnEnsembleAsDatum) const {\n    const auto cacheKey(d->authority() + code);\n",
+            "    datum::DatumEnsemblePtr &outDatumEnsemble, bool turnEnsembleAsDatum) const {\n    const auto cacheKey(d->authority() + code +\n                        (turnEnsembleAsDatum ? \" as datum\" : \"\"));\n",
+        )],
+    );
+}
+
 /// Replaces text in a file of GDAL or PROJ, which must hold each of the old ones once.
 fn change(file: &Path, changes: &[(&str, &str)]) {
     let name = file.display();
@@ -677,6 +691,7 @@ fn build_proj(workspace: &Path, out: &Path, gdal: &Path, msvc: bool) -> PathBuf 
         )],
     );
     reopen_after_fork(&source);
+    keep_ensembles_apart(&source);
     let database = source.join("data/sql");
     let changes = database.join("customizations.sql");
     let mut sql = fs::read_to_string(&changes).expect("cannot read the changes to PROJ's database");

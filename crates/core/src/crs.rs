@@ -382,15 +382,28 @@ mod tests {
     use crate::raster::Raster;
 
     #[test]
-    fn a_system_read_on_another_thread_means_the_same_in_whatever_words() {
+    fn a_system_read_on_another_thread_is_worded_the_same() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("map.tif");
         test_files::write(&path, "DEFLATE");
         let known = Crs::from_epsg(32631).unwrap();
-        // PROJ words WGS 84 in another way on a thread that has read a GeoTIFF before anything else.
-        let read = std::thread::spawn(move || Raster::open(path).unwrap().info().crs.clone());
-        let read = read.join().unwrap().unwrap();
-        assert!(read.is_same(&known) && known.is_same(&read));
-        assert!(!read.is_same(&Crs::from_epsg(32632).unwrap()));
+        // PROJ as released words WGS 84 in another way on a thread that has read a GeoTIFF before anything else, also in what
+        // that thread makes later: see `keep_ensembles_apart` in gdal-src.
+        let there = std::thread::spawn(move || {
+            let read = Raster::open(path).unwrap().info().crs.clone().unwrap();
+            (read, Crs::from_epsg(32631).unwrap())
+        });
+        assert_eq!(there.join().unwrap(), (known.clone(), known));
+    }
+
+    #[test]
+    fn a_system_in_other_words_means_the_same() {
+        let known = Crs::from_epsg(32631).unwrap();
+        // The older form of WKT cannot say that WGS 84 is an ensemble.
+        let older = known.reference().unwrap().to_wkt().unwrap();
+        let other = Crs::of(&SpatialRef::from_wkt(&older).unwrap());
+        assert_ne!(other, known);
+        assert!(other.is_same(&known) && known.is_same(&other));
+        assert!(!other.is_same(&Crs::from_epsg(32632).unwrap()));
     }
 }

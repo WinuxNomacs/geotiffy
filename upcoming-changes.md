@@ -34,11 +34,10 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    decisions): done on 2026-12-28. The routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Code:
    `crates/dji-mission`, `features/mission.rs`, `over_surface.rs` and `clearance.rs` in the core, `clearance.rs` and `app/clearing.rs` in the program, `measuring.rs` in
    the Python package; tests: `core/tests/missions.rs`, `core/tests/clearance.rs`, `app/tests/clearing.rs`, `command_line.rs`, `python/tests/test_measuring.py`.
-9. Fix: the same coordinate system can come in two wordings (found on 2026-12-28, not in a release note yet). When the first thing that a thread asks of PROJ 9.9.0 is to read a
-   GeoTIFF, PROJ keeps the datum of WGS 84 (and others that are ensembles) in its simpler form for that thread: `turnEnsembleAsDatum` in PROJ's `factory.cpp` caches it under the
-   same key. Both mean the same place, but comparisons of `Crs` by `==` say they differ: `edit.rs`, `on_pixels.rs` and `projects.rs` (which could then ask about changes that
-   nobody made; not seen, only read). `Crs::is_same` compares the meaning. To decide: use that everywhere, or change PROJ in `gdal-src`. Python's `==` of two `crs` is affected too:
-   it failed for a folder of tiles, which are read on threads of their own, until `tiled.rs` read the system of the first tile once more on the thread that asked. After part 1 of the tiles, on a branch of its own.
+9. ~~Fix: the same coordinate system can come in two wordings~~ (found on 2026-12-28): done the same day. When the first thing that a thread asked of PROJ 9.9.0 was to read
+   a GeoTIFF, PROJ kept the datum of WGS 84 (and others that are ensembles) in its plain form for that thread, since both forms had one key in its cache. Comparisons of `Crs` by
+   `==`, in the window, the engine and Python, then said that equal systems differ. Corrected at its root: `keep_ensembles_apart` in `crates/gdal-src/build.rs` gives each form a key of
+   its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Under way: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1, the engine, commands and Python, is done and merged; part 2, the window and projects, is next).
 11. The review before the release, and 0.2.0.
