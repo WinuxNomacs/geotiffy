@@ -338,6 +338,21 @@ def test_a_project_is_saved_and_opened_again(tiles, hills, island, tmp_path, mon
         geotiffy.open_project(again).picture()
 
 
+def test_a_project_keeps_what_the_heights_of_a_layer_count_from(hills, tmp_path):
+    layer = geotiffy.Layer(hills, heights_from="EGM2008")
+    assert repr(layer).endswith("heights_from='EGM2008')")
+    path = tmp_path / "site.geotiffy"
+    geotiffy.Project([layer]).save(path)
+    opened = geotiffy.open_project(path)
+    assert opened.layers[0].heights_from == "EGM2008"
+    # Saved again, it still says so.
+    opened.save(path, overwrite=True)
+    assert json.loads(path.read_text("utf-8"))["layers"][0]["heights_from"] == "EGM2008"
+    layer.heights_from = "the moon"
+    with pytest.raises(ValueError, match="or the file of a model, and not from \"the moon\""):
+        geotiffy.Project([layer]).save(path, overwrite=True)
+
+
 def test_a_layer_is_drawn_only_at_its_scales_which_the_project_keeps(hills, tmp_path):
     # The hills are 3000 m wide: on 300 pixels, of a window's points, the map is at about 1:37800; on 150, at 1:75600.
     layer = geotiffy.Layer(hills, scales=(None, 50000))

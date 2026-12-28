@@ -420,7 +420,7 @@ GeoPackage: `geotiffy.open_vector("site.kmz", layer="Survey - Wells")`, `geotiff
 - A layer of a KML draws each place in the colours and widths that the file's styles give it, unless another style is given:
   `colour_by={"from_file": True}` asks for that look, and `styled_count` says how many places have one.
 - A mission of a DJI drone (a KMZ of DJI Pilot 2 or FlightHub 2) has the layers `Routes`, `Waypoints`, `Survey area` and `Takeoff point`. The
-  column `height from` says what its heights count from; [the guide to the command line](command-line.md#info) has all columns. It is
+  column `height from` says what its heights count from, and `assumes` whether they take the planned takeoff point for the real one; [the guide to the command line](command-line.md#info) has all columns. It is
   only read.
 - Nothing is ever fetched: `link_count` counts the links to other files and addresses, which are not followed.
 - The pictures that a KML or KMZ lays on the ground are its rasters: PNG, JPEG or TIFF files inside the KMZ or beside the KML,
@@ -772,6 +772,9 @@ grouped.save("survey.geotiffy")
 - `Layer("roads.geojson", scales=(None, 50000))` draws a layer only at the scales from the closest to the farthest, here up to 1:50000,
   both included; `None` leaves an end open. The scale is that in the middle of the picture, where a pixel counts as a point of a window
   (1/96 inch). The window does the same with "Scales" in the "..." menu of a layer. Earlier versions of Geotiffy refuse a project with them.
+- `Layer("dsm.tif", heights_from="EGM2008")` says what the heights of a raster or a live layer count from when its file does not: `"ellipsoid"`,
+  `"EGM2008"`, `"EGM96"` or the file of another model. In 3D, a mission is shown at its height over it, and without it lies on the ground
+  with an `IncompletePicture` warning. Earlier versions of Geotiffy refuse a project with it.
 - A project file names its files and holds their styles, not their pixels or shapes.
 - A project that someone gives you can name any address and any computer. A basemap that Geotiffy does not know is left out, with a
   warning, until your script puts its own `Basemap` into the layers. Files on other computers are refused unless you open the project with

@@ -160,3 +160,12 @@ places! {
     tab_goes_around_the_map_tiles: "Close the panel Map tiles", |window| from_menu(window, "File", "Save map tiles");
     tab_goes_around_the_decorations: "Close the panel Decorations", |window| from_menu(window, "View", "Decorations");
 }
+
+#[test]
+fn tab_reaches_the_question_of_what_the_ground_of_a_mission_counts_from() {
+    let (_folder, mut window) = super::scene3d::mission_in_3d("WGS84");
+    let stops = go_around(&mut window);
+    for name in ["Heights from:", "The ground counts from:"] {
+        assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
+    }
+}

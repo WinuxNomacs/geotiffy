@@ -30,7 +30,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
    sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
    and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
-8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions; part 1 of 3, reading them, is done):
+8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions; parts 1 and 2 of 3, reading them and showing them in 3D, are done; next is part 3, clearance):
    the routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Before the folder of tiles since
    2026-12-27, as the user's missions are here and it is planned.
 9. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
@@ -1738,7 +1738,7 @@ is refused (`features/markup.rs`: "it holds no KML at its top").
   that it is only for reference: the drone counts from where it really takes off.
 - The drone (99) and cameras (88 and 89) of these files are not in the documentation's tables. The planner below knows them: Matrice 4E and 4T. A number
   that is not known is shown as a number.
-- The 3D view does not bring layers whose heights count from different things together, as far as a search of its code shows: a mission over a surface
+- (Solved in part 2.) The 3D view did not bring layers whose heights count from different things together: a mission over a surface
   above the sea would hang wrong by the height of the geoid. This phase has to solve that.
 
 1. **Open missions** (before 0.2.0, small, after "Height systems"): the route and waypoints as a layer that is only read, on the map and over the
@@ -1785,8 +1785,14 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
    by us, speed and what its heights count from), "Waypoints" (number, height, speed) and "Survey area" from the template. Heights above the ellipsoid
    get a system of three dimensions, so that "Convert heights" and everything else that names heights works with them. A height mode that is not known is
    said, and those heights are not used. A KMZ with a KML at its top opens as today. In `info`, Python and the window.
-2. **On the map and in 3D** (next). Each route starts in a colour of its own, since those of an oblique survey lie over each other. Heights of a mission are brought to what the surface below counts from, when the surface says so. When it does not, the user is
-   asked rather than a guess made. `realTimeFollowSurface` lies at its height above the surface that is open.
+2. **On the map and in 3D.** Done on 2026-12-28. Each route of a mission with several has a colour of its own, and its waypoints the same one. In 3D, heights that say what they
+   count from are brought to those of the surface, for every layer and in its unit (`over_surface.rs` in the core). When the surface does not say it, a mission lies on the ground and the
+   bar over the map asks ("The ground counts from:"); other layers stay as they were. The answer belongs to the layer of the surface and is kept in the project (`heights_from`,
+   version 10), also from Python. A model that is not on the computer is downloaded with a button there. Heights above the takeoff point are added to that of the planned one when the
+   layer is read, so everything that uses heights has them, and the column `assumes` says so, as the 3D view and the notes of a picture do; without a height that can be trusted
+   the route is only on the map. `realTimeFollowSurface` follows the surface between the waypoints too, every 2 m or more, and is left out where the surface has no data.
+   Tests: `core/tests/missions.rs`, `core/tests/projects.rs`, `app/tests/scene3d.rs`, `app/tests/every_stop.rs`, `scene/src/picture.rs`, `python/tests/test_maps.py`. Real missions were looked at
+   in the window over a made-up surface. Not tried: the download button against the real server, and macOS. Part 3 can use `SurfaceHeights::over` and the answer.
 3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
    between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
    safe: turns are flown as curves, and a route above the takeoff point moves with it.
