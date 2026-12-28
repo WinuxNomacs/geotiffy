@@ -568,3 +568,16 @@ fn what_the_tiles_say_about_their_bands_is_kept() {
     assert_eq!(band.name.as_deref(), Some("ground <1>"));
     assert_eq!(band.data_type, "Float32");
 }
+
+#[test]
+fn the_system_of_a_folder_equals_that_of_a_file_opened_on_the_same_thread() {
+    let folder = tempfile::tempdir().unwrap();
+    for column in 0..2 {
+        let path = folder.path().join(format!("{column}.tif"));
+        Tile::at(column, 0).write(&path, |value| value as f32);
+    }
+    // Known here before any file is read, which the threads that read the tiles do not.
+    let known = geotiffy_core::Crs::from_epsg(32632).unwrap();
+    let raster = Raster::open(folder.path()).unwrap();
+    assert_eq!(raster.info().crs.as_ref(), Some(&known));
+}

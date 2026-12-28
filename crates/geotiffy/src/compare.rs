@@ -3,11 +3,12 @@ use std::fmt::{self, Write as _};
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{BandInfo, Comparison, Crs, Raster, RasterInfo};
+use geotiffy_core::{BandInfo, Comparison, Crs, RasterInfo};
 use serde_json::{Value, json};
 
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -46,8 +47,8 @@ impl fmt::Display for FilesDiffer {
 impl Error for FilesDiffer {}
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let first = Raster::open(&arguments.first)?;
-    let second = Raster::open(&arguments.second)?;
+    let first = sources::open(&arguments.first)?;
+    let second = sources::open(&arguments.second)?;
     let found = {
         let mut progress = Progress::new("Reading");
         first.compare(&second, arguments.tolerance, &mut |done| {

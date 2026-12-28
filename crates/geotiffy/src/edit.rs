@@ -4,14 +4,15 @@ use std::str::FromStr;
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Area, Change, Crs, Cut, Description, Edit, Edited, Editing, Level, NewMarking, Raster, Saving,
-    Shape, Spot,
+    Area, Change, Crs, Cut, Description, Edit, Edited, Editing, Level, NewMarking, Saving, Shape,
+    Spot,
 };
 
 use crate::convert::{Numeric, epsg, polygons, wrong};
 use crate::edit_features::{self, ColumnEdits};
 use crate::output::{note, print};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -462,7 +463,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         wrong("--replace-nodata needs a new value, and --nodata none gives it none");
     }
     // It is closed here, since an open file cannot be replaced on Windows.
-    let mut editing = Editing::new(&Raster::open(&arguments.source)?)?;
+    let mut editing = Editing::new(&sources::open(&arguments.source)?)?;
     let saving = editing.saving()?;
     if arguments.in_place && !saving.can_replace {
         return Err(format!(

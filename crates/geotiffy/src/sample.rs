@@ -6,14 +6,14 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    AccuracyReport, Crs, Features, Hint, PlacedRaster, PointTable, Raster, SurveyCheck,
-    SurveyedPoints,
+    AccuracyReport, Crs, Features, Hint, PlacedRaster, PointTable, SurveyCheck, SurveyedPoints,
 };
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
 use crate::output::{self, Units, number};
 use crate::progress::Progress;
+use crate::sources;
 use crate::table::HowToRead;
 
 #[derive(Args)]
@@ -57,7 +57,7 @@ pub struct Arguments {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let path = raster.info().path.display().to_string();
     let map = raster.info().crs.clone();
     let features = match PointTable::is_named_so(&arguments.points) {

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use crate::convert::epsg;
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 use crate::water::place;
 
 #[derive(Args)]
@@ -95,7 +96,7 @@ struct Asked {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     if arguments.snap > MOST_SNAP {
         return Err(format!("a place is moved at most {MOST_SNAP} pixels onto a stream").into());
     }

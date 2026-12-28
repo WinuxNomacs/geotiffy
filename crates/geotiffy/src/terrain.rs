@@ -6,13 +6,14 @@ use std::slice;
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    ContourOptions, Levels, Light, Raster, Task, Terrain, preview_contours, write_contours,
+    ContourOptions, Levels, Light, Task, Terrain, preview_contours, write_contours,
 };
 
 use crate::compute::run;
 use crate::convert::{Changes, Place, warn_about, wrong};
 use crate::output::note;
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Surveying {
@@ -182,7 +183,7 @@ pub fn survey(arguments: &Surveying) -> Result<(), Box<dyn Error>> {
 }
 
 pub fn colour(arguments: &Colouring) -> Result<(), Box<dyn Error>> {
-    let source = Raster::open(&arguments.source)?;
+    let source = sources::open(&arguments.source)?;
     let style = source.style(arguments.style.as_deref())?;
     let sources = slice::from_ref(&arguments.source);
     let (result, changes) = (&arguments.result, &arguments.changes);
@@ -207,7 +208,7 @@ pub fn contour(arguments: &Contouring) -> Result<(), Box<dyn Error>> {
         overwrite: arguments.overwrite,
         ..arguments.place.options()?
     };
-    let source = Raster::open(&arguments.source)?;
+    let source = sources::open(&arguments.source)?;
     let (band, result) = (arguments.band, &arguments.result);
     let marking = ContourOptions {
         index_every: arguments.index_every,

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    ConvertHeights, ConvertedHeights, Crs, HeightModel, HeightsFrom, HeightsIn, ModelFolder, Raster,
+    ConvertHeights, ConvertedHeights, Crs, HeightModel, HeightsFrom, HeightsIn, ModelFolder,
 };
 use serde_json::{Value, json};
 
@@ -13,6 +13,7 @@ use crate::convert::{Storing, epsg, wrong};
 use crate::output::{self, bytes_text, note};
 use crate::progress::Progress;
 use crate::shapes::{ForFeatures, assuming, holds_features};
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -74,7 +75,7 @@ fn of_raster(arguments: &Arguments, models: &ModelFolder) -> Result<(), Box<dyn 
     if arguments.features.picks() {
         wrong("--where, --as-layer and the options of tables are for a file of features");
     }
-    let raster = Raster::open_layer(&arguments.source, arguments.layer.as_deref())?;
+    let raster = sources::open_layer(&arguments.source, arguments.layer.as_deref())?;
     let (crs, place) = (raster.info().crs.as_ref(), raster.middle_in_degrees());
     let Some((result, to)) = arguments.result.as_ref().zip(arguments.to.as_deref()) else {
         return show(arguments, crs, place, models);

@@ -60,6 +60,12 @@ print(pixel.column, pixel.row, pixel.values)
 
 A raster is closed with `surface.close()`, or at the end of `with geotiffy.open("surface.tif") as surface:`.
 
+**A folder of tiles** that lie side by side, as large surfaces are often delivered, opens as one raster: `geotiffy.open("tiles/")`. The tiles need
+the same pixels, bands and coordinate system. `surface.tiles` names them. Files that do not fit are left out, with the warning
+`geotiffy.LeftOutTiles`, and `surface.left_out` gives the `path` and `reason` of each. Every tool reads such a raster, and `build_overviews` writes one
+file for all tiles into their folder. It is only read: `surface.convert("whole.tif")` makes one file of it to edit.
+[The guide to the command line](command-line.md#a-folder-of-tiles) says more on what fits, and on tiles that overlap.
+
 ## Write
 
 `write` saves an array. With `like`, the new file lies where another one does:
@@ -891,6 +897,7 @@ Python. Some things work, but should not go unnoticed:
 | `UnsavedEdits` | Edits were given up |
 | `LossySave` | Saving an edited file took more from it than the edits did |
 | `LeftOutFeatures` | Features of a file with polygons were left out, since they have only points or lines |
+| `LeftOutTiles` | Files of a folder of tiles do not fit the others, and are not part of the raster |
 
 They are Python's usual warnings, so a script can make one an error or leave it out:
 

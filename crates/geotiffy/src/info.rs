@@ -4,7 +4,7 @@ use std::path::Path;
 
 use geotiffy_core::{
     Contents, Crs, DecimalMark, Description, Features, Holds, MadeBy, PointTable, Raster,
-    RasterInfo, Separator, TableLayout, VectorInfo,
+    Separator, TableLayout, TiledRaster, VectorInfo,
 };
 use serde_json::{Map, Value, json};
 
@@ -57,18 +57,15 @@ pub fn run(
     }
     let raster = Raster::open_layer(file, layer)?;
     if json {
-        output::print_json(&as_json(
-            raster.info(),
-            &raster.description()?,
-            raster.made_by().as_ref(),
-        ))
+        output::print_json(&as_json(&raster, &raster.description()?))
     } else {
-        output::print(&describe(raster.info(), raster.made_by().as_ref()))
+        output::print(&describe(&raster))
     }
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn as_json(info: &RasterInfo, description: &Description, made_by: Option<&MadeBy>) -> Value {
+fn as_json(raster: &Raster, description: &Description) -> Value {
+    let info = raster.info();
     let metadata: Map<String, Value> = (description.metadata.iter())
         .map(|(name, text)| (name.clone(), text.as_str().into()))
         .collect();
@@ -122,8 +119,25 @@ fn as_json(info: &RasterInfo, description: &Description, made_by: Option<&MadeBy
         "bands": bands,
         "mask": info.has_mask,
         "metadata": metadata,
-        "made_by": made_by,
+        "made_by": raster.made_by(),
+        "tiles": raster.tiled().map(tiles_as_json),
     })
+}
+
+fn tiles_as_json(tiles: &TiledRaster) -> Value {
+    let left_out = tiles.left_out().iter().map(
+        |left_out| json!({ "file": name_in(tiles, &left_out.path), "reason": left_out.reason }),
+    );
+    json!({
+        "files": tiles.tiles().iter().map(|tile| name_in(tiles, tile)).collect::<Vec<_>>(),
+        "left_out": left_out.collect::<Vec<_>>(),
+    })
+}
+
+/// Without the folder that all of them lie in.
+fn name_in(tiles: &TiledRaster, file: &Path) -> String {
+    let name = file.strip_prefix(tiles.folder()).unwrap_or(file);
+    name.display().to_string()
 }
 
 fn crs_as_json(crs: Option<&Crs>) -> Value {
@@ -375,14 +389,28 @@ fn describe_vector(info: &VectorInfo, table: Option<&TableLayout>) -> String {
     text
 }
 
-fn describe(info: &RasterInfo, made_by: Option<&MadeBy>) -> String {
+fn describe(raster: &Raster) -> String {
+    let info = raster.info();
     let mut text = String::new();
     let mut line = |label: &str, value: String| {
         writeln!(text, "{label:<14}{value}").expect("a String takes any text")
     };
 
-    line("File", info.path.display().to_string());
+    let label = if raster.tiled().is_some() {
+        "Folder"
+    } else {
+        "File"
+    };
+    line(label, info.path.display().to_string());
     line("Kind", info.format.into());
+    if let Some(tiles) = raster.tiled() {
+        line("Tiles", tiles.tiles().len().to_string());
+        for (index, left_out) in tiles.left_out().iter().enumerate() {
+            let name = shown(&name_in(tiles, &left_out.path));
+            let label = if index == 0 { "Left out" } else { "" };
+            line(label, format!("{name}: {}", left_out.reason));
+        }
+    }
     if let Some(layer) = &info.layer {
         line("Raster", shown(layer));
     }
@@ -442,7 +470,7 @@ fn describe(info: &RasterInfo, made_by: Option<&MadeBy>) -> String {
     if info.has_mask {
         line("Mask", "marks pixels without data".into());
     }
-    if let Some(made) = made_by {
+    if let Some(made) = &raster.made_by() {
         write!(text, "{:<14}", "Made by").expect("a String takes any text");
         steps(&mut text, made, 14);
     }

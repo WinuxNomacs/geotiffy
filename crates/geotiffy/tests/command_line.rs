@@ -99,6 +99,7 @@ fn info_gives_scripts_the_same_facts_as_json() {
         "mask": false,
         "metadata": {},
         "made_by": null,
+        "tiles": null,
     });
     assert_eq!(found, expected);
 }
@@ -8400,4 +8401,72 @@ fn info_lists_the_layers_of_a_mission_and_says_what_the_heights_of_a_route_count
         routes.contains("WGS 84 (EPSG:4979), heights above the ellipsoid"),
         "{routes}"
     );
+}
+
+#[test]
+fn a_folder_of_tiles_is_read_as_one_raster_and_what_is_left_out_is_named() {
+    let folder = tempfile::tempdir().unwrap();
+    let (whole, tiles) = (folder.path().join("whole.tif"), folder.path().join("tiles"));
+    test_files::write(&whole, "ZSTD");
+    fs::create_dir(&tiles).unwrap();
+    // The two halves of the sample, and a file with other pixels.
+    for (name, area, more) in [
+        ("east.tif", "501500,4981000,503000,4983000", None),
+        ("west.tif", "500000,4981000,501500,4983000", None),
+        ("coarse.tif", "500000,4981000,503000,4983000", Some("20")),
+    ] {
+        let mut command = geotiffy();
+        command.arg("convert").arg(&whole).arg(tiles.join(name));
+        command.args(["--area", area]);
+        command.args(more.iter().flat_map(|size| ["--pixel-size", size]));
+        let output = command.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+
+    let about = run_json(&["info", tiles.to_str().unwrap(), "--json"]);
+    assert_eq!(
+        (&about["width"], &about["height"]),
+        (&json!(300), &json!(200))
+    );
+    assert_eq!(about["tiles"]["files"], json!(["east.tif", "west.tif"]));
+    let left_out = &about["tiles"]["left_out"];
+    assert_eq!(left_out.as_array().unwrap().len(), 1);
+    assert_eq!(left_out[0]["file"], "coarse.tif");
+    let reason = left_out[0]["reason"].as_str().unwrap();
+    assert!(reason.contains("pixels"), "{reason}");
+    let text = stdout(&run(&["info"], &tiles));
+    for expected in [
+        "Tiles         2\n".to_owned(),
+        format!("Left out      coarse.tif: {reason}\n"),
+    ] {
+        assert!(text.contains(&expected), "no {expected:?} in\n{text}");
+    }
+    assert_eq!(
+        run_json(&["info", whole.to_str().unwrap(), "--json"])["tiles"],
+        json!(null)
+    );
+
+    // Whatever works something out says what it is without, and works it out for the rest.
+    let (parts, one) = (run(&["stats"], &tiles), run(&["stats"], &whole));
+    let note = format!(
+        "note: {} is left out: {reason}\n",
+        tiles.join("coarse.tif").display()
+    );
+    assert_eq!(String::from_utf8_lossy(&parts.stderr), note);
+    let bands = |output: &Output| {
+        let text = stdout(output);
+        text[text.find("Band").unwrap_or(0)..].to_owned()
+    };
+    assert_eq!(bands(&parts), bands(&one));
+
+    // They are only read.
+    let output = geotiffy()
+        .args(["edit", "--in-place", "--everywhere", "--add", "1"])
+        .arg(&tiles)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let refusal = "a folder of tiles is only read: convert it to a GeoTIFF file, and edit that";
+    assert!(errors.contains(refusal), "{errors}");
 }

@@ -37,9 +37,10 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 9. Fix: the same coordinate system can come in two wordings (found on 2026-12-28, not in a release note yet). When the first thing that a thread asks of PROJ 9.9.0 is to read a
    GeoTIFF, PROJ keeps the datum of WGS 84 (and others that are ensembles) in its simpler form for that thread: `turnEnsembleAsDatum` in PROJ's `factory.cpp` caches it under the
    same key. Both mean the same place, but comparisons of `Crs` by `==` say they differ: `edit.rs`, `on_pixels.rs` and `projects.rs` (which could then ask about changes that
-   nobody made; not seen, only read). `Crs::is_same` compares the meaning. To decide: use that everywhere, or change PROJ in `gdal-src`. After part 1 of the tiles, on a branch of its own.
+   nobody made; not seen, only read). `Crs::is_same` compares the meaning. To decide: use that everywhere, or change PROJ in `gdal-src`. Python's `==` of two `crs` is affected too:
+   it failed for a folder of tiles, which are read on threads of their own, until `tiled.rs` read the system of the first tile once more on the thread that asked. After part 1 of the tiles, on a branch of its own.
 10. Under way: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
-   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1 is under way on the branch `tiles`).
+   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1 is built on the branch `tiles`: engine, commands, Python and documents. The full checks come next, then the merge).
 11. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.

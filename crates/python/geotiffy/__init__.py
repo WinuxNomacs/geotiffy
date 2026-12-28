@@ -17,7 +17,7 @@ Coordinates are the easting and then the northing, or the longitude and then the
 from the top left corner. Bands are counted from 1.
 """
 
-from ._basics import Bounds, InexactConversion, LeftOutFeatures, Window
+from ._basics import Bounds, InexactConversion, LeftOutFeatures, LeftOutTiles, Window
 from ._crs import Crs
 from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthArrow, ScaleBar
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
@@ -40,7 +40,7 @@ from ._layouts import (
 from ._looks import Basemap, IncompletePicture, RoughPicture, VectorStyle, basemaps
 from ._options import Changes, Grid, Place, XyzText
 from ._projects import Bookmark, Group, Layer, Project, Theme, ThemeLayer, open_project
-from ._raster import Band, Distances, FileRaster, Pixel, Raster, RasterHeights, open, rasters
+from ._raster import Band, Distances, FileRaster, LeftOutTile, Pixel, Raster, RasterHeights, open, rasters
 from ._results import (
     BandComparison,
     Between,
@@ -165,6 +165,8 @@ __all__ = [
     "Layer",
     "Layout",
     "LeftOutFeatures",
+    "LeftOutTile",
+    "LeftOutTiles",
     "LegendItem",
     "LineOfSight",
     "LinedUp",

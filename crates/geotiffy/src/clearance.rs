@@ -7,13 +7,14 @@ use std::path::PathBuf;
 use clap::Args;
 use geotiffy_core::{
     AboveSurface, Clearance, ClearanceProblem, Crs, Features, HeightsFrom, HeightsProblem,
-    ModelFolder, PlacedRaster, Raster, Web, layer_of_routes,
+    ModelFolder, PlacedRaster, Web, layer_of_routes,
 };
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -46,7 +47,7 @@ pub struct Arguments {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let map = raster.info().crs.clone();
     let layer = match &arguments.layer {
         Some(layer) => Some(layer.as_str()),

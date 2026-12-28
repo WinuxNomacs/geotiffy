@@ -534,7 +534,9 @@ fn make(folder: PathBuf, is_whole_folder: bool, seen: Vec<Seen>) -> Result<Inner
         file_size: tiles.iter().map(|tile| tile.info.file_size).sum(),
         compression: compression.clone().filter(|_| tiles.iter().all(is_same)),
         mark: laid.mark(&tiles, &folder),
-        crs: tiles[0].info.crs.clone(),
+        // Read again on this thread: PROJ may have worded it in another way on the one that read the tile, and it has to equal
+        // that of a file opened here.
+        crs: Raster::open(&tiles[0].path)?.info().crs.clone(),
         tiles: tiles.into_iter().map(|tile| tile.path).collect(),
         folder,
         is_whole_folder,

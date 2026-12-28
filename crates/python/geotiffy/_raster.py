@@ -21,6 +21,7 @@ from ._basics import (
     MOST_BYTES,
     PIXELS_AT_ONCE,
     Bounds,
+    LeftOutTiles,
     Path,
     Polygons,
     Progress,
@@ -175,6 +176,14 @@ class Pixel:
     """What the file holds."""
 
 
+@dataclass(frozen=True)
+class LeftOutTile:
+    """A file in a folder of tiles that does not fit the others."""
+
+    path: str
+    reason: str
+
+
 class Raster:
     """An open raster file. Threads can share it, and take turns."""
 
@@ -229,6 +238,16 @@ class Raster:
         """The name of the raster in a file that holds several, as a GeoPackage, KML or KMZ does. `None` for other files."""
         layer = self._about["layer"]
         return None if layer is None else str(layer)
+
+    @property
+    def tiles(self) -> tuple[str, ...]:
+        """The files that a folder of tiles is made of, by name. Empty for a raster in one file."""
+        return tuple(str(path) for path in self._about["tiles"])
+
+    @property
+    def left_out(self) -> tuple[LeftOutTile, ...]:
+        """The files in the folder that are not part of it, since they do not fit the others. Empty for a raster in one file."""
+        return tuple(LeftOutTile(str(path), reason) for path, reason in self._about["left_out"])
 
     @property
     def format(self) -> str:
@@ -1596,10 +1615,21 @@ def open(path: Path, layer: str | None = None) -> Raster:
     SRTM heights (.hgt), XYZ text whose points lie on a grid (.xyz), map tiles in an MBTiles file (.mbtiles), a raster of a
     GeoPackage, or a picture that a KML or KMZ lays on the ground. Reads its description, not its pixels.
 
+    A folder of tiles that lie side by side, with the same pixels, bands and coordinate system, opens as one raster. Files in
+    it that do not fit are left out, with a warning, `geotiffy.LeftOutTiles`: `raster.left_out` says why. It is only read:
+    `raster.convert` makes one file of it to edit.
+
     layer: the name of the raster in a file that holds several, as `geotiffy.rasters` lists them. One that holds a single
         raster needs none. Such files are only read: `raster.convert` makes a GeoTIFF file of one to edit.
     """
-    return Raster(path, layer)
+    raster = Raster(path, layer)
+    if raster.left_out:
+        count = len(raster.left_out)
+        first = raster.left_out[0]
+        more = "" if count == 1 else f" (and {count - 1} more)"
+        message = f"{os.path.basename(first.path)} is left out: {first.reason}{more}"
+        warnings.warn(message, LeftOutTiles, stacklevel=2)
+    return raster
 
 
 @dataclass(frozen=True)

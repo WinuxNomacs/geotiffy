@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
-    Base, Between, Crs, Outlines, Range, Raster, Rim, StockpileReport, Values, Volume, Volumes,
-    ZoneName, Zoned, Zones,
+    Base, Between, Crs, Outlines, Range, Rim, StockpileReport, Values, Volume, Volumes, ZoneName,
+    Zoned, Zones,
 };
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use crate::convert::{epsg, polygons, wrong};
 use crate::output::{self, Units, number};
 use crate::profile::Corners;
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Zoning {
@@ -158,12 +159,12 @@ enum Along {
 }
 
 pub fn zones(arguments: &Zoning) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let layer = arguments.polygons_layer.as_deref();
     let outlines = (arguments.polygons.as_ref())
         .map(|file| polygons(file, layer, arguments.name.as_deref()))
         .transpose()?;
-    let other = arguments.zones.as_ref().map(Raster::open).transpose()?;
+    let other = arguments.zones.as_ref().map(sources::open).transpose()?;
     let zones = match (&outlines, &other) {
         (Some(outlines), _) => Zones::Outlines(outlines),
         (None, Some(raster)) => Zones::Values {
@@ -334,7 +335,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
     {
         wrong("--density takes a number more than 0, in tonnes for each cubic metre");
     }
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let outlines = match (&arguments.polygons, outline) {
         (Some(file), _) => {
             let layer = arguments.polygons_layer.as_deref();
@@ -346,7 +347,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
         }
         (None, None) => None,
     };
-    let other = arguments.against.as_ref().map(Raster::open).transpose()?;
+    let other = arguments.against.as_ref().map(sources::open).transpose()?;
     let base = match (arguments.level, arguments.base, &other) {
         (Some(level), ..) => Base::Level(level),
         (None, Some(along), _) => Base::Rim(match along {
@@ -408,7 +409,7 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
 }
 
 fn between(arguments: &Measuring, limits: Range) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let found = {
         let mut progress = Progress::new("Reading");
         raster.between(arguments.band, limits, &mut |done| progress.update(done))?

@@ -9,6 +9,7 @@ use geotiffy_core::{
     VectorStyle,
 };
 
+use crate::sources;
 use crate::table::HowToRead;
 
 #[derive(Args)]
@@ -77,7 +78,7 @@ impl DrawnFile {
         if Features::is_vector_file(&self.file) && !Contents::names_raster(&self.file, named)? {
             return Ok(Opened::Vector(Box::new(self.vector(is_table)?)));
         }
-        let raster = Raster::open_layer(&self.file, named)?;
+        let raster = sources::open_layer(&self.file, named)?;
         let style = raster.style(self.style.as_deref())?;
         Ok(Opened::Raster(Box::new(raster), Box::new(style)))
     }

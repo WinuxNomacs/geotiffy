@@ -1,12 +1,11 @@
 use std::error::Error;
 use std::path::Path;
 
-use geotiffy_core::Raster;
-
 use crate::progress::Progress;
+use crate::sources;
 
 pub fn run(file: &Path, replace: bool) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(file)?;
+    let raster = sources::open(file)?;
     let overviews = {
         let mut progress = Progress::new("Building overviews");
         raster.build_overviews(replace, &mut |done| progress.update(done))?
