@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use geotiffy_core::{MapPicture, Style, Web};
+use geotiffy_core::{MapPicture, Style, TiledRaster, Web};
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
 
@@ -36,11 +36,20 @@ impl Look {
     }
 
     /// As it was given, or the one that the file opens with. A file is only looked at when it has to be.
-    pub fn style_of(&self, file: &Path, layer: Option<&str>) -> PyResult<Style> {
+    pub fn style_of(
+        &self,
+        file: &Path,
+        layer: Option<&str>,
+        tiles: Option<&[PathBuf]>,
+    ) -> PyResult<Style> {
         match self.given()? {
             Some(style) => Ok(style),
             None => {
-                let raster = geotiffy_core::Raster::open_layer(file, layer).map_err(failed)?;
+                let raster = match tiles {
+                    Some(tiles) => TiledRaster::of_files(tiles).and_then(|tiled| tiled.open()),
+                    None => geotiffy_core::Raster::open_layer(file, layer),
+                };
+                let raster = raster.map_err(failed)?;
                 raster.style(None).map_err(failed)
             }
         }

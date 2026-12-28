@@ -211,6 +211,16 @@ impl App {
                 "It is worked out from other layers and has no file of its own. Export it to a file to edit that.".into(),
             );
         }
+        if self
+            .shown
+            .get(&layer)
+            .is_some_and(|shown| shown.file.tiled().is_some())
+        {
+            return Some(
+                "It is a folder of tiles, which are only read. Export it to a file to edit that."
+                    .into(),
+            );
+        }
         let same = self.with_same_file(layer);
         let is_asked = |layer: &LayerId| {
             (self.shown.get(layer)).is_some_and(|it| matches!(it.overviews, Overviews::Asked))

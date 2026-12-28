@@ -8,7 +8,8 @@ use gdal::raster::Buffer;
 use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DriverManager, Metadata};
 use geotiffy_core::{
-    ConvertOptions, Joining, PlacedRaster, Raster, TiledRaster, Window, convert, join,
+    ConvertOptions, Joining, LayerContent, PlacedRaster, Project, ProjectLayer, Raster,
+    TiledRaster, Web, Window, convert, join,
 };
 use tempfile::TempDir;
 
@@ -580,4 +581,197 @@ fn the_system_of_a_folder_equals_that_of_a_file_opened_on_the_same_thread() {
     let known = geotiffy_core::Crs::from_epsg(32632).unwrap();
     let raster = Raster::open(folder.path()).unwrap();
     assert_eq!(raster.info().crs.as_ref(), Some(&known));
+}
+
+fn files_of(folder: &TempDir, count: usize) -> Vec<PathBuf> {
+    let name = |index| folder.path().join(format!("tile-{index}.tif"));
+    (0..count).map(name).collect()
+}
+
+#[test]
+fn parts_of_one_map_lie_side_by_side_and_maps_of_one_place_do_not() {
+    let shifted = |x, y| Tile {
+        at: (x, y),
+        ..Tile::default()
+    };
+    let is_one_map = |tiles: &[Tile]| {
+        let folder = folder(tiles);
+        let tiled = TiledRaster::of_files(&files_of(&folder, tiles.len())).unwrap();
+        assert_eq!(tiled.tiles().len(), tiles.len());
+        tiled.lie_side_by_side()
+    };
+    assert!(is_one_map(&[
+        Tile::at(0, 0),
+        Tile::at(1, 0),
+        Tile::at(1, 1)
+    ]));
+    // They overlap at their edges, and one between two is missing.
+    assert!(is_one_map(&[shifted(0, 0), shifted(SIDE - 8, 0)]));
+    assert!(is_one_map(&[Tile::at(0, 0), Tile::at(2, 0)]));
+    // Two surveys of one place, also when one reaches farther.
+    assert!(!is_one_map(&[Tile::at(0, 0), Tile::at(0, 0)]));
+    assert!(!is_one_map(&[shifted(0, 0), shifted(SIDE / 4, 0)]));
+    // Another place.
+    assert!(!is_one_map(&[
+        Tile::at(0, 0),
+        Tile::at(1, 0),
+        Tile::at(9, 0)
+    ]));
+    assert!(!is_one_map(&[Tile::at(0, 0)]));
+}
+
+#[test]
+fn named_tiles_have_overviews_of_their_own_unless_they_are_those_of_the_folder() {
+    let large = |column: usize| Tile {
+        at: (column * 600, 0),
+        size: (600, 600),
+        ..Tile::default()
+    };
+    let folder = folder(&[large(0), large(1), large(2)]);
+    let files = files_of(&folder, 3);
+    let made = |raster: &Raster| {
+        raster
+            .build_overviews(false, &mut |_| ControlFlow::Continue(()))
+            .unwrap()
+            .install()
+            .unwrap();
+    };
+    let overviews = |raster: Raster| raster.info().bands[0].overviews;
+    made(&Raster::open(folder.path()).unwrap());
+    let whole = fs::read(folder.path().join("geotiffy-tiles.ovr")).unwrap();
+
+    // A project names all of them: the same tiles, and the same overviews.
+    assert!(overviews(TiledRaster::of_files(&files).unwrap().open().unwrap()) > 0);
+    let some = || TiledRaster::of_files(&files[1..]).unwrap().open().unwrap();
+    assert_eq!(overviews(some()), 0);
+    made(&some());
+    assert!(overviews(some()) > 0);
+    assert!(fs::read(folder.path().join("geotiffy-tiles.ovr")).unwrap() == whole);
+    assert!(overviews(Raster::open(folder.path()).unwrap()) > 0);
+    // A style beside the folder is that of all.
+    assert!(
+        some().style_file().is_err() && Raster::open(folder.path()).unwrap().style_file().is_ok()
+    );
+}
+
+fn project_of(folder: &Path, tiles: Option<Vec<PathBuf>>) -> Project {
+    let layer = ProjectLayer {
+        heights_from: None,
+        scales: Default::default(),
+        shade: None,
+        content: LayerContent::File {
+            style: Raster::open(folder).unwrap().first_style().unwrap(),
+            file: folder.to_owned(),
+            layer: None,
+            tiles,
+        },
+        name: "Tiles".into(),
+        is_visible: true,
+        opacity: 1.0,
+    };
+    Project {
+        arranged: Default::default(),
+        views: Default::default(),
+        scene: None,
+        crs: None,
+        view: None,
+        layers: vec![layer],
+    }
+}
+
+#[test]
+fn a_project_keeps_the_tiles_of_a_layer_by_their_names_in_the_folder() {
+    let folder = tempfile::tempdir().unwrap();
+    let tiles = folder.path().join("tiles");
+    fs::create_dir(&tiles).unwrap();
+    for column in 0..3 {
+        let path = tiles.join(format!("{column}.tif"));
+        Tile::at(column, 0).write(&path, |value| value as u8);
+    }
+    let file = folder.path().join("site.geotiffy");
+    let named: Vec<PathBuf> = [0, 1]
+        .map(|column| tiles.join(format!("{column}.tif")))
+        .into();
+    let project = project_of(&tiles, Some(named));
+    project.save(&file, false).unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(document["geotiffy_project"], 11);
+    assert_eq!(document["layers"][0]["file"], "tiles");
+    assert_eq!(
+        document["layers"][0]["tiles"],
+        serde_json::json!(["0.tif", "1.tif"])
+    );
+    let opened = Project::load(&file).unwrap();
+    assert_eq!(opened.layers, project.layers);
+
+    let drawn = |project: &Project| {
+        let mut go_on = |_| ControlFlow::Continue(());
+        let picture = project.draw(600, &Web::new(None), &[], &mut go_on).unwrap();
+        (
+            picture.drawing.picture.width,
+            picture.drawing.picture.height,
+        )
+    };
+    assert_eq!(drawn(&opened), (2 * SIDE, SIDE));
+    // Without names, all that fit, also those that came later. Earlier versions of the program cannot open that either.
+    let all = project_of(&tiles, None);
+    all.save(&file, true).unwrap();
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains(r#""geotiffy_project": 11"#) && !text.contains("\"tiles\":"));
+    assert_eq!(drawn(&Project::load(&file).unwrap()), (3 * SIDE, SIDE));
+    // The others stay when one is gone.
+    fs::remove_file(tiles.join("1.tif")).unwrap();
+    assert_eq!(drawn(&opened), (SIDE, SIDE));
+    // And the picture says that it is not whole.
+    let mut go_on = |_| ControlFlow::Continue(());
+    let picture = (opened.draw(600, &Web::new(None), &[], &mut go_on)).unwrap();
+    let [note] = &picture.notes[..] else {
+        panic!("{:?}", picture.notes)
+    };
+    assert!(note.contains("1.tif is left out: "), "{note}");
+}
+
+#[test]
+fn a_project_cannot_name_tiles_outside_of_their_folder() {
+    let folder = folder(&[Tile::at(0, 0)]);
+    let file = folder.path().join("site.geotiffy");
+    let project = project_of(folder.path(), Some(files_of(&folder, 1)));
+    project.save(&file, false).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    // Backslashes and drives are ordinary letters of a name on other systems, and a first slash is nothing on Windows.
+    let of_system: &[&str] = match cfg!(windows) {
+        true => &[
+            "C:/other.tif",
+            r"..\other.tif",
+            r"a\..\..\other.tif",
+            r"a/\\server\share\other.tif",
+        ],
+        false => &["/other.tif"],
+    };
+    let everywhere = ["../other.tif", "a/../../other.tif", "", "."];
+    for name in everywhere.iter().chain(of_system) {
+        let mut document = saved.clone();
+        document["layers"][0]["tiles"] = serde_json::json!([name]);
+        fs::write(&file, document.to_string()).unwrap();
+        let error = Project::load(&file).unwrap_err().to_string();
+        assert!(
+            error.contains("names a tile that does not lie in its folder"),
+            "{name}: {error}"
+        );
+    }
+    let mut document = saved.clone();
+    document["layers"][0]["layer"] = "photo".into();
+    fs::write(&file, document.to_string()).unwrap();
+    let error = Project::load(&file).unwrap_err().to_string();
+    assert!(
+        error.contains("names tiles, but is no raster made of them"),
+        "{error}"
+    );
+    // Nor can one be written.
+    let outside = project_of(
+        folder.path(),
+        Some(vec![std::env::temp_dir().join("other.tif")]),
+    );
+    let error = outside.save(&file, true).unwrap_err().to_string();
+    assert!(error.contains("does not lie in the folder"), "{error}");
 }

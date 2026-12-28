@@ -601,10 +601,18 @@ impl Panel<'_> {
                             "Worked out while it is drawn. It has no file of its own".to_owned(),
                         )
                     }
-                    None => (
-                        summary(&raster.info),
-                        raster.info.path.display().to_string(),
-                    ),
+                    None => {
+                        let tiled = self.shown.get(&id).and_then(|shown| shown.file.tiled());
+                        let tiles =
+                            tiled.map_or_else(String::new, |tiled| match tiled.tiles().len() {
+                                1 => "1 tile, ".to_owned(),
+                                count => format!("{count} tiles, "),
+                            });
+                        (
+                            tiles + &summary(&raster.info),
+                            raster.info.path.display().to_string(),
+                        )
+                    }
                 };
                 let text = RichText::new(text).weak().small();
                 ui.add(egui::Label::new(text).wrap()).on_hover_text(hint);
@@ -625,7 +633,11 @@ impl Panel<'_> {
                 let text = RichText::new(text).weak().small();
                 ui.add(egui::Label::new(text).wrap());
                 let has_file = !matches!(missing.look, MissingLook::Live { .. });
-                if has_file && ui.small_button("Find the file").clicked() {
+                let text = match super::projects::is_folder_of_tiles(&missing.look) {
+                    true => "Find the folder",
+                    false => "Find the file",
+                };
+                if has_file && ui.small_button(text).clicked() {
                     self.actions.push(Action::FindFile(id));
                 }
             }
@@ -723,6 +735,19 @@ impl Panel<'_> {
                 ui,
                 "The file names no coordinate system. It is placed as if it had that of the map.",
             );
+        }
+        match shown.file.tiled().map_or(&[][..], |tiled| tiled.left_out()) {
+            [] => {}
+            left_out => {
+                let count = match left_out.len() {
+                    1 => "1 file of the folder is".to_owned(),
+                    count => format!("{count} files of the folder are"),
+                };
+                warning(
+                    ui,
+                    &format!("{count} left out. \"About this file\" in its menu says why."),
+                );
+            }
         }
         if let Some(problem) = &shown.problem {
             warning(ui, problem);

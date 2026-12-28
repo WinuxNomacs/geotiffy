@@ -1,5 +1,6 @@
 """A folder of tiles that opens as one raster."""
 
+import json
 import warnings
 
 import numpy as np
@@ -55,3 +56,29 @@ def test_files_that_do_not_fit_are_left_out_with_a_warning_that_names_them(tiles
 def test_a_folder_without_rasters_is_an_error(tmp_path):
     with pytest.raises(geotiffy.Error, match="cannot open the folder"):
         geotiffy.open(tmp_path)
+
+
+def test_a_project_keeps_the_tiles_of_a_layer(tiles, tmp_path):
+    layers = [geotiffy.Layer(tiles, tiles=["west.tif"]), geotiffy.Layer(tiles, name="All", visible=False)]
+    kept = geotiffy.Project(layers, view=(500000, 4982000, 503000, 4983000))
+    kept.save(tmp_path / "some.geotiffy")
+    read = geotiffy.open_project(tmp_path / "some.geotiffy")
+    assert [layer.tiles for layer in read.layers] == [(str(tiles / "west.tif"),), None]
+    read.save(tmp_path / "again.geotiffy")
+    layers = json.loads((tmp_path / "again.geotiffy").read_text("utf-8"))["layers"]
+    assert [layer.get("tiles") for layer in layers] == [["west.tif"], None]
+
+    # What is drawn is the half that is named.
+    half = read.picture((300, 100))
+    assert half[50, 75, 3] == 255
+    assert half[50, 225, 3] == 0
+
+
+def test_tiles_of_a_layer_lie_in_its_folder(tiles, hills, tmp_path):
+    elsewhere = geotiffy.Project([geotiffy.Layer(tiles, tiles=[hills])])
+    with pytest.raises(geotiffy.Error, match=r"does not lie in the folder"):
+        elsewhere.save(tmp_path / "elsewhere.geotiffy")
+    with pytest.raises(TypeError, match="tiles are a list of files"):
+        geotiffy.Layer(tiles, tiles="west.tif")
+    with pytest.raises(ValueError, match="tiles are those of a folder"):
+        geotiffy.Layer(basemap="openstreetmap", tiles=["west.tif"])

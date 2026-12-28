@@ -33,6 +33,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **How close a route comes to the ground:** "Clearance of routes" in the panel "Analyse", `geotiffy clearance` and `surface.clearance` in Python give
   the lowest clearance of each route above a surface, measured along the whole route and not only at its waypoints, with its place on the map
   and how much of it could not be checked. They take other lines with heights too. This checks the plan, not the flight.
+- **A folder of tiles opens as one layer:** drop it on the window, or choose "Open a folder of tiles" in the menu "File". When files opened together lie side
+  by side, Geotiffy asks whether they become one layer or one each. A project keeps the names of the tiles, and is then refused by earlier versions.
 - **A folder of tiles is one raster** for every command and in Python: `geotiffy volume tiles/ ...`, `geotiffy.open("tiles/")`. Files that do not fit the others
   are left out and named, with the reason. `geotiffy overviews` makes one file of overviews for all tiles. The tiles are only read. `geotiffy info --json`
   has a new field, `tiles`.

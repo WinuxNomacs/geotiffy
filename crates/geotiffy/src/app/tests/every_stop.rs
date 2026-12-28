@@ -171,6 +171,15 @@ fn tab_reaches_the_question_of_what_the_ground_of_a_mission_counts_from() {
 }
 
 #[test]
+fn tab_reaches_every_answer_to_whether_tiles_become_one_layer() {
+    let (_folder, mut window) = super::tile_folders::question();
+    let stops = go_around(&mut window);
+    for name in ["One layer", "One layer each", "Cancel"] {
+        assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
+    }
+}
+
+#[test]
 fn tab_reaches_everything_about_the_clearance_of_routes() {
     let (_folder, _path, mut window) = super::clearing::mission("WGS84");
     choose(

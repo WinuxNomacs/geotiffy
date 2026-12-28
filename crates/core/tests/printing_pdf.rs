@@ -37,6 +37,7 @@ fn hills() -> (TempDir, Project) {
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
+                tiles: None,
                 style,
                 file,
                 layer: None,

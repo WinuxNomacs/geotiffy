@@ -228,6 +228,8 @@ pub enum MissingLook {
         style: Style,
         /// Which raster of a file that holds several.
         layer: Option<String>,
+        /// Of a folder of tiles: those that make the raster.
+        tiles: Option<Vec<PathBuf>>,
     },
     /// With the coordinate system its numbers are taken to be in, as [`VectorLayer::assumed`].
     Vector {

@@ -36,9 +36,9 @@ impl Look {
     fn of(content: &Content) -> Look {
         match content {
             Content::Raster(file, style, shading) => Look::Raster(
-                file.path().to_owned(),
+                file.real().to_owned(),
                 style.clone(),
-                (shading.as_deref()).map(|(heights, shade)| (heights.path().to_owned(), *shade)),
+                (shading.as_deref()).map(|(heights, shade)| (heights.real().to_owned(), *shade)),
             ),
             Content::Basemap(service, _) => Look::Basemap(service.clone()),
             Content::Vector(features, style) => {

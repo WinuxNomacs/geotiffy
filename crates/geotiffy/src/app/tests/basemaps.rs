@@ -157,6 +157,7 @@ fn project_with(service: Service) -> (TempDir, PathBuf) {
         content,
     };
     let content = LayerContent::File {
+        tiles: None,
         style: raster.first_style().unwrap(),
         file: path,
         layer: None,

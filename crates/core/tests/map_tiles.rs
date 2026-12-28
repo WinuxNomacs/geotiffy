@@ -38,6 +38,7 @@ fn layer(content: LayerContent) -> ProjectLayer {
 
 fn raster_layer(file: &Path) -> ProjectLayer {
     layer(LayerContent::File {
+        tiles: None,
         style: Raster::open(file).unwrap().first_style().unwrap(),
         file: file.to_owned(),
         layer: None,

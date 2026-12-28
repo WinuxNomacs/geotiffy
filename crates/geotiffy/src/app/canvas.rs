@@ -81,6 +81,8 @@ impl App {
         let is_opening = self.opening.is_some()
             || self.opening_vector.is_some()
             || !self.waiting.is_empty()
+            || !self.together.is_empty()
+            || self.is_fitting()
             || !self.project_layers.is_empty()
             || !self.waiting_live.is_empty()
             || self.loading_project.is_some();
@@ -760,6 +762,10 @@ impl App {
         let hint = "Add files as layers, or open a project in place of the map";
         if item_with(ui, "Open", &keys, self.asking.is_none(), hint) {
             self.ask_for_files(&context, frame);
+        }
+        let hint = "Add a folder of rasters that lie side by side as one layer";
+        if item(ui, "Open a folder of tiles", self.asking.is_none(), hint) {
+            self.ask_for_folder(&context, frame);
         }
         let recent = self.recent.clone();
         ui.add_enabled_ui(!recent.is_empty(), |ui| {

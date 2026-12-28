@@ -139,6 +139,7 @@ pub struct Opened {
 pub fn open(file: &LayerFile, map: Option<&Crs>, style: Option<&Style>) -> Result<Opened, String> {
     let (_in_use, raster) = file.open()?;
     let info = raster.info().clone();
+    let tiled = raster.tiled().cloned();
     let mut style_problem = None;
     let style = match style.map(|style| (style, style.check(&info))) {
         Some((style, Ok(()))) => raster.find_ranges(style),
@@ -167,7 +168,7 @@ pub fn open(file: &LayerFile, map: Option<&Crs>, style: Option<&Style>) -> Resul
     Ok(Opened {
         // An edited file is a raster of its own, and has no name.
         file: match file.layer() {
-            None => file.named(info.layer.clone()),
+            None => file.named(info.layer.clone()).with_tiles(tiled),
             Some(_) => file.clone(),
         },
         info,
@@ -310,8 +311,8 @@ impl Build {
                 Err(error) if error.is_cancelled() => return Built::Stopped,
                 Err(error) => {
                     // Another window may have been quicker.
-                    let has_some = Raster::open_layer(file.path(), file.layer())
-                        .is_ok_and(|raster| !raster.needs_overviews());
+                    let has_some =
+                        (file.open_as_kept()).is_ok_and(|raster| !raster.needs_overviews());
                     if replace || !has_some {
                         return Built::Failed(error.to_string());
                     }
@@ -356,7 +357,7 @@ fn build(
     closing: &Closing,
     on_progress: OnProgress,
 ) -> geotiffy_core::Result<Option<TemporaryOverviews>> {
-    let raster = Raster::open_layer(file.path(), file.layer())?;
+    let raster = file.open_as_kept()?;
     let new = raster.build_overviews(replace, on_progress)?;
     drop(raster);
     if replace {

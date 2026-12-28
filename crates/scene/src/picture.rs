@@ -437,6 +437,7 @@ mod tests {
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
+                    tiles: None,
                     file,
                     style,
                     layer: None,

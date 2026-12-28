@@ -48,6 +48,7 @@ mod styling;
 mod table;
 mod tables;
 mod themes;
+mod tile_folders;
 mod tool_list;
 mod units;
 mod vectors;
@@ -116,6 +117,9 @@ fn is_quiet(app: &App) -> bool {
         && app.layers_waiting.is_empty()
         && app.vector_jobs.is_empty()
         && app.waiting.is_empty()
+        && app.together.is_empty()
+        // The question about tiles waits for an answer.
+        && app.fitting.is_none()
         && app.reloading.is_empty()
         && app.making_live.is_empty()
         && app.follows_sources()

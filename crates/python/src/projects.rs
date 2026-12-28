@@ -279,6 +279,8 @@ struct GivenLayer {
     table: Option<GivenTable>,
     /// Which layer of a file that holds several.
     layer: Option<String>,
+    /// Of a folder of tiles: those that make the raster, or else all that fit.
+    tiles: Option<Vec<PathBuf>>,
     /// What a live layer is worked out from, and how.
     live: Option<Live>,
     shade: Option<ShadeOf>,
@@ -515,6 +517,7 @@ struct LoadedLayer {
     assumed: Option<Described>,
     table: Option<ToldTable>,
     layer: Option<String>,
+    tiles: Option<Vec<PathBuf>>,
     live: Option<Live>,
     shade: Option<ShadeOf>,
     scales: (Option<f64>, Option<f64>),
@@ -617,7 +620,12 @@ impl Given {
                     )));
                 }
                 (Some(file), None) => LayerContent::File {
-                    style: layer.style.style_of(&file, layer.layer.as_deref())?,
+                    style: layer.style.style_of(
+                        &file,
+                        layer.layer.as_deref(),
+                        layer.tiles.as_deref(),
+                    )?,
+                    tiles: layer.tiles,
                     layer: layer.layer.clone(),
                     file,
                 },
@@ -768,8 +776,8 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
     let themes = themes.collect::<PyResult<_>>()?;
     let bookmarks = arranged.bookmarks.iter().map(LoadedBookmark::of).collect();
     let layers = project.layers.into_iter().map(|layer| {
-        let (mut vector, mut assumed, mut table, mut named, mut live) =
-            (None, None, None, None, None);
+        let (mut vector, mut assumed, mut table, mut named, mut live, mut some_tiles) =
+            (None, None, None, None, None, None);
         let (file, style, basemap) = match layer.content {
             LayerContent::Live {
                 recipe,
@@ -779,8 +787,14 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
                 live = Some(Live::of(&recipe, &sources));
                 (None, Some(style.to_json().map_err(failed)?), None)
             }
-            LayerContent::File { file, style, layer } => {
+            LayerContent::File {
+                file,
+                style,
+                layer,
+                tiles,
+            } => {
                 named = layer;
+                some_tiles = tiles;
                 (Some(file), Some(style.to_json().map_err(failed)?), None)
             }
             LayerContent::Basemap(service) => (None, None, Some(Service::of(service, true))),
@@ -809,6 +823,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             assumed,
             table,
             layer: named,
+            tiles: some_tiles,
             live,
             shade: layer.shade.map(ShadeOf::of),
             scales: (layer.scales.closest, layer.scales.farthest),

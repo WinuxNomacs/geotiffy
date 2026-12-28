@@ -418,6 +418,10 @@ fn why_not(raster: &Candidate) -> Option<&'static str> {
         Some(
             "This layer is one of several in its file. Export it to a file of its own, and choose that.",
         )
+    } else if file.tiled().is_some() {
+        Some(
+            "This layer is a folder of tiles, which are only read. Export it to a file, and choose that.",
+        )
     } else {
         None
     }

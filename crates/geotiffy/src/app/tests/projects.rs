@@ -27,6 +27,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         scales: Default::default(),
         shade: None,
         content: geotiffy_core::LayerContent::File {
+            tiles: None,
             style: style(&file),
             file,
             layer: None,
