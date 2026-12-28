@@ -34,7 +34,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    decisions): done on 2026-12-28. The routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Code:
    `crates/dji-mission`, `features/mission.rs`, `over_surface.rs` and `clearance.rs` in the core, `clearance.rs` and `app/clearing.rs` in the program, `measuring.rs` in
    the Python package; tests: `core/tests/missions.rs`, `core/tests/clearance.rs`, `app/tests/clearing.rs`, `command_line.rs`, `python/tests/test_measuring.py`.
-9. Next: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
+9. Next: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
+   ([draft of the plan](#planning-a-folder-of-tiles-as-one-layer), 2026-12-28; the user's decisions are open).
 10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
@@ -1805,6 +1806,46 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
 
 **Tests** write their own missions, with made-up places: each height mode, five routes, latitude first in `takeOffRefPoint`, a damaged zip, a file with too
 many waypoints, a DTD in the XML. Clearance is checked against a surface whose answer is known by hand.
+
+## Planning: a folder of tiles as one layer
+
+Drafted on 2026-12-28. Nothing is built.
+
+**What the code has today** (read on that day)
+
+- `geotiffy merge` makes one file from several, with all of them open at once. Its rules say which files fit together: `arrange` and `Choice::of` in `convert.rs` and `sheets.rs`.
+- A live layer is a virtual raster that this program writes into a temporary folder. It is a `Raster` like any other, so drawing, styles and most tools read it without
+  knowing. Only what needs a file of its own refuses it: editing, "Clean to bare ground", and keeping a style beside it.
+- A raster of 50 million pixels or more without overviews gets them on opening, in a file `.ovr` beside it, or in a temporary folder when that cannot be written.
+- A folder that is dropped on the window goes the way of a file. Several files that are opened together become a layer each.
+- Projects are at version 10.
+
+**Trial** (400 made-up tiles of 2000 x 2000 pixels in three bands, JPEG, 53 MB in all; with rasterio's GDAL 3.12.2, not ours; code deleted)
+
+| Overviews | The whole map at 900 pixels | Making them |
+|---|---|---|
+| One file for all tiles | 0.01 s | 23.5 s |
+| In each tile | 0.29 s | 7.6 s (8 threads) |
+| None | 1.36 s | - |
+
+A part of 900 pixels at full detail took 0.01 s or less in each case, and reading what the 400 files say about themselves 2.8 s. Real tiles hold more, so the differences grow.
+
+**Design**
+
+- **In the engine:** `Tiles`, made from a list of files. It reads what each says about itself, checks that they fit, and writes a virtual raster of our own over them into a temporary
+  folder. Virtual rasters and tile indexes of others stay refused, since one file could name any other. GDAL keeps a limited number of files open, so 1000 tiles are no problem as
+  they are for `merge`: to be tested, also with several threads.
+- **Fitting:** the same coordinate system, bands, kind of number, scale and unit, as `merge` asks. Where two overlap, the later one by name lies on top, and shows the other where it has no data.
+- **One overview file** for all tiles, in their folder, made on opening as for a large file today; in a temporary folder when that one cannot be written. It is old when a tile is newer
+  or the list of tiles has changed.
+- **In the window:** one row in "Layers", with the number of tiles. "About" lists them. A tile that is gone or damaged is named, and the others stay.
+- **In a project:** the folder and the files in it that make the layer, a new kind of content (version 11).
+- **Everywhere:** commands and Python take a folder where they take a raster, so `geotiffy info tiles/` and `geotiffy.open("tiles/")` work.
+- **3D and later remote files:** a layer of tiles is a `Raster`, so 3D reads it as any other. A list of files is also what remote tiles would need.
+
+**Parts:** 1 the engine, commands and Python; 2 the window and projects; 3 what the user decides below.
+
+**Open, for the user:** how several files become one layer, what happens with tiles that do not fit, whether values can be edited, and whether splitting a raster into tiles belongs here.
 
 ## Request: thermal images of DJI's drones
 
