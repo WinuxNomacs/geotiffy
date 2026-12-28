@@ -1452,7 +1452,7 @@ mod tests {
         let offered = offered(true, false);
         let all = find(&offered, " ");
         assert!(all.iter().all(|entry| entry.needs.is_none()));
-        assert_eq!(all.len(), 24);
+        assert_eq!(all.len(), 25);
         let found = find(&offered, "polygons");
         assert_eq!(found[0].tool, Offered::Tool(Tool::Polygons));
         let needs: Vec<bool> = found.iter().map(|entry| entry.needs.is_some()).collect();

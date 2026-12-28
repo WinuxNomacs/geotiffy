@@ -172,8 +172,15 @@ impl App {
             self.follow_input(ui, &map, window, &mut view, is_held);
             self.here.view = Some(view);
             let now = context.input(|input| input.time);
+            let could = self.here.history.can_go_back();
+            let could = (could, self.here.history.can_go_forward());
             if let Some(left) = self.here.history.follow(view, now) {
                 context.request_repaint_after(Duration::from_secs_f64(left));
+            }
+            // The toolbar was drawn before.
+            let can = self.here.history.can_go_back();
+            if could != (can, self.here.history.can_go_forward()) {
+                context.request_repaint();
             }
             let painter = ui.painter().with_clip_rect(window);
             self.draw_layers(&painter, window, view);

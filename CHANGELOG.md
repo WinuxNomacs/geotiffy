@@ -36,6 +36,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - The 3D view brings the heights of any layer that says what they count from to those of the ground, when that says so too. Projects can hold
   what the heights of a raster count from (`heights_from`, also in Python), and are then refused by earlier versions.
 - **Fixed:** the scroll bar below a table in a panel no longer lies over its last row, which could not be clicked.
+- **Fixed:** "Back" on the toolbar works as soon as the map stands still, where it stayed grey until the mouse moved.
 - **Fixed:** in the 3D view, KML heights relative to the ground stood too low over a surface in feet.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.

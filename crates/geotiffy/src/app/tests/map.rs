@@ -271,6 +271,20 @@ fn the_map_is_dragged_and_comes_back() {
 }
 
 #[test]
+fn the_button_back_works_as_soon_as_a_movement_ended() {
+    let (_folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open(&[&path]);
+    window.run_steps(30);
+    app(&mut window).here.view.as_mut().unwrap().centre.0 += 100.0;
+    while !app(&mut window).here.history.can_go_back() {
+        window.step();
+    }
+    // The toolbar is drawn before the map, so it needs another frame, although nobody moves the pointer.
+    let output = &window.output().viewport_output[&egui::ViewportId::ROOT];
+    assert_eq!(output.repaint_delay, Duration::ZERO);
+}
+
+#[test]
 fn panels_start_on_the_left_and_can_float_and_dock_on_the_right() {
     let mut window = window();
     // A window that floats has the same name as its title.
