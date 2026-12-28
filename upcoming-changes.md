@@ -30,7 +30,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
    sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
    and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
-8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions, not built yet):
+8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions; part 1 of 3, reading them, is done):
    the routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Before the folder of tiles since
    2026-12-27, as the user's missions are here and it is planned.
 9. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
@@ -1780,12 +1780,12 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
 
 **Design,** in three parts, each tested and merged:
 
-1. **The engine reads a mission** (built on the branch `open-missions`, 2026-12-27: `crates/dji-mission`, `features/mission.rs`; tests in `core/tests/missions.rs` and
-   `dji-mission/tests`; the checks in the window and on Linux are next). A KMZ with `wpmz/waylines.wpml` opens as layers that are only read: "Routes" (a line for each, with its length worked out
+1. **The engine reads a mission.** Done on 2026-12-27: `crates/dji-mission`, `features/mission.rs` in the core; tests in `core/tests/missions.rs` and
+   `dji-mission/tests`. All 47 files at hand open, with every layer. The planned takeoff point is a layer too. A KMZ with `wpmz/waylines.wpml` opens as layers that are only read: "Routes" (a line for each, with its length worked out
    by us, speed and what its heights count from), "Waypoints" (number, height, speed) and "Survey area" from the template. Heights above the ellipsoid
    get a system of three dimensions, so that "Convert heights" and everything else that names heights works with them. A height mode that is not known is
    said, and those heights are not used. A KMZ with a KML at its top opens as today. In `info`, Python and the window.
-2. **On the map and in 3D.** Heights of a mission are brought to what the surface below counts from, when the surface says so. When it does not, the user is
+2. **On the map and in 3D** (next). Each route starts in a colour of its own, since those of an oblique survey lie over each other. Heights of a mission are brought to what the surface below counts from, when the surface says so. When it does not, the user is
    asked rather than a guess made. `realTimeFollowSurface` lies at its height above the surface that is open.
 3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
    between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
