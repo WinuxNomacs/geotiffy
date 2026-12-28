@@ -63,7 +63,8 @@ impl Contents {
                         true => rasters(&whole)?,
                         false => Vec::new(),
                     };
-                    ("GeoPackage", layers, rasters)
+                    let format = Markup::of(&whole).map_or("GeoPackage", Markup::format);
+                    (format, layers, rasters)
                 }
             };
             match layers.is_empty() && rasters.is_empty() {
