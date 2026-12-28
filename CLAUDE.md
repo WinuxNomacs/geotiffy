@@ -89,7 +89,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 - `CHANGELOG.md`: what changed for users. The section of a version is also the text of its release, and the tag needs one.
 - `crates/gdal-src`: builds the official releases of GDAL and PROJ, with datum grids and a newer libpng inside, and replaces the
   crates.io package of that name. To update one, change its version and checksum in `downloads.rs`. `border.rs` changes two grids and
-  PROJ's database: after an update of PROJ the build stops once and prints a new checksum for it, and check whether it still needs `reopen_after_fork`. After an update of GDAL, check whether it still needs
+  PROJ's database: after an update of PROJ the build stops once and prints a new checksum for it, and check whether it still needs `reopen_after_fork` and `keep_ensembles_apart`. After an update of GDAL, check whether it still needs
   `renew_png`, `repair_readers`, `refuse_named_files`, `repair_threads` and `repair_lerc` in `build.rs`. GDAL is built without GEOS, so
   its operations that need GEOS fail or quietly drop shapes (GeoJSON's cutting at the date line did): do them in the engine, with `geo`.
 - `crates/python`: the Python package, with PyO3 and maturin. It only translates between Python and the engine.
