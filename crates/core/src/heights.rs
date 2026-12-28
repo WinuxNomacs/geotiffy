@@ -426,6 +426,23 @@ impl HeightsFrom {
         Ok((from, HeightsFrom::asked(to, place)?))
     }
 
+    /// As projects write it: `ellipsoid`, or the file of a model.
+    pub fn word(self) -> &'static str {
+        match self {
+            HeightsFrom::Ellipsoid => "ellipsoid",
+            HeightsFrom::Model(model) => &model.file,
+        }
+    }
+
+    /// What [`HeightsFrom::word`] stands for.
+    pub fn of_word(word: &str) -> Option<HeightsFrom> {
+        if word == "ellipsoid" {
+            return Some(HeightsFrom::Ellipsoid);
+        }
+        let model = HeightModel::all().iter().find(|it| it.file == word);
+        model.map(HeightsFrom::Model)
+    }
+
     /// The model it needs that is not on this computer yet.
     pub fn missing(self, models: &ModelFolder) -> Option<&'static HeightModel> {
         match self {

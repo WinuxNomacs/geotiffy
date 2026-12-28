@@ -16,7 +16,7 @@ pub const MOST_FEATURE_VALUES: usize = 100;
 const LONGEST_TEXT: usize = 1000;
 
 /// Colours that are told apart easily, also by most of those who see colours differently.
-const DISTINCT: [[u8; 3]; 12] = [
+pub(crate) const DISTINCT: [[u8; 3]; 12] = [
     [230, 25, 75],
     [0, 130, 200],
     [255, 225, 25],

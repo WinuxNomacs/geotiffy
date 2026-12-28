@@ -3,7 +3,15 @@
 use std::ops::ControlFlow;
 use std::path::Path;
 
-use geotiffy_core::{Contents, Entry, Error, Features, ShapeKind, VectorEditing};
+use std::sync::Arc;
+
+use gdal::DriverManager;
+use gdal::spatial_ref::SpatialRef;
+use geotiffy_core::{
+    ColourBy, Contents, Entry, Error, Features, HeightsFrom, HeightsOver, HeightsProblem,
+    MOST_IN_3D, ModelFolder, PlacedFeatures, PlacedRaster, Raster, ShapeKind, Shapes3d,
+    VectorEditing, VectorStyle, geoid_height,
+};
 use test_files::write_zip;
 
 const HEAD: &str = "<kml xmlns=\"http://www.opengis.net/kml/2.2\" \
@@ -139,13 +147,241 @@ fn a_route_above_the_ellipsoid_has_its_heights_and_says_what_they_count_from() {
     assert!((length - 186.8762).abs() < 0.001, "{length}");
 }
 
+/// A surface of 40 x 40 pixels, a ten-thousandth of a degree each, whose west and north are here.
+const CORNER: (f64, f64) = (11.499, 47.253);
+
+fn write_surface(path: &Path, system: &str, unit: &str, at: impl Fn(usize, usize) -> f32) {
+    let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
+    let mut dataset = driver
+        .create_with_band_type::<f32, _>(path, 40, 40, 1)
+        .unwrap();
+    let step = 0.0001;
+    dataset
+        .set_geo_transform(&[CORNER.0, step, 0.0, CORNER.1, 0.0, -step])
+        .unwrap();
+    dataset
+        .set_spatial_ref(&SpatialRef::from_definition(system).unwrap())
+        .unwrap();
+    let mut band = dataset.rasterband(1).unwrap();
+    band.set_no_data_value(Some(-9999.0)).unwrap();
+    let values = (0..1600).map(|index| at(index % 40, index / 40)).collect();
+    let mut values = gdal::raster::Buffer::new((40, 40), values);
+    band.write((0, 0), (40, 40), &mut values).unwrap();
+    drop(band);
+    dataset.close().unwrap();
+    if !unit.is_empty() {
+        test_files::measure_in(path, unit);
+    }
+}
+
+/// What the 3D view draws of a layer over a surface, as the file says it looks.
+fn over(
+    layer: Features,
+    surface: &Path,
+    said: Option<HeightsFrom>,
+) -> Result<Shapes3d, HeightsProblem> {
+    let raster = Raster::open(surface).unwrap();
+    let map = raster.info().crs.clone();
+    let raster = PlacedRaster::new(raster, map.as_ref()).unwrap();
+    let models = ModelFolder::default();
+    let heights: HeightsOver = raster.surface_heights(1, said).over(&layer, &models)?;
+    let placed = PlacedFeatures::new(Arc::new(layer), None, map.as_ref()).unwrap();
+    let style = VectorStyle {
+        colours: ColourBy::File,
+        ..VectorStyle::nth(3)
+    };
+    let mut ground = |places: &[(f64, f64)]| Ok(raster.values_at_places(places, 1)?.values);
+    let metres = (75_700.0, 111_175.0);
+    Ok(placed
+        .shapes_3d_within(&style, metres, &heights, &mut ground, MOST_IN_3D)
+        .unwrap())
+}
+
+fn assert_near(found: f64, expected: f64) {
+    assert!((found - expected).abs() < 0.001, "{found}, not {expected}");
+}
+
 #[test]
-fn heights_above_the_takeoff_point_are_told_but_are_not_taken_for_others() {
+fn heights_above_the_ellipsoid_come_down_to_a_surface_that_counts_from_the_sea() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    write(&path, &route(0, "WGS84", &LINE), PLAN);
+    write_surface(&surface, "EPSG:4326+3855", "", |_, _| 550.0);
+    let points = over(read(&path, "Waypoints").unwrap(), &surface, None).unwrap();
+    assert_eq!(points.points.len(), 3);
+    for (point, (x, y, height)) in points.points.iter().zip(LINE) {
+        let sea = geoid_height(x, y).unwrap();
+        assert!(sea > 40.0, "{sea}");
+        assert_near(f64::from(point.at[2]), height - sea);
+    }
+    // One that counts from the ellipsoid as well needs no change.
+    write_surface(&surface, "EPSG:4979", "", |_, _| 600.0);
+    let points = over(read(&path, "Waypoints").unwrap(), &surface, None).unwrap();
+    assert_near(f64::from(points.points[1].at[2]), 645.0);
+}
+
+#[test]
+fn over_a_surface_that_does_not_say_what_it_counts_from_a_mission_waits_for_an_answer() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    write(&path, &route(0, "WGS84", &LINE), PLAN);
+    write_surface(&surface, "EPSG:4326", "", |_, _| 550.0);
+    let routes = || read(&path, "Routes").unwrap();
+    assert_eq!(over(routes(), &surface, None), Err(HeightsProblem::NotSaid));
+    let lowest = |said: &str| {
+        let said = HeightsFrom::asked(said, (11.5, 47.25)).unwrap();
+        assert_eq!(HeightsFrom::of_word(said.word()), Some(said));
+        let drawn = over(routes(), &surface, Some(said)).unwrap();
+        drawn.heights.unwrap().0
+    };
+    assert_near(lowest("ellipsoid"), 640.5);
+    let sea = geoid_height(11.5, 47.25).unwrap();
+    assert_near(lowest("EGM2008"), 640.5 - sea);
+    // What the file says counts more than what someone said.
+    write_surface(&surface, "EPSG:4326+3855", "", |_, _| 550.0);
+    assert_near(lowest("ellipsoid"), 640.5 - sea);
+}
+
+#[test]
+fn a_model_that_is_not_on_this_computer_is_named() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    let line = [(-100.0, 40.0, 700.0), (-100.001, 40.0, 700.0)];
+    write(&path, &route(0, "WGS84", &line), PLAN);
+    write_surface(&surface, "EPSG:4326+5703", "", |_, _| 550.0);
+    let problem = over(read(&path, "Routes").unwrap(), &surface, None).unwrap_err();
+    let HeightsProblem::Missing(models) = &problem else {
+        panic!("{problem}");
+    };
+    assert_eq!(models.len(), 1);
+    let said = format!("the model {} is not on this computer", models[0].name);
+    assert!(problem.to_string().ends_with(&said), "{problem}");
+}
+
+#[test]
+fn over_a_surface_in_feet_the_heights_are_in_feet() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    write_surface(&surface, "EPSG:4979", "ft", |_, _| 2000.0);
+    let second = |mode: &str| {
+        write(&path, &route(0, mode, &LINE), PLAN);
+        let points = over(read(&path, "Waypoints").unwrap(), &surface, None).unwrap();
+        f64::from(points.points[1].at[2])
+    };
+    assert_near(second("WGS84"), 645.0 / 0.3048);
+    assert_near(second("realTimeFollowSurface"), 2000.0 + 645.0 / 0.3048);
+}
+
+#[test]
+fn a_route_above_the_ground_follows_it_between_waypoints_as_far_as_it_is_known() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    let line = [(11.4995, 47.25105, 30.0), (11.5025, 47.25105, 30.0)];
+    write(&path, &route(0, "realTimeFollowSurface", &line), PLAN);
+    // A wall of 80 m across the way, between the two.
+    let wall = |x: usize, _: usize| if (18..22).contains(&x) { 180.0 } else { 100.0 };
+    write_surface(&surface, "EPSG:4326", "", wall);
+    let drawn = over(read(&path, "Routes").unwrap(), &surface, None).unwrap();
+    let (low, high) = drawn.heights.unwrap();
+    assert_near(low, 130.0);
+    assert_near(high, 210.0);
+    assert!(drawn.pieces.len() > 100, "{}", drawn.pieces.len());
+    // Without heights in the eastern half, where the route ends, it is drawn up to there.
+    write_surface(&surface, "EPSG:4326", "", |x, y| {
+        if x < 25 { wall(x, y) } else { -9999.0 }
+    });
+    let part = over(read(&path, "Routes").unwrap(), &surface, None).unwrap();
+    assert_eq!(part.lifted, [true]);
+    let east = |drawn: &Shapes3d| {
+        let ends = drawn.pieces.iter().map(|piece| piece.to[0]);
+        drawn.origin.0 + f64::from(ends.fold(f32::MIN, f32::max))
+    };
+    assert!((east(&drawn) - 11.5025).abs() < 1e-6);
+    let edge = CORNER.0 + 25.0 * 0.0001;
+    assert!((east(&part) - edge).abs() < 0.0001, "{}", east(&part));
+    // A label stays where the route is.
+    assert_eq!(part.anchors.len(), 1);
+}
+
+#[test]
+fn routes_and_their_waypoints_start_in_a_colour_of_their_own_and_one_alone_does_not() {
+    let folder = tempfile::tempdir().unwrap();
+    let (path, surface) = (
+        folder.path().join("flight.kmz"),
+        folder.path().join("a.tif"),
+    );
+    write_surface(&surface, "EPSG:4979", "", |_, _| 600.0);
+    let routes: String = (0..5).map(|it| route(it, "WGS84", &LINE[..2])).collect();
+    write(&path, &routes, PLAN);
+    let lines = over(read(&path, "Routes").unwrap(), &surface, None).unwrap();
+    let points = over(read(&path, "Waypoints").unwrap(), &surface, None).unwrap();
+    let mut colours: Vec<_> = lines.pieces.iter().map(|it| it.colour).collect();
+    let of_points: Vec<_> = points
+        .points
+        .iter()
+        .step_by(2)
+        .map(|it| it.colour)
+        .collect();
+    assert_eq!(colours, of_points);
+    colours.sort_unstable();
+    colours.dedup();
+    assert_eq!(colours.len(), 5);
+    write(&path, &route(0, "WGS84", &LINE), PLAN);
+    assert_eq!(read(&path, "Routes").unwrap().info().styled, 0);
+}
+
+#[test]
+fn heights_above_the_takeoff_point_are_put_at_the_planned_one_and_say_so() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("flight.kmz");
     write(&path, &route(0, "relativeToStartPoint", &LINE), PLAN);
+    for layer in ["Routes", "Waypoints"] {
+        let layer = read(&path, layer).unwrap();
+        assert_eq!(layer.info().crs.as_ref().unwrap().epsg, Some(4979));
+        assert_near(heights(&layer, 0)[0], 598.5 + 640.5);
+        let assumed = "takeoff at the planned point";
+        assert_eq!(entry(&layer, 0, "assumes").unwrap(), assumed);
+        assert_eq!(
+            entry(&layer, 0, "height from").unwrap(),
+            "the takeoff point"
+        );
+        let about = layer.about_mission_heights().unwrap();
+        assert_eq!(about, "assumes takeoff at the planned point");
+    }
+    // A route that needs no such thing says nothing of it.
+    write(&path, &route(0, "WGS84", &LINE), PLAN);
+    let routes = read(&path, "Routes").unwrap();
+    assert_eq!(entry(&routes, 0, "assumes"), None);
+    assert_eq!(routes.about_mission_heights(), None);
+}
+
+#[test]
+fn heights_above_a_takeoff_point_of_unknown_height_are_told_but_are_not_taken_for_others() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("flight.kmz");
+    let field = "<wpml:takeOffRefPointAGLHeight>0</wpml:takeOffRefPointAGLHeight>";
+    let plan = PLAN.replace(field, "");
+    write(&path, &route(0, "relativeToStartPoint", &LINE), &plan);
     let waypoints = read(&path, "Waypoints").unwrap();
     assert_eq!(waypoints.has_heights(), (false, false));
+    assert_eq!(entry(&waypoints, 0, "assumes"), None);
+    let about = waypoints.about_mission_heights().unwrap();
+    assert!(about.starts_with("counts its heights from the takeoff point"));
     assert_eq!(waypoints.info().crs.as_ref().unwrap().epsg, Some(4326));
     assert_eq!(entry(&waypoints, 2, "number").unwrap(), "3");
     assert_eq!(entry(&waypoints, 2, "height").unwrap(), "650");
