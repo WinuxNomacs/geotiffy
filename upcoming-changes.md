@@ -1864,7 +1864,8 @@ since GDAL keeps 100 files open at most. Checked on Windows (1952 Rust tests, 27
 `app/tests/tile_folders.rs`. The question comes only for files that lie side by side (`TiledRaster::lie_side_by_side`), so two surveys of one place open as before.
 Projects (version 11): `tiles` in `LayerContent::File`; a name that leads out of the folder is refused; pictures and maps note what is left out (tests: `core/tests/tiled.rs`).
 Python: `Layer(tiles=...)`. A layer keeps the tiles found when it was opened until "Reload". Tiles that are named but are not the whole folder have overviews of their own,
-`geotiffy-tiles-<mark>.ovr`, which stay in the folder when no project uses them any more.
+`geotiffy-tiles-<mark>.ovr`, which stay in the folder when no project uses them any more. Checked on Windows (1962 Rust tests, 276 Python, and the real window with
+eleven made-up tiles) and Linux (1958 and 288).
 
 ## Request: thermal images of DJI's drones
 
