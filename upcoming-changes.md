@@ -35,7 +35,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `crates/dji-mission`, `features/mission.rs`, `over_surface.rs` and `clearance.rs` in the core, `clearance.rs` and `app/clearing.rs` in the program, `measuring.rs` in
    the Python package; tests: `core/tests/missions.rs`, `core/tests/clearance.rs`, `app/tests/clearing.rs`, `command_line.rs`, `python/tests/test_measuring.py`.
 9. Next: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
-   ([draft of the plan](#planning-a-folder-of-tiles-as-one-layer), 2026-12-28; the user's decisions are open).
+   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1 is under way on the branch `tiles`).
 10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
@@ -1809,7 +1809,12 @@ many waypoints, a DTD in the XML. Clearance is checked against a surface whose a
 
 ## Planning: a folder of tiles as one layer
 
-Drafted on 2026-12-28. Nothing is built.
+Agreed on 2026-12-28. **The user's decisions:**
+
+1. **A folder becomes one layer.** When several files opened together lie side by side and match, Geotiffy asks once: one layer, or one each.
+2. **Tiles that do not fit are left out and named,** with the reason. The largest group that fits becomes the layer.
+3. **Its values are only read in this phase.** To edit, "Export" makes one file of the tiles first, and the panel says so.
+4. **A raster can be exported as a folder of tiles** too, as the last part: in "Export", as a command and in Python.
 
 **What the code has today** (read on that day)
 
@@ -1843,9 +1848,7 @@ A part of 900 pixels at full detail took 0.01 s or less in each case, and readin
 - **Everywhere:** commands and Python take a folder where they take a raster, so `geotiffy info tiles/` and `geotiffy.open("tiles/")` work.
 - **3D and later remote files:** a layer of tiles is a `Raster`, so 3D reads it as any other. A list of files is also what remote tiles would need.
 
-**Parts:** 1 the engine, commands and Python; 2 the window and projects; 3 what the user decides below.
-
-**Open, for the user:** how several files become one layer, what happens with tiles that do not fit, whether values can be edited, and whether splitting a raster into tiles belongs here.
+**Parts:** 1 the engine, commands and Python; 2 the window and projects; 3 writing a raster as tiles.
 
 ## Request: thermal images of DJI's drones
 
