@@ -30,10 +30,11 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
    sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
    and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
-8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions; parts 1 and 2 of 3, reading them and showing them in 3D, are done; next is part 3, clearance):
-   the routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Before the folder of tiles since
-   2026-12-27, as the user's missions are here and it is planned.
-9. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
+8. ~~Open DJI missions, read only~~ ([request](#request-dji-missions-and-flight-planning), [plan and results](#plan-of-open-missions-2026-12-27), with the user's three
+   decisions): done on 2026-12-28. The routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Code:
+   `crates/dji-mission`, `features/mission.rs`, `over_surface.rs` and `clearance.rs` in the core, `clearance.rs` and `app/clearing.rs` in the program, `measuring.rs` in
+   the Python package; tests: `core/tests/missions.rs`, `core/tests/clearance.rs`, `app/tests/clearing.rs`, `command_line.rs`, `python/tests/test_measuring.py`.
+9. Next: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
 10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
@@ -1793,11 +1794,14 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
    the route is only on the map. `realTimeFollowSurface` follows the surface between the waypoints too, every 2 m or more, and is left out where the surface has no data.
    Tests: `core/tests/missions.rs`, `core/tests/projects.rs`, `app/tests/scene3d.rs`, `app/tests/every_stop.rs`, `scene/src/picture.rs`, `python/tests/test_maps.py`. Real missions were looked at
    in the window over a made-up surface. Windows 1919 and Linux passed whole. Not tried: the download button against the real server, and macOS. Part 3 can use `SurfaceHeights::over` and the answer.
-3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
+3. **Clearance.** Done on 2026-12-28. The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
    between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
    safe: turns are flown as curves, and a route above the takeoff point moves with it.
-   Built on the branch `clearance` (2026-12-28): `clearance.rs` in the core, `geotiffy clearance`, the tool "Clearance of routes" in the panel "Analyse"
-   (`app/clearing.rs`), `Raster.clearance` in Python. Left: the full runs on Windows and Linux, the real window, and the merge.
+   `clearance.rs` in the core, `geotiffy clearance`, the tool "Clearance of routes" in the panel "Analyse" (`app/clearing.rs`), `Raster.clearance` in Python.
+   The full runs passed on Windows (1937, Python 271) and Linux (1933, Python 283). All 47 real missions were measured over made-up surfaces: 49 routes above
+   the ellipsoid came within 0.12 m of a calculation of its own with numpy, and none took longer than half a second. The tool was used in the real window with one of them. One of
+   the 47 follows the ground, so such a file is at hand. Not tried: macOS, a mission over a real surface of its site, and a file of DJI Fly.
+   Not asked for, but near: the highest height of a route above the ground, for legal limits.
 
 **Tests** write their own missions, with made-up places: each height mode, five routes, latitude first in `takeOffRefPoint`, a damaged zip, a file with too
 many waypoints, a DTD in the XML. Clearance is checked against a surface whose answer is known by hand.
