@@ -349,7 +349,7 @@ def test_a_project_keeps_what_the_heights_of_a_layer_count_from(hills, tmp_path)
     opened.save(path, overwrite=True)
     assert json.loads(path.read_text("utf-8"))["layers"][0]["heights_from"] == "EGM2008"
     layer.heights_from = "the moon"
-    with pytest.raises(ValueError, match="or the file of a model, and not from \"the moon\""):
+    with pytest.raises(ValueError, match='or the file of a model, and not from "the moon"'):
         geotiffy.Project([layer]).save(path, overwrite=True)
 
 

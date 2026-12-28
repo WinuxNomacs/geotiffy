@@ -1792,7 +1792,7 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
    layer is read, so everything that uses heights has them, and the column `assumes` says so, as the 3D view and the notes of a picture do; without a height that can be trusted
    the route is only on the map. `realTimeFollowSurface` follows the surface between the waypoints too, every 2 m or more, and is left out where the surface has no data.
    Tests: `core/tests/missions.rs`, `core/tests/projects.rs`, `app/tests/scene3d.rs`, `app/tests/every_stop.rs`, `scene/src/picture.rs`, `python/tests/test_maps.py`. Real missions were looked at
-   in the window over a made-up surface. Not tried: the download button against the real server, and macOS. Part 3 can use `SurfaceHeights::over` and the answer.
+   in the window over a made-up surface. Windows 1919 and Linux passed whole. Not tried: the download button against the real server, and macOS. Part 3 can use `SurfaceHeights::over` and the answer.
 3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
    between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
    safe: turns are flown as curves, and a route above the takeoff point moves with it.
