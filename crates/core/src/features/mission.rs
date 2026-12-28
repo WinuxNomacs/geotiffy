@@ -122,8 +122,8 @@ impl Features {
         self.info.format == FORMAT
     }
 
-    /// What to know of the heights of a mission's layer before trusting where they show it, to follow its name. `None` when
-    /// they are as the file has them.
+    /// What to know of the heights of a mission's layer before trusting where they show it. `None` when they are as the file
+    /// has them.
     pub fn about_mission_heights(&self) -> Option<&'static str> {
         if !self.is_mission() {
             return None;
@@ -136,11 +136,11 @@ impl Features {
                 .then_some(())
         };
         if has(ASSUMES, TAKEOFF_AS_PLANNED).is_some() {
-            return Some("assumes takeoff at the planned point");
+            return Some("Assumes takeoff at the planned point");
         }
         if has(FROM, &HeightsFrom::Takeoff.to_string()).is_some() {
             return Some(
-                "counts its heights from the takeoff point, and the file does not say how high that lies: it is on the ground here",
+                "On the ground, since heights count from the takeoff point and the file does not say how high that lies",
             );
         }
         None

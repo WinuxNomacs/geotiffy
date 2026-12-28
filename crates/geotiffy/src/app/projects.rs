@@ -272,6 +272,7 @@ impl App {
             layer.is_visible = queued.layer.is_visible;
             layer.opacity = queued.layer.opacity;
             layer.scales = queued.layer.scales;
+            layer.heights_from = queued.layer.heights_from;
             if let (LayerData::Raster(raster), Some(live)) = (&mut layer.data, &queued.live) {
                 raster.live = Some(live.clone());
             }
@@ -434,6 +435,7 @@ impl App {
             .map(|(layer, live, style)| Queued {
                 layer: ProjectLayer {
                     scales: layer.scales,
+                    heights_from: layer.heights_from,
                     shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
@@ -580,6 +582,7 @@ impl App {
         let queued = Queued {
             layer: ProjectLayer {
                 scales: found.scales,
+                heights_from: found.heights_from,
                 shade: None,
                 name: found.name.clone(),
                 is_visible: found.is_visible,
@@ -650,6 +653,7 @@ impl App {
                     .find_map(|(place, other)| (*other == id).then_some(*place)),
                 layer: ProjectLayer {
                     scales: layer.scales,
+                    heights_from: layer.heights_from,
                     shade: None,
                     name: layer.name.clone(),
                     is_visible: layer.is_visible,
@@ -849,6 +853,7 @@ impl App {
                 && one.is_visible == other.is_visible
                 && one.opacity == other.opacity
                 && one.scales == other.scales
+                && one.heights_from == other.heights_from
         };
         // Folding a group is no change, as moving the view is not.
         let unfolded = |arranged: &Arranged| {

@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Decorations, Features, Formula,
-    LEAST_SHARE, LayerContent, MapPicture, OnProgress, PointTable, Printing, Project, ProjectGroup,
-    ProjectLayer, ProjectLayout, ProjectRow, ProjectScene, ProjectSplit, ProjectTheme,
-    ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade, Style, Styled, TableColumn,
-    TableReading, ThemeLayer, TileFormat, TileOptions, VectorStyle,
+    HeightsFrom, LEAST_SHARE, LayerContent, MapPicture, OnProgress, PointTable, Printing, Project,
+    ProjectGroup, ProjectLayer, ProjectLayout, ProjectRow, ProjectScene, ProjectSplit,
+    ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade, Style, Styled,
+    TableColumn, TableReading, ThemeLayer, TileFormat, TileOptions, VectorStyle,
 };
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -283,6 +284,8 @@ struct GivenLayer {
     shade: Option<ShadeOf>,
     /// The closest and the farthest scale it is drawn at.
     scales: (Option<f64>, Option<f64>),
+    /// What the heights of a raster count from, as a project writes it.
+    heights_from: Option<String>,
 }
 
 /// The heights of another layer of the project, by its place, that light and darken the colours of a raster.
@@ -515,6 +518,7 @@ struct LoadedLayer {
     live: Option<Live>,
     shade: Option<ShadeOf>,
     scales: (Option<f64>, Option<f64>),
+    heights_from: Option<String>,
 }
 
 impl Given {
@@ -527,11 +531,20 @@ impl Given {
             let shade = layer.shade.as_ref().map(ShadeOf::shade);
             let (closest, farthest) = layer.scales;
             let scales = Scales { closest, farthest };
+            let heights_from = match &layer.heights_from {
+                Some(word) => Some(HeightsFrom::of_word(word).ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "heights count from \"ellipsoid\", \"EGM2008\", \"EGM96\" or the file of a model, and not from {word:?}"
+                    ))
+                })?),
+                None => None,
+            };
             if let Some(live) = &layer.live {
                 // Its ranges are found where it is drawn.
                 let usual = || Style::grey(Channel::new(1, Rule::USUAL));
                 layers.push(ProjectLayer {
                     scales,
+                    heights_from,
                     shade,
                     content: LayerContent::Live {
                         recipe: live.recipe()?,
@@ -620,6 +633,7 @@ impl Given {
             };
             layers.push(ProjectLayer {
                 scales,
+                heights_from,
                 shade,
                 name: layer.name,
                 is_visible: layer.visible,
@@ -798,6 +812,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
             live,
             shade: layer.shade.map(ShadeOf::of),
             scales: (layer.scales.closest, layer.scales.farthest),
+            heights_from: layer.heights_from.map(HeightsFrom::word),
         })
     });
     let loaded = Loaded {

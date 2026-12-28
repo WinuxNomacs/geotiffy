@@ -142,6 +142,7 @@ fn map_of(content: LayerContent, crs: Option<Crs>) -> Project {
         crs,
         view: None,
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             name: String::new(),

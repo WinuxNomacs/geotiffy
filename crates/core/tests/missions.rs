@@ -167,7 +167,6 @@ fn write_surface(path: &Path, system: &str, unit: &str, at: impl Fn(usize, usize
     let values = (0..1600).map(|index| at(index % 40, index / 40)).collect();
     let mut values = gdal::raster::Buffer::new((40, 40), values);
     band.write((0, 0), (40, 40), &mut values).unwrap();
-    drop(band);
     dataset.close().unwrap();
     if !unit.is_empty() {
         test_files::measure_in(path, unit);
@@ -236,7 +235,7 @@ fn over_a_surface_that_does_not_say_what_it_counts_from_a_mission_waits_for_an_a
     assert_eq!(over(routes(), &surface, None), Err(HeightsProblem::NotSaid));
     let lowest = |said: &str| {
         let said = HeightsFrom::asked(said, (11.5, 47.25)).unwrap();
-        assert_eq!(HeightsFrom::of_word(said.word()), Some(said));
+        assert_eq!(HeightsFrom::of_word(&said.word()), Some(said));
         let drawn = over(routes(), &surface, Some(said)).unwrap();
         drawn.heights.unwrap().0
     };
@@ -361,7 +360,7 @@ fn heights_above_the_takeoff_point_are_put_at_the_planned_one_and_say_so() {
             "the takeoff point"
         );
         let about = layer.about_mission_heights().unwrap();
-        assert_eq!(about, "assumes takeoff at the planned point");
+        assert_eq!(about, "Assumes takeoff at the planned point");
     }
     // A route that needs no such thing says nothing of it.
     write(&path, &route(0, "WGS84", &LINE), PLAN);
@@ -381,7 +380,7 @@ fn heights_above_a_takeoff_point_of_unknown_height_are_told_but_are_not_taken_fo
     assert_eq!(waypoints.has_heights(), (false, false));
     assert_eq!(entry(&waypoints, 0, "assumes"), None);
     let about = waypoints.about_mission_heights().unwrap();
-    assert!(about.starts_with("counts its heights from the takeoff point"));
+    assert!(about.starts_with("On the ground, since heights count from the takeoff point"));
     assert_eq!(waypoints.info().crs.as_ref().unwrap().epsg, Some(4326));
     assert_eq!(entry(&waypoints, 2, "number").unwrap(), "3");
     assert_eq!(entry(&waypoints, 2, "height").unwrap(), "650");

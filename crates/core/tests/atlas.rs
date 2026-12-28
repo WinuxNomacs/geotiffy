@@ -99,6 +99,7 @@ fn hills_and_sites() -> (TempDir, Project) {
     test_files::write_hills(&file, UTM, (500_000.0, 4_983_000.0), (10.0, -10.0));
     let style = Raster::open(&file).unwrap().first_style().unwrap();
     let hills = ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::File {
@@ -111,6 +112,7 @@ fn hills_and_sites() -> (TempDir, Project) {
         opacity: 1.0,
     };
     let sites = ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {

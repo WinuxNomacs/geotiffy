@@ -120,6 +120,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         .collect();
     let size = arguments.size as usize;
     let below = |service: Service| ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         name: service.name.clone(),

@@ -426,11 +426,18 @@ impl HeightsFrom {
         Ok((from, HeightsFrom::asked(to, place)?))
     }
 
-    /// As projects write it: `ellipsoid`, or the file of a model.
-    pub fn word(self) -> &'static str {
+    /// As projects write it: `ellipsoid`, or the file of a model, such as `EGM2008`. A file that leads to several heights is
+    /// followed by the EPSG code of those meant, as in `us_noaa_g2018p0.tif:6641`.
+    pub fn word(self) -> String {
         match self {
-            HeightsFrom::Ellipsoid => "ellipsoid",
-            HeightsFrom::Model(model) => &model.file,
+            HeightsFrom::Ellipsoid => "ellipsoid".to_owned(),
+            HeightsFrom::Model(model) => {
+                let same = HeightModel::all().iter().filter(|it| it.file == model.file);
+                match same.count() {
+                    1 => model.file.clone(),
+                    _ => format!("{}:{}", model.file, model.to),
+                }
+            }
         }
     }
 
@@ -439,8 +446,8 @@ impl HeightsFrom {
         if word == "ellipsoid" {
             return Some(HeightsFrom::Ellipsoid);
         }
-        let model = HeightModel::all().iter().find(|it| it.file == word);
-        model.map(HeightsFrom::Model)
+        let all = HeightModel::all().iter().map(HeightsFrom::Model);
+        all.into_iter().find(|it| it.word() == word)
     }
 
     /// The model it needs that is not on this computer yet.

@@ -5,9 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use geotiffy_core::{
-    Area, CELLS, Camera, Crs, Ground, HeightGrid, Label, LayerId, Light, Picture, PlacedFeatures,
-    PlacedRaster, Raster, Ruler, ShapeKind, Shapes3d, Sight, Surface, TileGrid, TilePlace,
-    VectorStyle, tiles_in_sight,
+    Area, CELLS, Camera, Crs, Ground, HeightGrid, HeightsFrom, HeightsOver, HeightsProblem, Label,
+    LayerId, Light, ModelFolder, Picture, PlacedFeatures, PlacedRaster, Raster, Ruler, ShapeKind,
+    Shapes3d, Sight, Surface, TileGrid, TilePlace, VectorStyle, tiles_in_sight,
 };
 
 use crate::gpu::{self, Held};
@@ -52,6 +52,8 @@ pub struct Lifting {
     pub point_size: f32,
     /// The most that is drawn of the layer.
     pub most: usize,
+    /// Where the models are that bring heights to those of the ground.
+    pub models: ModelFolder,
 }
 
 /// Opens the raster of the heights of the ground, with what has to be kept as long as it is read.
@@ -66,7 +68,29 @@ pub struct Text3d {
 }
 
 /// What is made of a vector layer for the 3D view, away from the thread of the window.
-pub type Made = (Shapes3d, Vec<Text3d>);
+pub struct Made {
+    shapes: Shapes3d,
+    texts: Vec<Text3d>,
+    /// What to know of its heights.
+    about: Option<&'static str>,
+}
+
+/// Why nothing was made of a vector layer, so that it lies on the ground.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotMade {
+    /// Its heights cannot be brought to those of the ground.
+    Heights(HeightsProblem),
+    Other(String),
+}
+
+impl std::fmt::Display for NotMade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotMade::Heights(problem) => problem.fmt(f),
+            NotMade::Other(problem) => f.write_str(problem),
+        }
+    }
+}
 
 /// What the shapes of a lifted layer follow: when any of it changes, they are made again.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +101,10 @@ pub struct MadeOf {
     pub style: VectorStyle,
     /// The [`Version::file`] of the layer of the heights, for polygons raised from the ground.
     pub ground: Option<u64>,
+    /// What the user says that the heights of the ground count from.
+    pub said: Option<HeightsFrom>,
+    /// Another number when models have come to the computer.
+    pub models: u64,
     pub metres_per_unit: (f64, f64),
 }
 
@@ -94,8 +122,10 @@ struct KeptShapes {
     /// The features among them that are above the ground, when any are.
     left_out: Option<Arc<Vec<bool>>>,
     opacity: f32,
-    /// Why it lies on the ground.
-    problem: Option<String>,
+    /// Why it lies on the ground, whole and in short.
+    problem: Option<(String, NotMade)>,
+    /// What to know of its heights.
+    about: Option<&'static str>,
 }
 
 /// The 3D view of the map, over the heights of one raster layer.
@@ -283,6 +313,7 @@ impl Scene {
                     left_out: None,
                     opacity: lifting.opacity,
                     problem: None,
+                    about: None,
                 },
             };
             kept.opacity = lifting.opacity;
@@ -308,13 +339,20 @@ impl Scene {
     }
 
     /// Takes what was made of a vector layer that [`Scene::lift`] gave, `None` when the making stopped unexpectedly.
-    pub fn made(&mut self, layer: LayerId, made: Option<Result<Made, String>>) {
+    pub fn made(&mut self, layer: LayerId, made: Option<Result<Made, NotMade>>) {
         let Some((_, kept)) = self.lifted.iter_mut().find(|(lifted, _)| *lifted == layer) else {
             return;
         };
-        match made.unwrap_or_else(|| Err("making them stopped unexpectedly".into())) {
-            Ok((shapes, texts)) => {
+        let stopped = || NotMade::Other("making them stopped unexpectedly".into());
+        kept.about = None;
+        match made.unwrap_or_else(|| Err(stopped())) {
+            Ok(Made {
+                shapes,
+                texts,
+                about,
+            }) => {
                 kept.texts = texts;
+                kept.about = about;
                 self.last_shapes += 1;
                 let version = Version {
                     file: kept.made_of.file,
@@ -325,7 +363,8 @@ impl Scene {
                 kept.shapes = Some((version, Arc::new(shapes)));
             }
             Err(problem) => {
-                kept.problem = Some(format!("{} lies on the ground, since {problem}", kept.name));
+                let whole = format!("{} lies on the ground, since {problem}", kept.name);
+                kept.problem = Some((whole, problem));
                 kept.shapes = None;
                 kept.texts = Vec::new();
                 kept.left_out = None;
@@ -864,7 +903,30 @@ impl Scene {
 
     /// Why a vector layer that may be drawn above the ground lies on it, for the first that does.
     pub fn lifting_problem(&self) -> Option<&String> {
-        (self.lifted.iter()).find_map(|(_, kept)| kept.problem.as_ref())
+        (self.lifted.iter()).find_map(|(_, kept)| Some(&kept.problem.as_ref()?.0))
+    }
+
+    /// Why the heights of a vector layer could not be brought to those of the ground, for the first whose could not.
+    pub fn heights_problem(&self) -> Option<&HeightsProblem> {
+        (self.lifted.iter()).find_map(|(_, kept)| match &kept.problem {
+            Some((_, NotMade::Heights(problem))) => Some(problem),
+            _ => None,
+        })
+    }
+
+    /// What to know of the heights of the layers, each with the layers that it holds for, from the top down.
+    pub fn about_heights(&self) -> Vec<String> {
+        let mut told: Vec<(&str, Vec<&str>)> = Vec::new();
+        for (_, kept) in self.lifted.iter().rev() {
+            let Some(about) = kept.about else { continue };
+            match told.iter_mut().find(|(other, _)| *other == about) {
+                Some((_, names)) => names.push(&kept.name),
+                None => told.push((about, vec![&kept.name])),
+            }
+        }
+        (told.into_iter())
+            .map(|(about, names)| format!("{about}: {}", names.join(", ")))
+            .collect()
     }
 
     /// What was drawn above the ground, of each vector layer, in the last frame.
@@ -1026,58 +1088,86 @@ pub fn grid(corner: (f64, f64), unit: f64) -> TileGrid {
 }
 
 /// What the 3D view draws of a vector layer above the ground. Opens the file of the heights when it needs them: for
-/// polygons raised from the ground, and for heights above it. Not for the thread of the window.
-pub fn make_shapes(lifting: Lifting) -> Result<Made, String> {
+/// polygons raised from the ground, for heights above it, and for those that say what they count from. Not for the thread of
+/// the window.
+pub fn make_shapes(lifting: Lifting) -> Result<Made, NotMade> {
+    let (features, made_of) = (&*lifting.features, &lifting.made_of);
+    let cannot = |problem: String| {
+        NotMade::Other(format!(
+            "the heights of the ground cannot be read: {problem}"
+        ))
+    };
     let (mut open, map, band) = match lifting.ground {
         Some((open, map, band)) => (Some(open), map, band),
         None => (None, None, 0),
     };
+    let mut open = || -> Result<Option<_>, String> {
+        let Some(open) = open.take() else {
+            return Ok(None);
+        };
+        let (in_use, raster) = open()?;
+        let placed = PlacedRaster::new(raster, map.as_ref()).map_err(|error| error.to_string())?;
+        Ok(Some((in_use, placed)))
+    };
+    let all = features.features();
+    let names_heights = (all.info().crs.as_ref()).is_some_and(|crs| crs.heights().is_some());
+    let has_heights = all.has_heights();
     let mut opened = None;
+    let mut over = HeightsOver::default();
+    if has_heights.1 || (has_heights.0 && names_heights) {
+        opened = open().map_err(cannot)?;
+        if let Some((_, raster)) = &opened {
+            over = (raster.surface_heights(band, made_of.said))
+                .over(all, &lifting.models)
+                .map_err(NotMade::Heights)?;
+        }
+    }
     let mut failed = None;
     let mut ground_at = |places: &[(f64, f64)]| {
-        if opened.is_none() {
-            let Some(open) = open.take() else {
-                return Ok(vec![None; places.len()]);
-            };
+        if opened.is_none() && failed.is_none() {
             match open() {
-                Ok((in_use, raster)) => {
-                    opened = Some((in_use, PlacedRaster::new(raster, map.as_ref())?));
-                }
-                Err(problem) => {
-                    failed = Some(problem);
-                    return Ok(vec![None; places.len()]);
-                }
+                Ok(found) => opened = found,
+                Err(problem) => failed = Some(problem),
             }
         }
-        let (_, raster) = opened.as_ref().expect("it was opened");
-        Ok(raster.values_at_places(places, band)?.values)
+        match &opened {
+            Some((_, raster)) => Ok(raster.values_at_places(places, band)?.values),
+            None => Ok(vec![None; places.len()]),
+        }
     };
+    let label = lifting.label.as_ref();
     let made = shapes_with(
-        &lifting.features,
-        &lifting.made_of,
-        lifting.label.as_ref(),
+        features,
+        made_of,
+        label,
         lifting.most,
+        &over,
         &mut ground_at,
     );
-    if let Some(problem) = failed {
-        return Err(format!(
-            "the heights of the ground cannot be read: {problem}"
-        ));
+    match failed {
+        Some(problem) => Err(cannot(problem)),
+        None => made,
     }
-    made
 }
 
 /// What the 3D view draws of a vector layer above the ground, with the heights of the ground at places from `ground_at`.
+/// `over` brings its own heights to those.
 pub fn shapes_with(
     features: &PlacedFeatures,
     made_of: &MadeOf,
     label: Option<&Label>,
     most: usize,
+    over: &HeightsOver,
     ground_at: &mut geotiffy_core::GroundAt<'_>,
-) -> Result<Made, String> {
-    let shapes =
-        features.shapes_3d_within(&made_of.style, made_of.metres_per_unit, ground_at, most);
-    let shapes = shapes.map_err(|error| error.to_string())?;
+) -> Result<Made, NotMade> {
+    let shapes = features.shapes_3d_within(
+        &made_of.style,
+        made_of.metres_per_unit,
+        over,
+        ground_at,
+        most,
+    );
+    let shapes = shapes.map_err(|error| NotMade::Other(error.to_string()))?;
     let all = features.features();
     let texts = (label.iter())
         .flat_map(|label| {
@@ -1090,7 +1180,11 @@ pub fn shapes_with(
             })
         })
         .collect();
-    Ok((shapes, texts))
+    Ok(Made {
+        shapes,
+        texts,
+        about: all.about_mission_heights(),
+    })
 }
 
 #[cfg(test)]

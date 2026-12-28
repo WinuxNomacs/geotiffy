@@ -118,6 +118,9 @@ impl Shapes3d {
 /// The heights of the ground at places on the map: one for each, `None` where it has none.
 pub type GroundAt<'a> = dyn FnMut(&[(f64, f64)]) -> Result<Vec<Option<f64>>> + 'a;
 
+/// Places with their heights, by the corner of a route that they come after.
+type Followed = HashMap<usize, Vec<((f64, f64), f64)>>;
+
 impl PlacedFeatures {
     /// What the 3D view draws of the features in a style whose sizes are pixels of the screen. A feature is drawn at its
     /// heights only when each of its corners has one. `ground` gives the heights under raised polygons, which stand on the
@@ -304,7 +307,7 @@ impl PlacedFeatures {
         (mx, my): (f64, f64),
         over: &HeightsOver,
         ground: &mut GroundAt<'_>,
-    ) -> Result<HashMap<usize, Vec<((f64, f64), f64)>>> {
+    ) -> Result<Followed> {
         let features = &**self.features();
         let above = features.corner_heights_above_ground();
         if above.is_empty() || !features.is_mission() {
@@ -344,7 +347,7 @@ impl PlacedFeatures {
                 ));
             }
         }
-        let mut followed: HashMap<usize, Vec<_>> = HashMap::new();
+        let mut followed = Followed::new();
         if places.is_empty() {
             return Ok(followed);
         }
@@ -411,7 +414,7 @@ struct Building<'a> {
     /// Of each corner, as the 3D view has them.
     corner_heights: &'a [f64],
     /// As [`PlacedFeatures::followed`] gives them.
-    followed: HashMap<usize, Vec<((f64, f64), f64)>>,
+    followed: Followed,
     opaque: Vec<Corner3d>,
     see_through: Vec<Corner3d>,
     pieces: Vec<Piece3d>,

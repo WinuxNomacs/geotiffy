@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use crate::basemap::Service;
 use crate::crs::Crs;
 use crate::features::{TableReading, VectorInfo};
+use crate::heights::HeightsFrom;
 use crate::live::Recipe;
 use crate::placed_features::VectorStyle;
 use crate::raster::RasterInfo;
@@ -114,6 +115,8 @@ pub struct Layer {
     pub shade: Option<(LayerId, Shade)>,
     /// The scales it is drawn at.
     pub scales: Scales,
+    /// What the heights of a raster count from, as the user said for a file that does not say it.
+    pub heights_from: Option<HeightsFrom>,
     /// Whether a group that it is inside is hidden.
     in_hidden_group: bool,
 }
@@ -301,6 +304,7 @@ impl Map {
             data,
             shade: None,
             scales: Scales::default(),
+            heights_from: None,
             in_hidden_group: false,
         };
         self.layers.insert(0, layer);

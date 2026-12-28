@@ -20,6 +20,7 @@ use crate::features::{
 };
 use crate::features_3d::In3d;
 use crate::formula::{Formula, Named};
+use crate::heights::HeightsFrom;
 use crate::job::OnProgress;
 use crate::layout::{ItemContent, MOST_LAYOUTS, Others, ProjectLayout};
 use crate::legend::{LegendKey, VectorKey, raster_key, vector_key};
@@ -52,9 +53,10 @@ pub const MOST_LAYERS: usize = 1000;
 /// Raised when an older program could not read the file any more. A project is written as the lowest version that can
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
-/// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, and 8 without
-/// layouts to print.
-const VERSION: u32 = 9;
+/// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, 8 without
+/// layouts to print, and 9 without what the heights of a raster count from.
+const VERSION: u32 = 10;
+const VERSION_WITHOUT_SAID_HEIGHTS: u32 = 9;
 const VERSION_WITHOUT_LAYOUTS: u32 = 8;
 const VERSION_WITHOUT_DECORATIONS: u32 = 7;
 const VERSION_WITHOUT_ARRANGING: u32 = 6;
@@ -400,6 +402,8 @@ pub struct ProjectLayer {
     pub shade: Option<(usize, Shade)>,
     /// The scales it is drawn at.
     pub scales: Scales,
+    /// What the heights of a raster or a live layer count from, as the user said for one that does not say it.
+    pub heights_from: Option<HeightsFrom>,
 }
 
 /// What a layer of a project shows.
@@ -1197,6 +1201,7 @@ impl Project {
                     closest: layer.scales.closest,
                     farthest: layer.scales.farthest,
                 }),
+                heights_from: layer.heights_from.map(HeightsFrom::word),
             };
             let name = |file: &Path| match relative(file, folder) {
                 Some(name) => Ok(name),
@@ -1262,8 +1267,10 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if !self.arranged.layouts.is_empty() {
+            geotiffy_project: if self.layers.iter().any(|layer| layer.heights_from.is_some()) {
                 VERSION
+            } else if !self.arranged.layouts.is_empty() {
+                VERSION_WITHOUT_SAID_HEIGHTS
             } else if !self.arranged.decorations.is_empty() {
                 VERSION_WITHOUT_LAYOUTS
             } else if self.layers.iter().any(|layer| !layer.scales.is_open())
@@ -2009,7 +2016,14 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                 }
                 _ => return Err(wrong("is neither a raster with its style, nor a vector file with its look, nor a basemap, nor a live layer")),
             };
+            let heights_from = match &entry.heights_from {
+                Some(word) => Some(HeightsFrom::of_word(word).ok_or_else(|| {
+                    wrong("counts its heights from something that this version of Geotiffy does not know")
+                })?),
+                None => None,
+            };
             Ok(ProjectLayer {
+                heights_from,
                 shade,
                 name: printable(&entry.name),
                 is_visible: entry.shown,
@@ -2211,9 +2225,24 @@ fn mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
         (layers.iter().enumerate())
             .find_map(|(place, layer)| Some((place, layer.scales.mistake()?.to_owned())))
     };
+    let heights = || {
+        let is_no_raster = |content: &LayerContent| {
+            matches!(
+                content,
+                LayerContent::Vector { .. } | LayerContent::Basemap(_)
+            )
+        };
+        (layers.iter())
+            .position(|layer| layer.heights_from.is_some() && is_no_raster(&layer.content))
+            .map(|place| {
+                let mistake = "says what its heights count from, and is not a raster";
+                (place, mistake.to_owned())
+            })
+    };
     live_mistake(layers)
         .or_else(|| shade_mistake(layers))
         .or_else(scales)
+        .or_else(heights)
 }
 
 /// The first layer whose shading cannot be: on a layer that is not a raster, from a layer that is not in the list, not a
@@ -2866,6 +2895,9 @@ struct LayerEntry {
     shade: Option<ShadeEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scales: Option<ScalesEntry>,
+    /// What the heights of a raster count from: `ellipsoid`, or the file of a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    heights_from: Option<String>,
 }
 
 /// The scales a layer is drawn at, by how many times smaller than the earth the map is. An end left out is open.
@@ -3265,6 +3297,7 @@ mod tests {
     #[test]
     fn saving_a_project_does_not_connect_to_the_computers_of_its_layers() {
         let layer = |file: &str| ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
@@ -3342,6 +3375,7 @@ mod tests {
     #[test]
     fn other_computers_are_those_the_project_does_not_lie_on() {
         let layer = |file: &str| ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             name: String::new(),

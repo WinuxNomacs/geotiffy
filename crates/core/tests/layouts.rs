@@ -30,6 +30,7 @@ fn hills() -> (TempDir, PathBuf, Project) {
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(extent),
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
@@ -734,6 +735,7 @@ fn line_between(folder: &Path, width: f32, ends: [(f64, f64); 2]) -> ProjectLaye
     );
     fs::write(&file, text).unwrap();
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {

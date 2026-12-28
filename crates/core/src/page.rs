@@ -2104,6 +2104,7 @@ mod tests {
             },
             shade: None,
             scales: Scales::default(),
+            heights_from: None,
         }
     }
 
