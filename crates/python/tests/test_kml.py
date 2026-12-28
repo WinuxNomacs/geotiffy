@@ -190,3 +190,25 @@ def test_the_pictures_of_a_kmz_are_rasters_that_are_only_read(tmp_path):
     with pytest.raises(geotiffy.Error, match="a raster of a KMZ is only read"):
         photo.edit()
     assert kmz.read_bytes() == before
+
+
+def test_a_mission_of_a_drone_has_its_routes_and_waypoints_as_layers(tmp_path):
+    flight = tmp_path / "flight.kmz"
+    place = "<Placemark><Point><coordinates>11.5,47.25</coordinates></Point><w:executeHeight>{}</w:executeHeight></Placemark>"
+    routes = (
+        '<kml xmlns:w="http://www.dji.com/wpmz/1.0.6"><Document><Folder>'
+        "<w:executeHeightMode>relativeToStartPoint</w:executeHeightMode>"
+        f"{place.format(30)}{place.format(35.5)}</Folder></Document></kml>"
+    )
+    with zipfile.ZipFile(flight, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("wpmz/waylines.wpml", routes)
+
+    assert [layer.name for layer in geotiffy.layers(flight)] == ["Routes", "Waypoints"]
+    waypoints = geotiffy.open_vector(flight, layer="Waypoints")
+    assert (waypoints.format, waypoints.feature_count) == ("DJI mission", 2)
+    assert waypoints.columns == (
+        geotiffy.Column("route", "text"),
+        geotiffy.Column("number", "whole number"),
+        geotiffy.Column("height", "number"),
+        geotiffy.Column("height from", "text"),
+    )

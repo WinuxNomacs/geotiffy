@@ -24,7 +24,7 @@ pub(crate) struct Placed {
 
 /// The pictures of a file, each opened for what it says about itself.
 pub(crate) fn rasters(path: &Path, markup: Markup) -> Result<Vec<FileRaster>> {
-    let (_, overlays) = markup_contents(path, markup)?;
+    let (_, _, overlays) = markup_contents(path, markup)?;
     Ok(listed(path, markup, overlays))
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn listed(
 
 /// Opens one picture of a file: the one named, or the only one. Returns its name with it.
 pub(crate) fn open(path: &Path, markup: Markup, named: Option<&str>) -> Result<(Placed, String)> {
-    let (_, mut overlays) = markup_contents(path, markup)?;
+    let (_, _, mut overlays) = markup_contents(path, markup)?;
     let count = overlays.len();
     let listed = |overlays: &[(String, Overlay)]| {
         let mut listed: Vec<String> = (overlays.iter().take(LAYERS_NAMED))

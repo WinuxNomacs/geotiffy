@@ -15,6 +15,7 @@ name = "engine"
 path = "tests/main.rs"
 
 [dependencies]
+dji-mission.workspace = true
 epaint_default_fonts.workspace = true
 flate2.workspace = true
 gdal.workspace = true

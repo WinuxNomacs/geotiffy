@@ -43,11 +43,15 @@ impl Contents {
             engine::start();
             let whole = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
             let markup = Markup::of(&whole).filter(|markup| markup.has_pictures());
-            let (layers, rasters) = match markup {
+            let (format, layers, rasters) = match markup {
                 // One pass over the file finds both.
                 Some(markup) => {
-                    let (layers, overlays) = features::markup_contents(&whole, markup)?;
-                    (layers, ground_pictures::listed(&whole, markup, overlays))
+                    let (format, layers, overlays) = features::markup_contents(&whole, markup)?;
+                    (
+                        format,
+                        layers,
+                        ground_pictures::listed(&whole, markup, overlays),
+                    )
                 }
                 None => {
                     let layers = match features::layers(&whole) {
@@ -59,13 +63,14 @@ impl Contents {
                         true => rasters(&whole)?,
                         false => Vec::new(),
                     };
-                    (layers, rasters)
+                    let format = Markup::of(&whole).map_or("GeoPackage", Markup::format);
+                    (format, layers, rasters)
                 }
             };
             match layers.is_empty() && rasters.is_empty() {
                 true => Err(Error::new(format!("{NO_SHAPES}, and no raster"))),
                 false => Ok(Contents {
-                    format: Markup::of(&whole).map_or("GeoPackage", Markup::format),
+                    format,
                     layers,
                     rasters,
                 }),

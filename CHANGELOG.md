@@ -27,6 +27,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   "Analyse". "Check accuracy", "Compare two surveys", "Check against points" and "Cut and fill" warn when two files name different heights,
   and convert one side when you press "Convert the heights"; the reports say so. `geotiffy info` and the list of layers name heights above
   the ellipsoid.
+- **Missions of DJI's drones** (KMZ files of DJI Pilot 2 and FlightHub 2) open as layers: routes, waypoints, the survey area and the planned takeoff
+  point. Each route says what its heights count from. They are only read. Before, such a file was refused.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.
 - **A simpler window:** a click on the name of a layer chooses it, and "Style", "Analyse", "Edit" and "Export" (or "Table") are buttons under

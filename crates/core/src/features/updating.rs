@@ -10,6 +10,7 @@ use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
 use super::editing::modified;
 use super::markup::Measured;
+use super::mission;
 use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT, layer_kind_of};
 use super::{
     Entry, Features, GeometryKind, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
@@ -138,6 +139,9 @@ impl VectorEditing {
                 .map(Saving::Markup)
                 .ok_or_else(|| Error::new("its name does not end in .kml, .kmz or .gpx")),
             "CSV" => Ok(Saving::Table),
+            mission::FORMAT => Err(Error::new(format!(
+                "a mission is only read, since a drone flies what is in it: {instead}"
+            ))),
             "DXF" => Err(Error::new(format!("a DXF file is only read: {instead}"))),
             "memory" => Err(Error::new(format!(
                 "the features were not read from a file: {instead}"

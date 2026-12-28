@@ -419,6 +419,9 @@ GeoPackage: `geotiffy.open_vector("site.kmz", layer="Survey - Wells")`, `geotiff
   of the window).
 - A layer of a KML draws each place in the colours and widths that the file's styles give it, unless another style is given:
   `colour_by={"from_file": True}` asks for that look, and `styled_count` says how many places have one.
+- A mission of a DJI drone (a KMZ of DJI Pilot 2 or FlightHub 2) has the layers `Routes`, `Waypoints`, `Survey area` and `Takeoff point`. The
+  column `height from` says what its heights count from; [the guide to the command line](command-line.md#info) has all columns. It is
+  only read.
 - Nothing is ever fetched: `link_count` counts the links to other files and addresses, which are not followed.
 - The pictures that a KML or KMZ lays on the ground are its rasters: PNG, JPEG or TIFF files inside the KMZ or beside the KML,
   placed and turned as the file says, in WGS 84. They are only read, as the rasters of a GeoPackage are. One at a web address, or
