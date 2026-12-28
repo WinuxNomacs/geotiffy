@@ -126,6 +126,7 @@ impl DrawnFile {
     /// A map of a raster that was opened.
     pub fn map_of_raster(&self, raster: &Raster, style: Style) -> Result<Project, Box<dyn Error>> {
         let content = LayerContent::File {
+            tiles: None,
             file: std::path::absolute(&self.file)?,
             style,
             layer: raster.info().layer.clone(),

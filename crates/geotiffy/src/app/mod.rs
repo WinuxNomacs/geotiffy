@@ -66,6 +66,7 @@ mod table;
 mod tables;
 #[cfg(test)]
 mod tests;
+mod tile_folders;
 mod tiles;
 mod tool_list;
 mod vector_styling;
@@ -327,6 +328,10 @@ struct App {
     last_number: u64,
 
     waiting: VecDeque<PathBuf>,
+    /// Files that were opened together, those that are looked at for parts of one map, and the dialog that asks about them.
+    together: VecDeque<Vec<PathBuf>>,
+    fitting: Option<tile_folders::Fitting>,
+    tiles_dialog: Option<tile_folders::TilesDialog>,
     /// The styles that files written by a tool open with, in place of their first one.
     looks_waiting: HashMap<PathBuf, Style>,
     /// The same for vector files.
@@ -635,6 +640,9 @@ impl App {
             left_side: panels::LeftSide::default(),
             last_number: 0,
             waiting: VecDeque::new(),
+            together: VecDeque::new(),
+            fitting: None,
+            tiles_dialog: None,
             looks_waiting: HashMap::new(),
             vector_looks_waiting: HashMap::new(),
             project_layers: VecDeque::new(),
@@ -747,9 +755,9 @@ impl App {
             let files = input.raw.dropped_files.iter();
             files.map(|file| file.path().to_owned()).collect::<Vec<_>>()
         });
-        self.waiting.extend(dropped);
+        self.open_together(dropped);
         #[cfg(target_os = "macos")]
-        self.waiting.extend(macos::files::take());
+        self.open_together(macos::files::take().into_iter().collect());
         self.follow_pixels(context.pixels_per_point());
         self.receive(&context);
         self.settle_chosen();
@@ -855,6 +863,7 @@ impl App {
         self.ask_about_saving_features(&context);
         self.show_table_dialog(&context);
         self.show_layers_dialog(&context);
+        self.show_tiles_dialog(&context);
         self.show_polygon_layers_dialog(&context);
         self.show_about(&context);
         self.show_settings_page(&context);
@@ -1289,7 +1298,7 @@ impl App {
         if let Some(job) = self.asking.take() {
             match job.result() {
                 None => self.asking = Some(job),
-                Some(Some(Ok(files))) => self.waiting.extend(files),
+                Some(Some(Ok(files))) => self.open_together(files),
                 Some(Some(Err(message))) => self.messages.push(message),
                 Some(None) => self
                     .messages
@@ -1327,6 +1336,7 @@ impl App {
         self.receive_opened_vector(context);
         self.receive_table();
         self.receive_layers(context);
+        self.receive_fitting();
         // While the map moves to another coordinate system, a new layer would be placed in the old one. A project replaces
         // the map, so what comes after it waits.
         let is_free = self.opening.is_none()
@@ -1335,6 +1345,7 @@ impl App {
             && self.table_dialog.is_none()
             && self.listing_layers.is_none()
             && self.layers_dialog.is_none()
+            && !self.is_fitting()
             && self.moving.is_none()
             && self.loading_project.is_none()
             && self.next_project.is_none();
@@ -1366,6 +1377,8 @@ impl App {
                 return self.list_layers(file, context);
             }
             self.open_raster(file, None, context);
+        } else if let Some(files) = self.together.pop_front() {
+            self.start_fitting(files, context);
         }
     }
 
@@ -1679,6 +1692,8 @@ impl App {
         // A raster of a file that holds several goes by its own name, as the layers of such a file do.
         let name = match &info.layer {
             Some(layer) => layer.clone(),
+            // The name of a folder has no ending.
+            None if file.tiled().is_some() => file.file_name(),
             None => (info.path.file_stem().unwrap_or_default())
                 .to_string_lossy()
                 .into_owned(),
@@ -2186,7 +2201,7 @@ impl App {
         let file = shown.file.clone();
         let (map, style) = (self.map.crs().cloned(), self.style(layer).cloned());
         let job = Job::start(context, move || {
-            jobs::open(&file, map.as_ref(), style.as_ref())
+            jobs::open(&file.looked_at_again()?, map.as_ref(), style.as_ref())
         });
         self.reloading.retain(|(other, _)| *other != layer);
         self.reloading.push((layer, job));

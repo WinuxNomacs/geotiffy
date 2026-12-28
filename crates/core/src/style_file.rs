@@ -83,7 +83,10 @@ impl Raster {
         let info = self.info();
         match &info.layer {
             Some(layer) => VectorStyle::beside_layer(&info.path, Some(layer)),
-            None => Ok(Style::beside(&info.path)),
+            None => match self.tiled() {
+                Some(tiled) => tiled.style_file(),
+                None => Ok(Style::beside(&info.path)),
+            },
         }
     }
 

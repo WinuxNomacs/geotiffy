@@ -59,6 +59,23 @@ pub fn ask(
     Ok(files.unwrap_or_default())
 }
 
+/// Asks for a folder, as [`ask`] does for files.
+pub fn ask_for_folder(
+    dialog: rfd::FileDialog,
+    title: &str,
+    folders: &Folders,
+) -> Result<Option<PathBuf>, String> {
+    let dialog = folders.start(dialog, title);
+    let folder = answer(
+        || dialog.pick_folder(),
+        "Drop the folder on the window instead.",
+    )?;
+    if let Some(folder) = &folder {
+        folders.remember(title, folder);
+    }
+    Ok(folder)
+}
+
 /// Asks for the name of a new file. The dialog itself asks before it lets the user choose one that exists. Blocks too.
 pub fn ask_where_to_save(
     dialog: rfd::FileDialog,

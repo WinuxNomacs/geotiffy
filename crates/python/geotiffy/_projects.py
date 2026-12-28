@@ -69,6 +69,7 @@ class Layer:
         strength: float | None = None,
         scales: tuple[float | None, float | None] = (None, None),
         heights_from: str | None = None,
+        tiles: Sequence[Path] | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -108,6 +109,8 @@ class Layer:
         heights_from: what the heights of a raster or a live layer count from, for one that does not say it: `"ellipsoid"`,
             `"EGM2008"`, `"EGM96"`, or the file of another model, such as `"us_noaa_g2018u0.tif"`. The 3D view shows the
             mission of a drone at its height over it.
+        tiles: of a folder of tiles, the files in it that make the raster, by their names from there. Without them, all that
+            fit when a picture is drawn. A project saved by the window names them.
         """
         ways = [way for way in (formula, terrain, around) if way is not None]
         live = bool(ways)
@@ -198,6 +201,7 @@ class Layer:
         self.layer = layer if layer is not None or not isinstance(file, Raster) else file.layer
         self._file = None if file is None else to_file(file)
         self._basemap = None if basemap is None else to_basemap(basemap)
+        self.tiles = tiles
         self.name = name if name is not None else self._usual_name()
         self.visible = visible
         self.opacity = opacity
@@ -218,6 +222,22 @@ class Layer:
     @property
     def basemap(self) -> Basemap | None:
         return self._basemap
+
+    @property
+    def tiles(self) -> tuple[str, ...] | None:
+        """Of a folder of tiles: the files that make the raster, whole. `None` for all that fit, and for other layers."""
+        return self._tiles
+
+    @tiles.setter
+    def tiles(self, tiles: Sequence[Path] | None) -> None:
+        if tiles is None:
+            self._tiles: tuple[str, ...] | None = None
+            return
+        if self._file is None:
+            raise ValueError("tiles are those of a folder, and the layer has none")
+        if isinstance(tiles, (str, os.PathLike)):
+            raise TypeError(f"tiles are a list of files, and not {tiles!r}")
+        self._tiles = tuple(os.path.abspath(os.path.join(self._file, to_path(tile))) for tile in tiles)
 
     def __repr__(self) -> str:
         if self.formula is not None:
@@ -318,6 +338,7 @@ class Layer:
             "assumed": None if self.crs is None else definition(to_crs(self.crs)),
             "table": to_table(self.columns, self.separator, self.decimal, self.header),
             "layer": self.layer,
+            "tiles": None if self._tiles is None else list(self._tiles),
             "live": live,
             "shade": shade,
         }
@@ -1020,6 +1041,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
         basemap=None if basemap is None else Basemap._of(basemap),
         scales=tuple(about["scales"]),
         heights_from=about["heights_from"],
+        tiles=about["tiles"],
     )
     layer.crs = None if about["assumed"] is None else Crs(*about["assumed"])
     layer.layer = about["layer"]

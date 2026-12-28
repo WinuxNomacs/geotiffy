@@ -23,9 +23,13 @@ use crate::new_file::with_suffix;
 use crate::overviews::{TemporaryOverviews, reductions};
 use crate::placed::Affine;
 use crate::raster::{BandInfo, Raster, RasterInfo, Window, check_block_size, open_tiled};
+use crate::style::Style;
 
 /// The overviews of all tiles of a folder.
 const OVERVIEWS: &str = "geotiffy-tiles.ovr";
+
+/// How far apart two tiles can be and still count as neighbours, as a part of their size: one may be missing between them.
+const REACH: usize = 1;
 
 /// Added to the name of the overviews for those of what hides the pixels. GDAL gives a mask of a file this name.
 pub(crate) const MASK_OVERVIEWS: &str = ".msk";
@@ -60,8 +64,12 @@ struct Inner {
     left_out: Vec<LeftOut>,
     file_size: u64,
     compression: Option<String>,
+    /// Where the tiles lie in the raster that they make.
+    places: Vec<Window>,
     /// Which tiles they are and where they lie, as overviews made for them say it.
     mark: String,
+    /// The file for their overviews.
+    overviews: PathBuf,
     /// What GDAL opens for them, without overviews.
     plain: PathBuf,
     /// The same, with the overviews in the folder of the tiles.
@@ -119,7 +127,7 @@ impl TiledRaster {
         })
     }
 
-    /// These files, as those of a folder.
+    /// These files, as those of a folder. Any that cannot be read is left out, as one that is gone.
     pub fn of_files(files: &[PathBuf]) -> Result<Self> {
         engine::start();
         let mut files: Vec<PathBuf> = (files.iter())
@@ -155,6 +163,51 @@ impl TiledRaster {
     /// The files that do not fit, and why.
     pub fn left_out(&self) -> &[LeftOut] {
         &self.0.left_out
+    }
+
+    /// Tells which tiles they are and where they lie, short. The same for the same ones, whichever way they were named.
+    pub fn mark(&self) -> &str {
+        &self.0.mark
+    }
+
+    /// Where its style is kept: beside the folder, as that of a file is beside the file. Some of the tiles of a folder have
+    /// no such place.
+    pub fn style_file(&self) -> Result<PathBuf> {
+        match self.is_whole_folder() {
+            true => Ok(Style::beside(self.folder())),
+            false => Err(Error::new(
+                "a style cannot be kept beside some of the tiles of a folder",
+            )),
+        }
+    }
+
+    /// Whether they are parts of one map: next to each other, or over each other at their edges, and not several maps of the same
+    /// place.
+    pub fn lie_side_by_side(&self) -> bool {
+        let places = &self.0.places;
+        let middle_in = |one: &Window, other: &Window| {
+            let (x, y) = (one.x + one.width / 2, one.y + one.height / 2);
+            (other.x..other.x + other.width).contains(&x)
+                && (other.y..other.y + other.height).contains(&y)
+        };
+        // Grown by its own size to every side, twice from the middle.
+        let near = |one: &Window, other: &Window| {
+            let is_near = |at: usize, length: usize, other_at: usize, other_length: usize| {
+                let reach = REACH * length.max(other_length);
+                at <= other_at + other_length + reach && other_at <= at + length + reach
+            };
+            is_near(one.x, one.width, other.x, other.width)
+                && is_near(one.y, one.height, other.y, other.height)
+        };
+        places.len() > 1
+            && places.iter().enumerate().all(|(index, one)| {
+                let others = || {
+                    let others = places.iter().enumerate();
+                    others.filter(move |(other, _)| *other != index)
+                };
+                others().all(|(_, other)| !middle_in(one, other))
+                    && others().any(|(_, other)| near(one, other))
+            })
     }
 
     /// Each thread that reads it opens it for itself. Its [`RasterInfo::path`] is the folder.
@@ -206,7 +259,7 @@ impl TiledRaster {
     }
 
     pub(crate) fn overviews(&self) -> PathBuf {
-        self.0.folder.join(OVERVIEWS)
+        self.0.overviews.clone()
     }
 
     /// Whether the overviews in the folder are those of these tiles.
@@ -215,8 +268,7 @@ impl TiledRaster {
         // GDAL reports a file that is not there as an error.
         path.is_file()
             && (self.0.mask.is_none() || with_suffix(&path, MASK_OVERVIEWS).is_file())
-            && open_overviews(&path, GdalOpenFlags::GDAL_OF_READONLY)
-                .is_ok_and(|file| file.metadata_item(MADE_FOR, "").as_ref() == Some(&self.0.mark))
+            && is_made_for(&path, &self.0.mark)
     }
 
     /// Whether one of the tiles is newer than this.
@@ -231,6 +283,11 @@ impl TiledRaster {
         file.set_metadata_item(MADE_FOR, &self.0.mark, "")?;
         Ok(file.close()?)
     }
+}
+
+fn is_made_for(overviews: &Path, mark: &str) -> bool {
+    open_overviews(overviews, GdalOpenFlags::GDAL_OF_READONLY)
+        .is_ok_and(|file| file.metadata_item(MADE_FOR, "").as_deref() == Some(mark))
 }
 
 fn open_overviews(path: &Path, access: GdalOpenFlags) -> Result<Dataset> {
@@ -518,7 +575,14 @@ fn make(folder: PathBuf, is_whole_folder: bool, seen: Vec<Seen>) -> Result<Inner
     let text = laid.text(&tiles);
     fs::write(&plain, &text).map_err(written)?;
     let levels = laid.levels(&tiles[0]);
-    let levelled = levels.write(&text, &folder.join(OVERVIEWS), files.path())?;
+    let mark = laid.mark(&tiles, &folder);
+    // Tiles that were named have a file of their own, so that it takes the place of that of no others in the folder.
+    let mut overviews = folder.join(OVERVIEWS);
+    if !is_whole_folder && !(overviews.is_file() && is_made_for(&overviews, &mark)) {
+        overviews =
+            folder.join(OVERVIEWS.replace(".ovr", &format!("-{}.ovr", mark.replace(' ', "-"))));
+    }
+    let levelled = levels.write(&text, &overviews, files.path())?;
     let mask = match laid.hides {
         Hides::Otherwise => {
             let path = files.path().join("mask.vrt");
@@ -533,7 +597,9 @@ fn make(folder: PathBuf, is_whole_folder: bool, seen: Vec<Seen>) -> Result<Inner
     Ok(Inner {
         file_size: tiles.iter().map(|tile| tile.info.file_size).sum(),
         compression: compression.clone().filter(|_| tiles.iter().all(is_same)),
-        mark: laid.mark(&tiles, &folder),
+        mark,
+        overviews,
+        places: laid.places,
         crs: tiles[0].info.crs.clone(),
         tiles: tiles.into_iter().map(|tile| tile.path).collect(),
         folder,

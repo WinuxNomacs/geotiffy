@@ -42,6 +42,7 @@ use crate::style::Style;
 use crate::style_file::{Document, Lamp};
 use crate::terrain::Terrain;
 use crate::theme::{Styled, Theme, ThemeLayer};
+use crate::tiled::TiledRaster;
 use crate::web::Web;
 
 /// The ending of a project's name, without the dot.
@@ -55,7 +56,8 @@ pub const MOST_LAYERS: usize = 1000;
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
 /// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, 8 without
 /// layouts to print, and 9 without what the heights of a raster count from.
-const VERSION: u32 = 10;
+const VERSION: u32 = 11;
+const VERSION_WITHOUT_TILES: u32 = 10;
 const VERSION_WITHOUT_SAID_HEIGHTS: u32 = 9;
 const VERSION_WITHOUT_LAYOUTS: u32 = 8;
 const VERSION_WITHOUT_DECORATIONS: u32 = 7;
@@ -410,11 +412,13 @@ pub struct ProjectLayer {
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayerContent {
     /// A raster. The file is absolute: a project names it relative to its own folder when it can. `layer` names the
-    /// raster in a file that holds several, as a GeoPackage does.
+    /// raster in a file that holds several, as a GeoPackage does. The file can be a folder of tiles that are one raster: those in
+    /// `tiles`, which lie in the folder or below it, or else all that fit.
     File {
         file: PathBuf,
         style: Style,
         layer: Option<String>,
+        tiles: Option<Vec<PathBuf>>,
     },
     /// A basemap. Of a service that a user added, a project keeps the address without what follows `?`, which can hold
     /// a key, so such a service is not drawn from a project alone.
@@ -882,8 +886,13 @@ impl Project {
         let mut memory = 0;
         for (place, layer) in &layers {
             match &layer.content {
-                LayerContent::File { file, style, layer } => {
-                    let raster = Raster::open_layer(file, layer.as_deref()).and_then(|raster| {
+                LayerContent::File {
+                    file,
+                    style,
+                    layer,
+                    tiles,
+                } => {
+                    let raster = open_file(file, layer, tiles).and_then(|raster| {
                         style.check(raster.info())?;
                         Ok(raster)
                     });
@@ -974,10 +983,9 @@ impl Project {
         let open_at = |source: usize| -> Result<PlacedRaster> {
             let heights = &self.layers[source];
             let raster = match &heights.content {
-                LayerContent::File { file, layer, .. } => {
-                    Raster::open_layer(file, layer.as_deref())
-                        .map_err(|error| cannot(file, error))?
-                }
+                LayerContent::File {
+                    file, layer, tiles, ..
+                } => open_file(file, layer, tiles).map_err(|error| cannot(file, error))?,
                 _ => lives[&source]
                     .open()
                     .map_err(|error| cannot_live(heights, error))?,
@@ -1118,11 +1126,11 @@ impl Project {
             let mut rasters = Vec::new();
             for (_, source) in sources {
                 let raster = match &self.layers[*source].content {
-                    LayerContent::File { file, layer, .. } => {
-                        Raster::open_layer(file, layer.as_deref()).map_err(|error| {
-                            error.context(format_args!("cannot open {}", file.display()))
-                        })?
-                    }
+                    LayerContent::File {
+                        file, layer, tiles, ..
+                    } => open_file(file, layer, tiles).map_err(|error| {
+                        error.context(format_args!("cannot open {}", file.display()))
+                    })?,
                     _ => made[source].open()?,
                 };
                 rasters.push(raster);
@@ -1193,6 +1201,7 @@ impl Project {
                 opacity: layer.opacity,
                 style: None,
                 layer: None,
+                tiles: None,
                 basemap: None,
                 vector: None,
                 live: None,
@@ -1210,7 +1219,26 @@ impl Project {
                     .ok_or_else(|| Error::new(format!("the name {} is not text", file.display()))),
             };
             match &layer.content {
-                LayerContent::File { file, style, layer } => {
+                LayerContent::File {
+                    file,
+                    style,
+                    layer,
+                    tiles,
+                } => {
+                    let in_folder = |tile: &PathBuf| {
+                        relative(tile, file)
+                            .filter(|name| name != ".")
+                            .ok_or_else(|| {
+                                let (tile, folder) = (tile.display(), file.display());
+                                Error::new(format!(
+                                    "the tile {tile} does not lie in the folder {folder}"
+                                ))
+                            })
+                    };
+                    let tiles = tiles
+                        .as_ref()
+                        .map(|tiles| tiles.iter().map(in_folder).collect());
+                    entry.tiles = tiles.transpose()?;
                     entry.file = Some(name(file)?);
                     entry.style = Some(Document::of(style));
                     entry.layer = layer.clone();
@@ -1267,8 +1295,13 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if self.layers.iter().any(|layer| layer.heights_from.is_some()) {
+            geotiffy_project: if has(|content| match content {
+                LayerContent::File { file, tiles, .. } => tiles.is_some() || file.is_dir(),
+                _ => false,
+            }) {
                 VERSION
+            } else if self.layers.iter().any(|layer| layer.heights_from.is_some()) {
+                VERSION_WITHOUT_TILES
             } else if !self.arranged.layouts.is_empty() {
                 VERSION_WITHOUT_SAID_HEIGHTS
             } else if !self.arranged.decorations.is_empty() {
@@ -1940,6 +1973,10 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                     "names a raster of its file, but has no style of a raster, or no file",
                 ));
             }
+            let tiles = entry.tiles;
+            if tiles.is_some() && (entry.style.is_none() || entry.live.is_some() || named.is_some()) {
+                return Err(wrong("names tiles, but is no raster made of them"));
+            }
             let content = match (entry.file, entry.style, entry.basemap, entry.vector, entry.live) {
                 (Some(file), None, None, Some(vector), None) => {
                     let look = LookDocument {
@@ -1987,13 +2024,26 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
                     if !style.is_known() {
                         return Err(wrong("has a style made by a later version of Geotiffy"));
                     }
+                    let file = resolve(&file, folder)
+                        .ok_or_else(|| wrong("names its file in a way that is not allowed"))?;
+                    // Only what lies in that folder: another way out of it than its own name would go unnoticed. A `..`
+                    // between backslashes, which only Windows takes for one, is still in the name here.
+                    let lies_in_folder = |tile: &PathBuf| {
+                        relative(tile, &file).is_some_and(|name| name != ".")
+                    };
+                    let tile = |name: String| {
+                        resolve(&name, &file)
+                            .filter(lies_in_folder)
+                            .ok_or_else(|| wrong("names a tile that does not lie in its folder"))
+                    };
+                    let tiles = tiles.map(|tiles| tiles.into_iter().map(tile).collect::<Result<Vec<_>>>());
                     LayerContent::File {
                         layer: named,
                         style: style
                             .style()
                             .ok_or_else(|| wrong("has a style that is damaged"))?,
-                        file: resolve(&file, folder)
-                            .ok_or_else(|| wrong("names its file in a way that is not allowed"))?,
+                        tiles: tiles.transpose()?,
+                        file,
                     }
                 }
                 (None, None, Some(basemap), None, None) => {
@@ -2427,6 +2477,14 @@ fn steps(layers: &[ProjectLayer]) -> Vec<Option<usize>> {
     }
 }
 
+/// What a layer of a project shows of a file, or of a folder of tiles.
+fn open_file(file: &Path, layer: &Option<String>, tiles: &Option<Vec<PathBuf>>) -> Result<Raster> {
+    match tiles {
+        Some(tiles) => TiledRaster::of_files(tiles)?.open(),
+        None => Raster::open_layer(file, layer.as_deref()),
+    }
+}
+
 /// The name of a file, from the folder of the project.
 fn resolve(name: &str, folder: &Path) -> Option<PathBuf> {
     if name.is_empty() || name.len() > LONGEST_PATH || name.contains('\0') {
@@ -2482,6 +2540,10 @@ fn relative(file: &Path, folder: &Path) -> Option<String> {
             Component::Normal(name) => parts.push(name.to_str()?),
             _ => return None,
         }
+    }
+    // A folder of tiles can hold the project itself.
+    if parts.is_empty() {
+        parts.push(".");
     }
     Some(parts.join("/"))
 }
@@ -2885,6 +2947,9 @@ struct LayerEntry {
     /// The name of the raster, in a file that holds several.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     layer: Option<String>,
+    /// Of a folder of tiles: the files of it that make the raster, by their names from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tiles: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     basemap: Option<BasemapEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3301,6 +3366,7 @@ mod tests {
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
+                tiles: None,
                 file: file.into(),
                 style: Style::grey(crate::style::Channel::new(1, crate::style::Rule::USUAL)),
                 layer: None,
@@ -3382,6 +3448,7 @@ mod tests {
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::File {
+                tiles: None,
                 file: file.into(),
                 style: Style::grey(crate::style::Channel::new(1, crate::style::Rule::AsStored)),
                 layer: None,

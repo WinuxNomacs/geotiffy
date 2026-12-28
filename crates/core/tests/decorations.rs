@@ -629,6 +629,7 @@ fn a_picture_of_a_project_shows_its_decorations_and_says_what_could_not_be_drawn
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::File {
+                tiles: None,
                 file: file.clone(),
                 style,
                 layer: None,

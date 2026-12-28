@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use geotiffy_core::{EditedView, Live, Raster, Style, TemporaryOverviews, VectorStyle};
+use geotiffy_core::{
+    EditedView, Live, Raster, Style, TemporaryOverviews, TiledRaster, VectorStyle,
+};
 
 /// How to open the file of a layer. It opens the same when the layer has been edited further since.
 #[derive(Clone)]
@@ -15,6 +17,8 @@ pub struct LayerFile {
     layer: Option<String>,
     /// Tells whether two names are of the same file.
     real: PathBuf,
+    /// Of a folder of tiles, those that were found when it was opened.
+    tiled: Option<TiledRaster>,
     overviews: Option<Arc<TemporaryOverviews>>,
     edits: Option<EditedView>,
     live: Option<Arc<LiveFile>>,
@@ -43,10 +47,73 @@ impl LayerFile {
             real: path.canonicalize().unwrap_or_else(|_| path.clone()),
             path,
             layer,
+            tiled: None,
             overviews: None,
             edits: None,
             live: None,
             gate: Arc::default(),
+        }
+    }
+
+    /// These files as one raster. Those that are gone or do not fit are left out. Reads what each says about itself.
+    pub fn of_tiles(files: &[PathBuf]) -> Result<Self, String> {
+        let tiled = TiledRaster::of_files(files).map_err(|error| error.to_string())?;
+        Ok(LayerFile::of(tiled.folder().to_owned(), None).with_tiles(Some(tiled)))
+    }
+
+    /// With the tiles that were found in its folder. They stay those until the layer is reloaded.
+    pub fn with_tiles(self, tiled: Option<TiledRaster>) -> Self {
+        let Some(tiled) = tiled else {
+            return self;
+        };
+        let folder = tiled.folder();
+        let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+        LayerFile {
+            // Two layers can show different tiles of one folder.
+            real: folder.join(tiled.mark()),
+            tiled: Some(tiled),
+            ..self
+        }
+    }
+
+    pub fn tiled(&self) -> Option<&TiledRaster> {
+        self.tiled.as_ref()
+    }
+
+    /// The files that it is made of, for a project. Those of a project that are gone now stay in it.
+    pub fn tiles(&self) -> Option<Vec<PathBuf>> {
+        let tiled = self.tiled()?;
+        let mut tiles = tiled.tiles().to_vec();
+        if !tiled.is_whole_folder() {
+            tiles.extend(tiled.left_out().iter().map(|file| file.path.clone()));
+            tiles.sort();
+        }
+        Some(tiles)
+    }
+
+    /// The same, to be looked at again: tiles may have come or gone. Not for the thread of the window.
+    pub fn looked_at_again(&self) -> Result<Self, String> {
+        let overviews = self.overviews.clone();
+        match (&self.tiled, self.tiles()) {
+            (Some(tiled), _) if tiled.is_whole_folder() => {
+                let again = TiledRaster::of_folder(tiled.folder());
+                let again = again.map_err(|error| error.to_string())?;
+                // Those that could not be kept in the folder are of the tiles that were there.
+                let overviews = overviews.filter(|_| again.mark() == tiled.mark());
+                Ok(self
+                    .clone()
+                    .with_tiles(Some(again))
+                    .with_overviews(overviews))
+            }
+            (Some(tiled), Some(tiles)) => {
+                let again = TiledRaster::of_files(&tiles).map_err(|error| error.to_string())?;
+                let overviews = overviews.filter(|_| again.mark() == tiled.mark());
+                Ok(self
+                    .clone()
+                    .with_tiles(Some(again))
+                    .with_overviews(overviews))
+            }
+            _ => Ok(self.clone()),
         }
     }
 
@@ -57,6 +124,7 @@ impl LayerFile {
             real: path.clone(),
             path,
             layer: None,
+            tiled: None,
             overviews: None,
             edits: None,
             live: Some(Arc::new(LiveFile {
@@ -94,6 +162,8 @@ impl LayerFile {
     /// hyphens.
     pub fn stem(&self) -> String {
         match &self.live {
+            // The name of a folder has no ending.
+            None if self.tiled.is_some() => self.file_name(),
             Some(live) => {
                 let letters = live
                     .name
@@ -132,7 +202,10 @@ impl LayerFile {
     pub fn style_file(&self) -> geotiffy_core::Result<PathBuf> {
         match &self.layer {
             Some(layer) => VectorStyle::beside_layer(&self.path, Some(layer)),
-            None => Ok(Style::beside(&self.path)),
+            None => match &self.tiled {
+                Some(tiled) => tiled.style_file(),
+                None => Ok(Style::beside(&self.path)),
+            },
         }
     }
 
@@ -153,6 +226,11 @@ impl LayerFile {
             edits,
             ..self.clone()
         }
+    }
+
+    /// Tells it from every other file.
+    pub fn real(&self) -> &Path {
+        &self.real
     }
 
     pub fn is_same_file(&self, other: &LayerFile) -> bool {
@@ -196,12 +274,21 @@ impl LayerFile {
         if let Some(live) = &self.live {
             return live.live.open().map_err(|error| error.to_string());
         }
-        match (&self.edits, &self.overviews) {
-            (Some(edits), _) => Raster::open_edited(edits),
-            (None, Some(overviews)) => Raster::open_with(&self.path, overviews),
-            (None, None) => Raster::open_layer(&self.path, self.layer.as_deref()),
+        match (&self.edits, &self.overviews, &self.tiled) {
+            (Some(edits), ..) => Raster::open_edited(edits),
+            (None, Some(overviews), Some(tiled)) => tiled.open_with(overviews),
+            (None, Some(overviews), None) => Raster::open_with(&self.path, overviews),
+            (None, None, _) => self.open_as_kept(),
         }
         .map_err(|error| error.to_string())
+    }
+
+    /// As it lies on the disk: without edits, and without overviews that lie elsewhere.
+    pub fn open_as_kept(&self) -> geotiffy_core::Result<Raster> {
+        match &self.tiled {
+            Some(tiled) => tiled.open(),
+            None => Raster::open_layer(&self.path, self.layer.as_deref()),
+        }
     }
 }
 

@@ -1028,6 +1028,7 @@ fn a_raster_of_a_geopackage_keeps_its_style_under_its_name_and_its_place_in_a_pr
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::File {
+                tiles: None,
                 file: file.to_owned(),
                 style: raster.first_style().unwrap(),
                 layer: layer.map(str::to_owned),

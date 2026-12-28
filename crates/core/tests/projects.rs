@@ -48,6 +48,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
+                    tiles: None,
                     style: style(&top, Ramp::Batlow),
                     file: top,
                     layer: None,
@@ -61,6 +62,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
+                    tiles: None,
                     style: style(&below, Ramp::Viridis),
                     file: below,
                     layer: None,
@@ -143,7 +145,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 11.into()),
+            changed(&|it| it["geotiffy_project"] = 12.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -1311,6 +1313,7 @@ fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_
             is_visible: true,
             opacity: 1.0,
             content: LayerContent::File {
+                tiles: None,
                 file,
                 style,
                 layer: None,

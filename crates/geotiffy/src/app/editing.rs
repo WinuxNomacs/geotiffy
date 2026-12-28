@@ -1031,6 +1031,8 @@ impl Editor {
             Err("That layer has edits that are not saved: save them first.")
         } else if file.layer().is_some() {
             Err("That layer is one of several rasters in its file: export it first.")
+        } else if file.tiled().is_some() {
+            Err("That layer is a folder of tiles: export it to one file first.")
         } else {
             Ok((file.path().to_owned(), bands))
         };
@@ -1112,6 +1114,8 @@ impl Editor {
                     Err("That layer has edits that are not saved: save them first.")
                 } else if file.layer().is_some() {
                     Err("That layer is one of several rasters in its file: export it first.")
+                } else if file.tiled().is_some() {
+                    Err("That layer is a folder of tiles: export it to one file first.")
                 } else {
                     let file = file.path().to_owned();
                     Ok(Some(Spot::Marked { file }))

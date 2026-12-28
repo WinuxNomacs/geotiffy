@@ -163,10 +163,13 @@ impl App {
             self.add_missing(queued, reason);
             return;
         }
-        let (path, style, named) = match &queued.layer.content {
-            LayerContent::File { file, style, layer } => {
-                (file.clone(), style.clone(), layer.clone())
-            }
+        let (path, style, named, tiles) = match &queued.layer.content {
+            LayerContent::File {
+                file,
+                style,
+                layer,
+                tiles,
+            } => (file.clone(), style.clone(), layer.clone(), tiles.clone()),
             LayerContent::Basemap(service) => {
                 let data = LayerData::Basemap(Box::new(BasemapLayer {
                     service: service.clone(),
@@ -194,11 +197,11 @@ impl App {
         let map = self.crs_for_a_raster();
         let opened = path.clone();
         let job = Job::start(context, move || {
-            jobs::open(
-                &super::LayerFile::of(opened, named),
-                map.as_ref(),
-                Some(&style),
-            )
+            let file = match tiles {
+                Some(tiles) => super::LayerFile::of_tiles(&tiles)?,
+                None => super::LayerFile::of(opened, named),
+            };
+            jobs::open(&file, map.as_ref(), Some(&style))
         });
         self.opening = Some((path, job));
         self.opening_layer = Some(queued);
@@ -467,16 +470,20 @@ impl App {
     /// Keeps a layer whose file cannot be opened in its place, with its style, until its file is found.
     pub(super) fn add_missing(&mut self, queued: Queued, reason: String) {
         let data = match &queued.layer.content {
-            LayerContent::File { file, style, layer } => {
-                LayerData::Missing(Box::new(MissingLayer {
-                    file: file.clone(),
-                    look: MissingLook::Raster {
-                        style: style.clone(),
-                        layer: layer.clone(),
-                    },
-                    reason,
-                }))
-            }
+            LayerContent::File {
+                file,
+                style,
+                layer,
+                tiles,
+            } => LayerData::Missing(Box::new(MissingLayer {
+                file: file.clone(),
+                look: MissingLook::Raster {
+                    style: style.clone(),
+                    layer: layer.clone(),
+                    tiles: tiles.clone(),
+                },
+                reason,
+            })),
             LayerContent::Vector {
                 file,
                 style,
@@ -527,6 +534,10 @@ impl App {
             LayerData::Missing(missing) => matches!(missing.look, MissingLook::Vector { .. }),
             _ => false,
         };
+        let is_folder = (self.map.layer(layer)).is_some_and(|layer| match &layer.data {
+            LayerData::Missing(missing) => is_folder_of_tiles(&missing.look),
+            _ => false,
+        });
         let (kind, endings) = match self.map.layer(layer).is_some_and(is_vector) {
             true => ("Vector files", vector_endings()),
             false => ("Rasters", raster_endings()),
@@ -539,6 +550,9 @@ impl App {
         }
         let folders = self.folders.clone();
         self.find_file_with(layer, context, move || {
+            if is_folder {
+                return open_dialog::ask_for_folder(dialog, "Find the folder", &folders);
+            }
             Ok(open_dialog::ask(dialog, "Find the file", &folders)?
                 .into_iter()
                 .next())
@@ -588,7 +602,18 @@ impl App {
                 is_visible: found.is_visible,
                 opacity: found.opacity,
                 content: match &missing.look {
-                    MissingLook::Raster { style, layer } => LayerContent::File {
+                    MissingLook::Raster {
+                        style,
+                        layer,
+                        tiles,
+                    } => LayerContent::File {
+                        // The same names, in the folder that was found.
+                        tiles: tiles.as_ref().map(|tiles| {
+                            let names = tiles
+                                .iter()
+                                .map(|it| it.strip_prefix(&missing.file).unwrap_or(it));
+                            names.map(|name| file.join(name)).collect()
+                        }),
                         file,
                         style: style.clone(),
                         layer: layer.clone(),
@@ -643,10 +668,15 @@ impl App {
         }
         let marks = self.guide.marks();
         for layer in (self.map.layers().iter()).filter(|it| Some(it.id()) != marks) {
-            let Some((content, live)) = content(layer) else {
+            let Some((mut content, live)) = content(layer) else {
                 continue;
             };
             let id = layer.id();
+            if let (LayerContent::File { tiles, .. }, Some(shown)) =
+                (&mut content, self.shown.get(&id))
+            {
+                *tiles = shown.file.tiles();
+            }
             entries.push(Entry {
                 id: Some(id),
                 place: (self.project_places.iter())
@@ -1333,10 +1363,16 @@ fn on_the_map(live: &LiveOf) -> Vec<(String, Read)> {
         .collect()
 }
 
+/// Whether a layer that cannot be shown is made of the tiles of a folder.
+pub(super) fn is_folder_of_tiles(look: &MissingLook) -> bool {
+    matches!(look, MissingLook::Raster { tiles: Some(_), .. })
+}
+
 /// What a project says about the data of a layer, with what a live layer reads. Its sources are left to the caller, who
 /// knows their places.
 fn content(layer: &Layer) -> Option<(LayerContent, Option<&LiveOf>)> {
     let file = |file: &Path, style: &Style, layer: &Option<String>| LayerContent::File {
+        tiles: None,
         file: file.to_owned(),
         style: style.clone(),
         layer: layer.clone(),
@@ -1353,7 +1389,17 @@ fn content(layer: &Layer) -> Option<(LayerContent, Option<&LiveOf>)> {
         },
         LayerData::Missing(missing) => match &missing.look {
             MissingLook::Live { live: of, style } => return Some((live(of, style), Some(of))),
-            MissingLook::Raster { style, layer } => file(&missing.file, style, layer),
+            MissingLook::Raster {
+                style,
+                layer,
+                tiles,
+            } => {
+                let mut content = file(&missing.file, style, layer);
+                if let LayerContent::File { tiles: named, .. } = &mut content {
+                    named.clone_from(tiles);
+                }
+                content
+            }
             MissingLook::Vector {
                 style,
                 assumed,

@@ -261,6 +261,7 @@ fn project(folder: &Path) -> (PathBuf, Project, VectorStyle) {
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
+                tiles: None,
                 style: geotiffy_core::Raster::open(&hills)
                     .unwrap()
                     .first_style()
