@@ -1715,9 +1715,23 @@ flights, mirrored from the open-source web mission planner that the user owns. P
 (`a_kmz_keeps_every_other_file_in_it` in `crates/core/tests/editing_features.rs`, with a made-up `wpmz/waylines.wpml`). A KMZ without a KML at its top
 is refused (`features/markup.rs`: "it holds no KML at its top").
 
-**To check first, all from training knowledge:** that DJI keeps `template.kml` and `waylines.wpml` in the folder `wpmz`, with no KML at the top, so that a
-real mission is refused today; and that heights are given relative to takeoff, to the ground or to the ellipsoid. From DJI's documentation of WPML
-and a real file.
+**Checked on 2026-12-27**, in missions the user exported (in `data/`, three different ones, all from mapping templates) and in DJI's documentation
+(`dji-sdk/Cloud-API-Doc` on GitHub, `docs/en/60.api-reference/00.dji-wpml`; no licence is stated there):
+
+- `wpmz/template.kml` is the plan (the area to survey, overlaps, the takeoff point for reference), `wpmz/waylines.wpml` what the drone flies: a
+  `Folder` for each route, a `Placemark` for each waypoint. An oblique mission has five routes. There is no KML at the top, so `geotiffy info` refuses
+  them today: "it holds no KML at its top, as a KMZ does".
+- What the heights of the waypoints count from is said for each route, in `executeHeightMode`: `WGS84` (above the ellipsoid), `relativeToStartPoint`
+  (above the takeoff point) or `realTimeFollowSurface`. All of the user's files say `WGS84`, so the other two are known from the documentation only.
+- The template's `heightMode` says `EGM96` in the same files: it is about the heights of the plan, not of the waypoints, and must not be used for them.
+- The files hold the terrain they were planned with (`wpmz/res/dsm`), and its heights are above the ellipsoid too, though the GeoTIFF does not say so:
+  the waypoints lie 18.5 m above it in the middle (median) where 20.5 m was planned, and 25.2 m where 28 m was. Taken for heights above the sea,
+  they would be wrong by the height of the geoid.
+- `takeOffRefPoint` is latitude, longitude, height above the ellipsoid, in that order, while `coordinates` begins with the longitude. DJI says
+  that it is only for reference: the drone counts from where it really takes off.
+- The drone (99) and cameras (88 and 89) of these files are not in the documentation's tables: a number that is not known is shown as a number.
+- The 3D view does not bring layers whose heights count from different things together, as far as a search of its code shows: a mission over a surface
+  above the sea would hang wrong by the height of the geoid. This phase has to solve that.
 
 1. **Open missions** (before 0.2.0, small, after "Height systems"): the route and waypoints as a layer that is only read, on the map and over the
    ground in 3D. What its heights are relative to is always shown, and a height that cannot be placed is not guessed.
@@ -1726,8 +1740,9 @@ and a real file.
    - **Safety:** a drone flies what is written. A wrong height reference can fly it into the ground, so each mission is read back and compared,
      and its lowest height above the terrain is shown before it is saved.
 
-**Needed from the user when it is planned:** the mission planner's repository and its licence, and a mission exported by DJI's software. That file holds
-real places: it stays in `data/`, and the tests write their own.
+**Needed from the user:** for part 1, more missions if they can be made: one with heights above the takeoff point, one that follows the ground in
+real time, one of waypoints set by hand, and one from another app or drone. For part 2, the mission planner's repository and its licence. Missions hold
+real places: they stay in `data/`, and the tests write their own.
 
 ## Request: a tag line
 
