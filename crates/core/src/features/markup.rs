@@ -12,6 +12,7 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
+use super::mission;
 use super::points::{kind, number, utf16, windows_1252};
 use super::{
     Column, DecimalMark, Entries, Features, FileLayer, FileLook, Holds, MOST_BYTES, MOST_COLUMNS,
@@ -322,15 +323,18 @@ impl Pass {
 
 /// The layers of a file, after a pass over it that reads no shapes.
 pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
-    Ok(listed(path, markup)?.0)
+    Ok(listed(path, markup)?.1)
 }
 
-/// The layers of a file, and its pictures, each with its name.
-pub(crate) type Listed = (Vec<FileLayer>, Vec<(String, Overlay)>);
+/// What the format of a file is called, its layers, and its pictures, each with its name.
+pub(crate) type Listed = (&'static str, Vec<FileLayer>, Vec<(String, Overlay)>);
 
 /// The layers of a file and the pictures that it lays on the ground, each picture with its name: that of the overlay, or
 /// else that of its picture, told apart from the layers and from each other by a number.
 pub(crate) fn listed(path: &Path, markup: Markup) -> Result<Listed> {
+    if let Some(mission) = mission::listed(path, markup)? {
+        return Ok(mission);
+    }
     let (text, _) = text_of(path, markup)?;
     let pass = pass(
         markup,
@@ -381,7 +385,7 @@ pub(crate) fn listed(path: &Path, markup: Markup) -> Result<Listed> {
             crs: Some(crs.clone()),
         }
     });
-    Ok((layers.collect(), overlays))
+    Ok((markup.format(), layers.collect(), overlays))
 }
 
 /// Reads a layer by its name, or without a name the only one. A first pass finds the layers, and a second reads the one
@@ -393,6 +397,10 @@ pub(super) fn open(
     on_progress: OnProgress,
 ) -> Result<Features> {
     report(on_progress, 0, 1)?;
+    if let Some(mission) = mission::open(path, markup, named)? {
+        report(on_progress, 1, 1)?;
+        return Ok(mission);
+    }
     let (text, file_size) = text_of(path, markup)?;
     let all = 2 * text.len().max(1);
     let first = pass(markup, &text, path, None, None, on_progress, 0, all)?;
@@ -412,36 +420,65 @@ pub(super) fn open(
         .building
         .ok_or_else(|| Error::new("it changed while it was read"))?;
     let info = VectorInfo {
-        path: path.to_owned(),
-        layer: Some(name),
-        format: markup.format(),
-        file_size,
-        crs: Some(Crs::from_epsg(4326)?),
-        extent: None,
-        features: 0,
-        points: 0,
-        lines: 0,
-        polygons: 0,
-        declared: None,
-        without_place: 0,
-        left_out: 0,
-        first_left_out: None,
         links: first.links,
-        styled: 0,
-        corners: 0,
-        heights: None,
-        columns: Vec::new(),
-        table: None,
+        ..VectorInfo::of_markup(
+            path,
+            name,
+            markup.format(),
+            file_size,
+            Crs::from_epsg(4326)?,
+        )
     };
     let features = building.finish(info)?;
     report(on_progress, 1, 1)?;
     Ok(features)
 }
 
+impl VectorInfo {
+    /// Of a layer whose features are still to be counted.
+    pub(super) fn of_markup(
+        path: &Path,
+        layer: String,
+        format: &'static str,
+        file_size: u64,
+        crs: Crs,
+    ) -> VectorInfo {
+        VectorInfo {
+            path: path.to_owned(),
+            layer: Some(layer),
+            format,
+            file_size,
+            crs: Some(crs),
+            extent: None,
+            features: 0,
+            points: 0,
+            lines: 0,
+            polygons: 0,
+            declared: None,
+            without_place: 0,
+            left_out: 0,
+            first_left_out: None,
+            links: 0,
+            styled: 0,
+            corners: 0,
+            heights: None,
+            columns: Vec::new(),
+            table: None,
+        }
+    }
+}
+
 /// The layer of a file that is wanted, by its name, or without a name the only one: its place among those of a pass, and its
 /// name.
 fn wanted(pass: &Pass, named: Option<&str>) -> Result<(usize, String)> {
-    let layers: Vec<(usize, &str)> = pass.layers().collect();
+    named_layer(&pass.layers().collect::<Vec<_>>(), named)
+}
+
+/// The same among these layers, each with its place.
+pub(super) fn named_layer(
+    layers: &[(usize, &str)],
+    named: Option<&str>,
+) -> Result<(usize, String)> {
     let names = || listing(layers.iter().map(|(_, name)| *name), layers.len());
     let (index, name) = match named {
         _ if layers.is_empty() => return Err(Error::new(NO_SHAPES)),
@@ -942,7 +979,7 @@ pub(super) fn corners(text: &str) -> Result<Option<Ring>> {
 // --- Features from what was read ---
 
 /// The features of the layer that is wanted, while they are read.
-struct Building {
+pub(super) struct Building {
     reading: Reading,
     /// The columns by their names, in the order they were met.
     columns: HashMap<String, usize>,
@@ -979,7 +1016,7 @@ fn look_key(look: &FileLook) -> LookKey {
 }
 
 impl Building {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Building {
             reading: Reading::empty(),
             columns: HashMap::new(),
@@ -992,7 +1029,7 @@ impl Building {
         }
     }
 
-    fn add(&mut self, place: Place) -> Result<()> {
+    pub(super) fn add(&mut self, place: Place) -> Result<()> {
         let reading = &mut self.reading;
         let feature = reading.found.ends.len() as u32;
         let first = reading.found.shapes.len();
@@ -1066,7 +1103,7 @@ impl Building {
     }
 
     /// The features, with columns that hold numbers where every value in them is one.
-    fn finish(self, info: VectorInfo) -> Result<Features> {
+    pub(super) fn finish(self, info: VectorInfo) -> Result<Features> {
         let mut reading = self.reading;
         let count = reading.found.ends.len();
         let mut columns = Vec::new();

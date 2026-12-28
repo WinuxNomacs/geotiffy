@@ -23,6 +23,7 @@ use crate::placed::Area;
 mod columns;
 mod editing;
 mod markup;
+mod mission;
 mod points;
 mod recounting;
 mod table_writing;

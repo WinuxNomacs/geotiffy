@@ -1,0 +1,16 @@
+[package]
+name = "dji-mission"
+description = "Reads the missions of DJI's drones: KMZ files with WPML, as DJI Pilot 2 and FlightHub 2 write them"
+version = "0.1.0"
+keywords = ["dji", "wpml", "kmz", "drone", "waypoint"]
+readme = "README.md"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+# Until its first release, which is the owner's to make.
+publish = false
+
+[dependencies]
+flate2.workspace = true
+quick-xml.workspace = true
