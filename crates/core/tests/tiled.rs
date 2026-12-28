@@ -722,6 +722,13 @@ fn a_project_keeps_the_tiles_of_a_layer_by_their_names_in_the_folder() {
     // The others stay when one is gone.
     fs::remove_file(tiles.join("1.tif")).unwrap();
     assert_eq!(drawn(&opened), (SIDE, SIDE));
+    // And the picture says that it is not whole.
+    let mut go_on = |_| ControlFlow::Continue(());
+    let picture = (opened.draw(600, &Web::new(None), &[], &mut go_on)).unwrap();
+    let [note] = &picture.notes[..] else {
+        panic!("{:?}", picture.notes)
+    };
+    assert!(note.contains("1.tif is left out: "), "{note}");
 }
 
 #[test]

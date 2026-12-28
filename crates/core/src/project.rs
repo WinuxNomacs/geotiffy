@@ -869,7 +869,7 @@ impl Project {
             .chain(shading)
             .chain(also.iter().copied())
             .collect();
-        let lives = self.lives(&wanted)?;
+        let lives = self.lives(&wanted, &mut notes)?;
         let mut rasters = Vec::new();
         let mut vectors = Vec::new();
         // Each file is read once, however many layers show it, and all of them together may hold as much as one alone:
@@ -896,7 +896,9 @@ impl Project {
                         style.check(raster.info())?;
                         Ok(raster)
                     });
-                    rasters.push(raster.map_err(|error| cannot(file, error))?);
+                    let raster = raster.map_err(|error| cannot(file, error))?;
+                    note_left_out(&raster, &mut notes);
+                    rasters.push(raster);
                 }
                 LayerContent::Live { style, .. } => {
                     let raster = lives[place].open().and_then(|raster| {
@@ -1097,7 +1099,7 @@ impl Project {
     }
 
     /// Works out the live layers at these places, after those that they are worked out from, each once.
-    fn lives(&self, wanted: &[usize]) -> Result<HashMap<usize, Live>> {
+    fn lives(&self, wanted: &[usize], notes: &mut Vec<String>) -> Result<HashMap<usize, Live>> {
         if let Some((place, mistake)) = mistake(&self.layers) {
             return Err(Error::new(format!("layer {} {mistake}", place + 1)));
         }
@@ -1133,6 +1135,7 @@ impl Project {
                     })?,
                     _ => made[source].open()?,
                 };
+                note_left_out(&raster, notes);
                 rasters.push(raster);
             }
             let named: Vec<Named> = (sources.iter().zip(&rasters))
@@ -2482,6 +2485,28 @@ fn open_file(file: &Path, layer: &Option<String>, tiles: &Option<Vec<PathBuf>>) 
     match tiles {
         Some(tiles) => TiledRaster::of_files(tiles)?.open(),
         None => Raster::open_layer(file, layer.as_deref()),
+    }
+}
+
+/// Says once that a folder of tiles is not shown whole.
+fn note_left_out(raster: &Raster, notes: &mut Vec<String>) {
+    let Some(tiled) = raster.tiled() else {
+        return;
+    };
+    let [first, others @ ..] = tiled.left_out() else {
+        return;
+    };
+    let more = match others.len() {
+        0 => String::new(),
+        others => format!(", and {others} more of its folder"),
+    };
+    let note = format!(
+        "{} is left out: {}{more}",
+        first.path.display(),
+        first.reason
+    );
+    if !notes.contains(&note) {
+        notes.push(note);
     }
 }
 

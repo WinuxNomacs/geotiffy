@@ -39,7 +39,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `==`, in the window, the engine and Python, then said that equal systems differ. Corrected at its root: `keep_ensembles_apart` in `crates/gdal-src/build.rs` gives each form a key of
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Under way: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
-   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1, the engine, commands and Python, is done and merged; part 2, the window and projects, is next).
+   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1, the engine, commands and Python, and part 2, the window and projects, are done; part 3, writing a raster as tiles, is next).
 11. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
@@ -1858,7 +1858,13 @@ A part of 900 pixels at full detail took 0.01 s or less in each case, and readin
 `Raster::open` takes a folder. The commands open rasters through `crates/geotiffy/src/sources.rs`, which notes each file left out; `info` lists them
 (test in `command_line.rs`). Python: `Raster.tiles`, `Raster.left_out`, the warning `LeftOutTiles` (`crates/python/tests/test_tiles.py`). Editing refuses a folder and says what to do.
 What differs from the design: GDAL is built to refuse a named overview file, so each level is a virtual raster of our own. Reading 300 tiles with 8 threads works,
-since GDAL keeps 100 files open at most. Checked on Windows (1952 Rust tests, 274 Python) and Linux (1948 and 286). The window was not changed or tried yet with a folder.
+since GDAL keeps 100 files open at most. Checked on Windows (1952 Rust tests, 274 Python) and Linux (1948 and 286).
+
+**Part 2 is done (2026-12-28).** In the window: `crates/geotiffy/src/app/tile_folders.rs` (the question, the menu, a dropped folder) and `LayerFile` in `app/files.rs`; tests in
+`app/tests/tile_folders.rs`. The question comes only for files that lie side by side (`TiledRaster::lie_side_by_side`), so two surveys of one place open as before.
+Projects (version 11): `tiles` in `LayerContent::File`; a name that leads out of the folder is refused; pictures and maps note what is left out (tests: `core/tests/tiled.rs`).
+Python: `Layer(tiles=...)`. A layer keeps the tiles found when it was opened until "Reload". Tiles that are named but are not the whole folder have overviews of their own,
+`geotiffy-tiles-<mark>.ovr`, which stay in the folder when no project uses them any more.
 
 ## Request: thermal images of DJI's drones
 

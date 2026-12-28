@@ -92,6 +92,9 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
 
 Drop files on the window, or choose "Open" in the menu "File" (Ctrl+O). Each becomes a layer, which can be moved, hidden,
 renamed and made see-through. Layers in other coordinate systems are placed where they belong.
+A folder of tiles, as large orthophotos and surfaces are often delivered, becomes one layer: drop the folder, or choose "Open a folder of tiles" in the
+menu "File". When files that you open together lie side by side, Geotiffy asks whether they become one layer or one each. Files that do not fit the others
+are left out, and "About this file" in the "..." menu says why. A folder of tiles is only read: to edit it, make one file of it with "Export" first.
 A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
@@ -349,7 +352,8 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 
 "Save project" in the menu "File" (Ctrl+S, when nothing is being edited) keeps the layers, their order, names and styles, how live layers are worked out, the map's coordinate
 system and the view, also in 3D, in one file (`map.geotiffy`), which opens in place of the map again, by "Open", a drop or a double-click (`geotiffy map.geotiffy`). Files in
-the project's folder are named relative to it, so the folder can be moved or sent. A layer whose file is missing keeps its place and
+the project's folder are named relative to it, so the folder can be moved or sent. A folder of tiles is kept with the names of its tiles, so files that
+come later do not change the map until you choose "Reload" and save. A layer whose file is missing keeps its place and
 style, and "Find the file" brings it back. The window asks before it opens files on other computers (`picture` needs
 `--other-computers`), and before changes to a project are lost. "New" empties the map.
 

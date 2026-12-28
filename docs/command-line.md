@@ -104,7 +104,8 @@ such a folder too, and works as if the files were one: `geotiffy volume tiles/ .
 - Files directly in the folder count, up to 20,000, and not those of folders inside it. A gap between tiles has no data.
 - Where two overlap, the later one by name is seen, and the other where that has no data, as [`merge`](#merge) does it.
 - [`overviews`](#overviews) writes one file for all, `geotiffy-tiles.ovr`, into the folder. When tiles are added or changed it no longer counts,
-  and `overviews` replaces it.
+  and `overviews` replaces it. A layer of a project that shows only some files of a folder has overviews of its own there,
+  `geotiffy-tiles-` and a number, which the window makes.
 - The tiles are never changed: [`edit`](#edit) refuses a folder, so make one file of it with `convert` first. A result cannot take the place of a
   file in the folder that is read.
 
@@ -2157,6 +2158,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
 - `heights_from` beside the `style` of a raster or a live layer says what its heights count from, for one that does not say it: `ellipsoid`, `EGM2008`,
   `EGM96`, or the file of another model, such as `us_noaa_g2018u0.tif` (followed by `:` and the EPSG code of the heights where a file leads to
   several). The 3D view brings the heights of a mission to it. What the file itself says counts more.
+- `tiles` beside the `style` of a raster whose `file` is a folder names the files in it that are the layer: `"file": "tiles", "tiles": ["east.tif", "west.tif"]`.
+  They lie in that folder, and those that are gone or do not fit are left out with a note. Without it, all files of the folder that fit are the layer.
 - `scene` is there when the map is seen in 3D: `"scene": { "layer": 2, "target": [500250, 4499700], "height": 85.5, "heading": 30,
   "tilt": 55, "distance": 900, "exaggeration": 1.5, "light": true }`. `layer` gives the heights and counts from the top, from 1, a raster or
   a live layer, also a hidden one. The camera looks at `target`, in the coordinate system of the map, at `height` in the units of the
@@ -2222,7 +2225,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   left out, and `descending` puts the highest first; `others` is how the maps draw the layer's other features, `faded` (when left out),
   `styled` or `hidden`. A feature without a place has no page, and an atlas has at most 10000 pages. Removing the layer takes the atlas
   away; the layout stays.
-- A project with `heights_from` is version 10, one with layouts version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- A project with a [folder of tiles](#a-folder-of-tiles) is version 11, one with `heights_from` version 10, one with layouts version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

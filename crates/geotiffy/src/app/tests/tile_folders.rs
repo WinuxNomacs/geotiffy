@@ -32,6 +32,15 @@ fn drop_together(window: &mut Window, files: &[PathBuf]) {
     window.run_steps(2);
 }
 
+/// A window that asks about two tiles.
+pub(super) fn question() -> (TempDir, Window) {
+    let (folder, tiles) = tiles(&[0, 1]);
+    let mut window = window();
+    drop_together(&mut window, &[tiles.join("0.tif"), tiles.join("1.tif")]);
+    window.get_by_label("One layer or several?");
+    (folder, window)
+}
+
 /// Wide and high, in pixels.
 fn size(window: &mut Window, place: usize) -> (usize, usize) {
     match &app(window).map.layers()[place].data {

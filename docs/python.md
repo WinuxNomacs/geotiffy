@@ -783,6 +783,9 @@ grouped.save("survey.geotiffy")
 - `Layer("dsm.tif", heights_from="EGM2008")` says what the heights of a raster or a live layer count from when its file does not: `"ellipsoid"`,
   `"EGM2008"`, `"EGM96"` or the file of another model. In 3D, a mission is shown at its height over it, and without it lies on the ground
   with an `IncompletePicture` warning. Earlier versions of Geotiffy refuse a project with it.
+- `Layer("tiles/")` shows a folder of tiles as one layer, with all files that fit when it is drawn. `Layer("tiles/", tiles=["east.tif", "west.tif"])`
+  shows only these, and a project saved by the window names them: `layer.tiles`, or `None` for all. Files left out are named by an `IncompletePicture`
+  warning. Earlier versions of Geotiffy refuse a project with a folder.
 - A project file names its files and holds their styles, not their pixels or shapes.
 - A project that someone gives you can name any address and any computer. A basemap that Geotiffy does not know is left out, with a
   warning, until your script puts its own `Basemap` into the layers. Files on other computers are refused unless you open the project with
