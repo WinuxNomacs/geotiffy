@@ -7,12 +7,19 @@ use dji_mission::{HeightsFrom, Interval, Mission, Plan, Route};
 use geographiclib_rs::{Geodesic, InverseGeodesic};
 
 use super::markup::{Building, Listed, Markup, Place, Ring, main_of_zip, named_layer};
-use super::{Features, FileLayer, ShapeKind, VectorInfo};
+use super::{Entry, Features, FileLayer, FileLook, ShapeKind, VectorInfo};
 use crate::crs::Crs;
 use crate::error::{Error, Result};
+use crate::feature_colours::DISTINCT;
 
 /// As `info` names such a file.
 pub(super) const FORMAT: &str = "DJI mission";
+
+/// The column that says what the heights of the shapes take for granted.
+const ASSUMES: &str = "assumes";
+/// The column that says what the heights of a mission count from, which those of the shapes may not.
+const FROM: &str = "height from";
+const TAKEOFF_AS_PLANNED: &str = "takeoff at the planned point";
 
 /// A layer of a mission.
 struct Layer {
@@ -82,14 +89,62 @@ fn rounded(number: f64) -> String {
     ((number * 1000.0).round() / 1000.0).to_string()
 }
 
-/// A corner of a route, with its height where that counts from what the engine knows: the ellipsoid or the ground.
-fn corner(route: &Route, place: (f64, f64), height: Option<f64>) -> (f64, f64, f64) {
-    let height = match route.heights {
-        HeightsFrom::Ellipsoid | HeightsFrom::Ground => height,
-        // Where the drone takes off is only planned: the column "height" has it, and says what it counts from.
+/// What is added to the heights of a route so that they count from what the engine knows, the ellipsoid or the ground, and
+/// whether that takes for granted where the drone takes off. `None` when nobody can tell.
+fn added(mission: &Mission, route: &Route) -> Option<(f64, bool)> {
+    match route.heights {
+        HeightsFrom::Ellipsoid | HeightsFrom::Ground => Some((0.0, false)),
+        HeightsFrom::Takeoff => Some((mission.takeoff?.height?, true)),
         _ => None,
-    };
+    }
+}
+
+/// A corner of a route with its height, when it can be told.
+fn corner(added: Option<(f64, bool)>, place: (f64, f64), height: Option<f64>) -> (f64, f64, f64) {
+    let height = height.zip(added).map(|(height, (added, _))| height + added);
     (place.0, place.1, height.unwrap_or(f64::NAN))
+}
+
+/// The look of what belongs to a route, so that those that lie over each other are told apart. One alone looks as its layer.
+fn look(mission: &Mission, index: usize) -> Option<FileLook> {
+    let [red, green, blue] = DISTINCT[index % DISTINCT.len()];
+    let colour = Some([red, green, blue, 255]);
+    (mission.routes.len() > 1).then(|| FileLook {
+        line: colour,
+        icon: colour,
+        ..FileLook::default()
+    })
+}
+
+impl Features {
+    /// Whether they are a layer of a mission of a drone.
+    pub fn is_mission(&self) -> bool {
+        self.info.format == FORMAT
+    }
+
+    /// What to know of the heights of a mission's layer before trusting where they show it. `None` when they are as the file
+    /// has them.
+    pub fn about_mission_heights(&self) -> Option<&'static str> {
+        if !self.is_mission() {
+            return None;
+        }
+        let has = |column: &str, text: &str| {
+            let columns = &self.info.columns;
+            let column = columns.iter().position(|it| it.name == column)?;
+            (0..self.len())
+                .any(|it| matches!(self.entry(it, column), Some(Entry::Text(found)) if found == text))
+                .then_some(())
+        };
+        if has(ASSUMES, TAKEOFF_AS_PLANNED).is_some() {
+            return Some("Assumes takeoff at the planned point");
+        }
+        if has(FROM, &HeightsFrom::Takeoff.to_string()).is_some() {
+            return Some(
+                "On the ground, since heights count from the takeoff point and the file does not say how high that lies",
+            );
+        }
+        None
+    }
 }
 
 /// How long a route is, in metres on the ellipsoid, without its climbs.
@@ -107,7 +162,8 @@ fn length(route: &Route) -> f64 {
 fn layers(mission: &Mission) -> Vec<Layer> {
     let above_ellipsoid = |route: &Route| {
         let has_some = route.waypoints.iter().any(|it| it.height.is_some());
-        route.heights == HeightsFrom::Ellipsoid && has_some
+        let is_known = added(mission, route).is_some() && route.heights != HeightsFrom::Ground;
+        is_known && has_some
     };
     let has_heights = mission.routes.iter().any(above_ellipsoid);
     // From the bottom of the map up: a filled area over the routes would hide them.
@@ -134,7 +190,7 @@ fn layers(mission: &Mission) -> Vec<Layer> {
         place.value("name", "Planned takeoff point");
         if let Some(height) = takeoff.height {
             place.value("height", &rounded(height));
-            place.value("height from", &HeightsFrom::Ellipsoid.to_string());
+            place.value(FROM, &HeightsFrom::Ellipsoid.to_string());
         }
         Layer {
             name: "Takeoff point",
@@ -157,9 +213,13 @@ fn routes(mission: &Mission) -> Vec<Place> {
         None => format!("number {}", drone.number),
     });
     let places = mission.routes.iter().enumerate().map(|(index, route)| {
-        let mut place = Place::default();
+        let mut place = Place {
+            look: look(mission, index),
+            ..Place::default()
+        };
+        let added = added(mission, route);
         let corners: Ring = (route.waypoints.iter())
-            .map(|it| corner(route, (it.longitude, it.latitude), it.height))
+            .map(|it| corner(added, (it.longitude, it.latitude), it.height))
             .collect();
         // One place alone is no line: its waypoint shows it.
         if corners.len() > 1 {
@@ -180,7 +240,10 @@ fn routes(mission: &Mission) -> Vec<Place> {
             place.value("lowest height", &rounded(low));
             place.value("highest height", &rounded(high));
         }
-        place.value("height from", &route.heights.to_string());
+        place.value(FROM, &route.heights.to_string());
+        if range.is_some() && added.is_some_and(|it| it.1) {
+            place.value(ASSUMES, TAKEOFF_AS_PLANNED);
+        }
         if let Some(speed) = route.speed {
             place.value("speed", &rounded(speed));
         }
@@ -201,10 +264,14 @@ fn waypoints(mission: &Mission) -> Vec<Place> {
     let mut places = Vec::new();
     for (index, route) in mission.routes.iter().enumerate() {
         let name = route_name(index, route);
+        let added = added(mission, route);
         for (order, waypoint) in route.waypoints.iter().enumerate() {
-            let mut place = Place::default();
+            let mut place = Place {
+                look: look(mission, index),
+                ..Place::default()
+            };
             let at = (waypoint.longitude, waypoint.latitude);
-            let corner = corner(route, at, waypoint.height);
+            let corner = corner(added, at, waypoint.height);
             place.shapes.push((ShapeKind::Points, vec![vec![corner]]));
             place
                 .above_ground
@@ -215,7 +282,10 @@ fn waypoints(mission: &Mission) -> Vec<Place> {
             if let Some(height) = waypoint.height {
                 place.value("height", &rounded(height));
             }
-            place.value("height from", &route.heights.to_string());
+            place.value(FROM, &route.heights.to_string());
+            if waypoint.height.is_some() && added.is_some_and(|it| it.1) {
+                place.value(ASSUMES, TAKEOFF_AS_PLANNED);
+            }
             if let Some(speed) = waypoint.speed {
                 place.value("speed", &rounded(speed));
             }

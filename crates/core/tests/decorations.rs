@@ -622,6 +622,7 @@ fn a_picture_of_a_project_shows_its_decorations_and_says_what_could_not_be_drawn
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             name: "hills".to_owned(),

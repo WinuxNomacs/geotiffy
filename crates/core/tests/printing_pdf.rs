@@ -33,6 +33,7 @@ fn hills() -> (TempDir, Project) {
         crs: Some(Crs::from_epsg(UTM).unwrap()),
         view: Some(extent),
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             content: LayerContent::File {
@@ -459,6 +460,7 @@ fn features(folder: &Path, opacity: f32) -> ProjectLayer {
     );
     fs::write(&file, text).unwrap();
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {

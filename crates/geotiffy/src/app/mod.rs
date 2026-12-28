@@ -474,6 +474,10 @@ struct App {
 
     /// What tells which of its tiles are on the graphics card. `None` without a graphics card, as in the tests.
     scene_card: Option<scene3d::OnCard>,
+    /// Models of the sea on their way, for the 3D view.
+    fetching_models: Option<Job<Result<(), String>>>,
+    /// How many times models have come for it.
+    models_fetched: u64,
     /// The window's graphics card, which pages to print draw their maps in 3D on.
     print_card: Option<Arc<geotiffy_scene::Card>>,
     /// The panel "Table", with what is chosen in it.
@@ -724,6 +728,8 @@ impl App {
             fetching_styles: Vec::new(),
             fetching_looks: Vec::new(),
             scene_card: None,
+            fetching_models: None,
+            models_fetched: 0,
             print_card: None,
             table: table::Table::new(),
             saving_features: None,
@@ -3198,6 +3204,7 @@ impl App {
     }
 
     fn receive_made(&mut self, context: &egui::Context) {
+        self.take_models();
         if let Some((purpose, job)) = self.choosing_polygons.take() {
             match job.result() {
                 None => self.choosing_polygons = Some((purpose, job)),

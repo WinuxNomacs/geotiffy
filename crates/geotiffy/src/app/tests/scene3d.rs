@@ -1163,6 +1163,113 @@ fn a_layer_with_more_than_the_3d_view_takes_lies_on_the_ground_and_says_so() {
     assert!(shapes_on_card(&mut window, layer).is_empty());
 }
 
+/// A route across the hills, 700 up and counted as `mode` says, with a takeoff point 100 above the ellipsoid.
+pub(super) fn write_mission(path: &Path, mode: &str) {
+    let places = [(3.012, 44.991), (3.026, 44.991)].map(|(x, y)| {
+        format!(
+            "<Placemark><Point><coordinates>{x},{y}</coordinates></Point>\
+             <wpml:executeHeight>700</wpml:executeHeight></Placemark>"
+        )
+    });
+    let whole = format!(
+        "<kml xmlns:wpml=\"http://www.dji.com/wpmz/1.0.6\"><Document><wpml:missionConfig>\
+         <wpml:takeOffRefPoint>44.991,3.012,100</wpml:takeOffRefPoint>\
+         <wpml:takeOffRefPointAGLHeight>0</wpml:takeOffRefPointAGLHeight></wpml:missionConfig><Folder>\
+         <wpml:executeHeightMode>{mode}</wpml:executeHeightMode>{}</Folder></Document></kml>",
+        places.concat()
+    );
+    test_files::write_zip(path, &[("wpmz/waylines.wpml", whole.as_bytes())]);
+}
+
+/// The hills in 3D with the routes and the waypoints of a mission.
+pub(super) fn mission_in_3d(mode: &str) -> (TempDir, Window) {
+    let (folder, mut window) = hills_in_3d();
+    let file = folder.path().join("flight.kmz");
+    write_mission(&file, mode);
+    app(&mut window).waiting.push_back(file);
+    wait(&mut window, "the dialog", |app| {
+        app.waiting.is_empty() && is_quiet(app)
+    });
+    window.get_by_label("Layers of a DJI mission file");
+    window.get_by_label("Takeoff point").click();
+    window.run_steps(2);
+    click(&mut window, "Add 2 layers");
+    wait(&mut window, "the mission", is_quiet);
+    window.run_steps(2);
+    (folder, window)
+}
+
+/// The lowest height that the top layer is drawn at in 3D.
+fn lowest_drawn(window: &mut Window) -> Option<f64> {
+    let scene = app(window).here.scene.as_ref().unwrap();
+    let drawn = scene.lifted_shapes().pop()?;
+    drawn.heights.map(|range| range.0)
+}
+
+#[test]
+fn a_mission_over_a_surface_of_unknown_heights_asks_what_they_count_from_and_keeps_the_answer() {
+    let (_folder, mut window) = mission_in_3d("WGS84");
+    window.get_by_label_contains("since nothing says what the heights of the ground count from");
+    window.get_by_label_contains("Say it at \"The ground counts from:\"");
+    assert_eq!(lowest_drawn(&mut window), None);
+
+    choose(
+        &mut window,
+        "The ground counts from:",
+        "Above the ellipsoid",
+    );
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+    assert_eq!(lowest_drawn(&mut window), Some(700.0));
+    assert!(
+        window
+            .query_by_label_contains("since nothing says")
+            .is_none()
+    );
+    // It can still be changed.
+    choose(
+        &mut window,
+        "The ground counts from:",
+        "EGM2008 height (EGM2008): World",
+    );
+    wait(&mut window, "the shapes", is_quiet);
+    let sea = geotiffy_core::geoid_height(3.012, 44.991).unwrap();
+    let lowest = lowest_drawn(&mut window).unwrap();
+    assert!((lowest - (700.0 - sea)).abs() < 0.1, "{lowest}, {sea}");
+    // The answer belongs to the layer, so that the 3D view knows it when it is opened again.
+    click(&mut window, "3D");
+    window.run_steps(2);
+    click(&mut window, "3D");
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+    assert_eq!(lowest_drawn(&mut window), Some(lowest));
+}
+
+#[test]
+fn a_mission_above_its_takeoff_point_says_what_it_assumes() {
+    let (_folder, mut window) = mission_in_3d("relativeToStartPoint");
+    choose(
+        &mut window,
+        "The ground counts from:",
+        "Above the ellipsoid",
+    );
+    wait(&mut window, "the shapes", is_quiet);
+    window.run_steps(2);
+    assert_eq!(lowest_drawn(&mut window), Some(800.0));
+    window.get_by_label("Assumes takeoff at the planned point: Waypoints, Routes");
+}
+
+#[test]
+fn a_mission_above_the_ground_needs_no_answer() {
+    let (_folder, mut window) = mission_in_3d("realTimeFollowSurface");
+    assert!(lowest_drawn(&mut window).unwrap() > 700.0);
+    assert!(
+        window
+            .query_by_label_contains("The ground counts from:")
+            .is_none()
+    );
+}
+
 /// The time of a frame on the graphics card at 1200 x 800, turning around each file in GEOTIFFY_3D_FRAMES (separated by `;`):
 /// the frame of the window, which works out the tiles in sight and picks, and the drawing, which here includes reading the
 /// picture back from the card.

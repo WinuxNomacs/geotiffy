@@ -66,6 +66,7 @@ mod mbtiles;
 mod measures;
 mod new_file;
 mod numbers;
+mod over_surface;
 mod overlay;
 mod overviews;
 mod package;
@@ -218,6 +219,7 @@ pub use map_tiles::{
 };
 pub use measures::{Measures, Unit, metres_in};
 pub use numbers::Numbers;
+pub use over_surface::{HeightsOver, HeightsProblem, SurfaceHeights};
 pub use overlay::EditedView;
 pub use overviews::{NewOverviews, TemporaryOverviews};
 pub use package::{Contents, FileRaster};

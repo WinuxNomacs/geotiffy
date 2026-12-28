@@ -7,14 +7,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use eframe::egui::{self, Pos2, Rect, Ui};
 use eframe::{egui_wgpu, wgpu};
 use geotiffy_core::{
-    Area, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, In3d, LabelsAt, LayerData, LayerId,
-    MOST_TILT, Picture, Ruler, Service, Shapes3d, Styled, TileGrid, TilePlace,
+    Area, Camera, EXAGGERATION, FIELD_OF_VIEW, FINEST_3D_LEVEL, HeightModel, HeightsProblem, In3d,
+    LabelsAt, LayerData, LayerId, MOST_TILT, Picture, Ruler, Service, Shapes3d, Styled, TileGrid,
+    TilePlace, Web,
 };
-use geotiffy_scene::{Frame, Made, OpenGround, Seen, gpu, make_shapes, place_labels};
+use geotiffy_scene::{Frame, Made, NotMade, OpenGround, Seen, gpu, make_shapes, place_labels};
 
 use super::App;
 use super::background::{self, Background, Kind};
 use super::basemaps::Basemaps;
+use super::heights;
 use super::jobs::Job;
 use super::reader::{Version, Wanted};
 
@@ -59,7 +61,7 @@ pub struct Scene {
     /// Those of the frame that is read, in its pixels.
     pub labels_read: Option<LabelsAt>,
     /// What is being made of the vector layers drawn above the ground, by layer.
-    jobs: Vec<(LayerId, Job<Result<Made, String>>)>,
+    jobs: Vec<(LayerId, Job<Result<Made, NotMade>>)>,
 }
 
 impl Deref for Scene {
@@ -214,16 +216,23 @@ impl Scene {
         ui.painter().with_clip_rect(window).add(callback);
         self.show_labels(ui, window, &in_sight);
         self.show_compass(ui, window);
-        if let Some(problem) = self.scene.lifting_problem().or(self.problem.as_ref()) {
-            let problem = match Some(problem) == self.problem.as_ref() {
-                true => format!("Part of it cannot be shown: {problem}"),
-                false => problem.clone(),
-            };
+        let mut told = Vec::from_iter(self.scene.lifting_problem().cloned());
+        if self.scene.heights_problem() == Some(&HeightsProblem::NotSaid) {
+            told.push("Say it at \"The ground counts from:\", over the map.".to_owned());
+        }
+        if let (true, Some(problem)) = (told.is_empty(), &self.problem) {
+            told.push(format!("Part of it cannot be shown: {problem}"));
+        }
+        told.extend(self.scene.about_heights());
+        if !told.is_empty() {
             egui::Area::new(egui::Id::unique(("problem in 3D", self.number)))
-                .fixed_pos(window.left_bottom() + egui::vec2(8.0, -40.0))
+                .fixed_pos(window.left_bottom() + egui::vec2(8.0, -12.0))
+                .pivot(egui::Align2::LEFT_BOTTOM)
                 .show(&context, |ui| {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.label(problem);
+                        for line in told {
+                            ui.label(line);
+                        }
                     });
                 });
         }
@@ -678,6 +687,82 @@ impl App {
             .on_hover_text("How much the heights are raised");
         let hint = "Light the ground from the north-west, as a relief is, so that its shape shows under any colours";
         ui.checkbox(&mut scene.is_lit, "Light").on_hover_text(hint);
+        self.ask_of_heights(ui, chosen);
+    }
+
+    /// What is still to be known, or to be downloaded, for layers whose heights do not count from the same as those of the
+    /// ground: asked while it is missing, and shown afterwards to be changed.
+    fn ask_of_heights(&mut self, ui: &mut Ui, ground: LayerId) {
+        let problem = (self.here.scene.as_ref()).and_then(|scene| scene.heights_problem());
+        let said = self.map.layer(ground).and_then(|it| it.heights_from);
+        let missing: Vec<&'static HeightModel> = match problem {
+            Some(HeightsProblem::Missing(models)) => models.clone(),
+            _ => Vec::new(),
+        };
+        if problem == Some(&HeightsProblem::NotSaid) || said.is_some() {
+            keep_together(ui, 330.0);
+            let label = ui.label("The ground counts from:");
+            let place = match self.map.layer(ground).map(|it| &it.data) {
+                Some(LayerData::Raster(raster)) => raster.info.middle(),
+                _ => None,
+            };
+            let mut picked = None;
+            let hint = "What the heights of this layer count from. Its file does not say it: ask who made it, since a wrong choice \
+                        moves what flies over it up or down";
+            egui::ComboBox::from_id_salt("what the ground counts from")
+                .selected_text(said.map_or("choose".to_owned(), |it| it.to_string()))
+                .width(160.0)
+                .truncate()
+                .show_ui(ui, |ui| {
+                    for (heights, name) in heights::all_at(place) {
+                        if ui.selectable_label(said == Some(heights), name).clicked() {
+                            picked = Some(heights);
+                        }
+                    }
+                })
+                .response
+                .labelled_by(label.id)
+                .on_hover_text(hint);
+            if let (Some(picked), Some(layer)) = (picked, self.map.layer_mut(ground)) {
+                layer.heights_from = Some(picked);
+            }
+        }
+        if self.fetching_models.is_some() {
+            ui.spinner();
+            ui.label("Downloading the model of the sea");
+        } else if !missing.is_empty() {
+            keep_together(ui, 200.0);
+            let button = ui.button(match missing.len() {
+                1 => "Download the model",
+                _ => "Download the models",
+            });
+            if button
+                .on_hover_text(heights::download_text(&missing))
+                .clicked()
+            {
+                let job = Job::start(ui.ctx(), move || {
+                    let (models, web) = (heights::models(), Web::new(None));
+                    let mut go_on = |_: f64| std::ops::ControlFlow::Continue(());
+                    (missing.iter())
+                        .try_for_each(|model| models.download(model, &web, &mut go_on))
+                        .map_err(|error| error.to_string())
+                });
+                self.fetching_models = Some(job);
+            }
+        }
+    }
+
+    /// Takes the models that have been downloaded for the 3D view.
+    pub(in crate::app) fn take_models(&mut self) {
+        let Some(result) = self.fetching_models.as_ref().and_then(Job::result) else {
+            return;
+        };
+        self.fetching_models = None;
+        match result {
+            Some(Ok(())) => self.models_fetched += 1,
+            Some(Err(problem)) => self.messages.push(problem),
+            None => (self.messages).push("Downloading a model stopped unexpectedly".into()),
+        }
     }
 
     /// The layers that lie over the ground of the 3D view, from the bottom up, as the 2D map shows them.
@@ -778,6 +863,8 @@ impl App {
                 file: shown.version.file,
                 style: super::vectors::in_pixels(style.clone(), self.pixels_per_point),
                 ground: ground.as_ref().map(|_| scene.version.file),
+                said: self.map.layer(scene.layer).and_then(|it| it.heights_from),
+                models: self.models_fetched,
                 metres_per_unit: scene.ground.metres_per_unit,
             };
             Some(Lifting {
@@ -790,6 +877,7 @@ impl App {
                 label: style.label.clone(),
                 point_size: style.size,
                 most: scene.most_lifted,
+                models: heights::models(),
             })
         });
         liftings.collect()

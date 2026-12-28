@@ -26,6 +26,7 @@ fn go_on(_: f64) -> ControlFlow<()> {
 
 fn layer(content: LayerContent) -> ProjectLayer {
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content,

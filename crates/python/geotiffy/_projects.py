@@ -68,6 +68,7 @@ class Layer:
         shade: Layer | None = None,
         strength: float | None = None,
         scales: tuple[float | None, float | None] = (None, None),
+        heights_from: str | None = None,
     ) -> None:
         """
         file: the file that it shows, as it is on the disk when a picture is drawn: a raster, or a GeoJSON, Shapefile or DXF
@@ -104,6 +105,9 @@ class Layer:
         scales: the closest and the farthest scale the layer is drawn at, by how many times smaller than the earth the map
             is: `(1000, 50000)` draws it from 1:1000 out to 1:50000, and either may be `None`. The scale of a picture is
             that in its middle, with a pixel as long as a point of the window, 1/96 of an inch.
+        heights_from: what the heights of a raster or a live layer count from, for one that does not say it: `"ellipsoid"`,
+            `"EGM2008"`, `"EGM96"`, or the file of another model, such as `"us_noaa_g2018u0.tif"`. The 3D view shows the
+            mission of a drone at its height over it.
         """
         ways = [way for way in (formula, terrain, around) if way is not None]
         live = bool(ways)
@@ -198,6 +202,7 @@ class Layer:
         self.visible = visible
         self.opacity = opacity
         self.scales = scales
+        self.heights_from = heights_from
         self.style = style
         self.crs = None if crs is None else to_crs(crs)
         self.columns = None if columns is None else tuple(columns)
@@ -226,7 +231,8 @@ class Layer:
         hidden = "" if self.visible else ", visible=False"
         shaded = "" if self.shade is None else f", shade={self.shade.name!r}"
         scales = "" if tuple(self.scales) == (None, None) else f", scales={tuple(self.scales)!r}"
-        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden}{shaded}{scales})"
+        said = "" if self.heights_from is None else f", heights_from={self.heights_from!r}"
+        return f"geotiffy.Layer({shows}, name={self.name!r}, opacity={self.opacity}{hidden}{shaded}{scales}{said})"
 
     @property
     def of(self) -> list[tuple[str, Layer]]:
@@ -304,6 +310,7 @@ class Layer:
             "visible": bool(self.visible),
             "opacity": opacity,
             "scales": to_scales(self.scales),
+            "heights_from": None if self.heights_from is None else str(self.heights_from),
             "file": self._file,
             "style": to_look(None if isinstance(style, VectorStyle) else style),
             "basemap": to_service(self._basemap),
@@ -1000,6 +1007,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
             around=live["around"],
             within=live["within"],
             scales=tuple(about["scales"]),
+            heights_from=about["heights_from"],
         )._named([name for name, _ in live["sources"]])
     if about["vector"] is not None:
         style = VectorStyle._of(about["vector"])
@@ -1011,6 +1019,7 @@ def to_layer(about: dict[str, Any], made: dict[int, Layer]) -> Layer:
         style=style,
         basemap=None if basemap is None else Basemap._of(basemap),
         scales=tuple(about["scales"]),
+        heights_from=about["heights_from"],
     )
     layer.crs = None if about["assumed"] is None else Crs(*about["assumed"])
     layer.layer = about["layer"]

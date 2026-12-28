@@ -170,15 +170,16 @@ and `format` is `DJI mission`. Its layers, those that it has:
 
 | Layer | What it holds, and its columns |
 |---|---|
-| `Routes` | A line for each route: `name`, `waypoints` (how many), `length` in metres on the ground (worked out from the waypoints), `lowest height`, `highest height`, `height from`, `speed` in m/s, `photos` (how often), `drone` |
-| `Waypoints` | A point for each: `route`, `number`, `height`, `height from`, `speed` |
+| `Routes` | A line for each route: `name`, `waypoints` (how many), `length` in metres on the ground (worked out from the waypoints), `lowest height`, `highest height`, `height from`, `assumes`, `speed` in m/s, `photos` (how often), `drone` |
+| `Waypoints` | A point for each: `route`, `number`, `height`, `height from`, `assumes`, `speed` |
 | `Survey area` | The outline, or the line that a strip follows: `name`, `kind` (as DJI calls it, such as `mapping2d`), `overlap along` and `overlap across` in percent |
 | `Takeoff point` | The planned one: `name`, and `height` and `height from` when the file has a height that can be trusted |
 
 Heights are in metres, and `height from` says what they count from: `the ellipsoid`, `the takeoff point`, `the ground`, or `unknown:` and DJI's name.
-Only those from the ellipsoid are the heights of the layer, whose coordinate system then says so (EPSG:4979); [`heights`](#heights) makes heights
-above the sea of them. Those from the takeoff point are only in the columns, since the drone counts from where it really takes off. A
-mission is only read: Geotiffy never changes one.
+Those from the ellipsoid are the heights of the layer, whose coordinate system then says so (EPSG:4979); [`heights`](#heights) makes heights
+above the sea of them. Those from the takeoff point are added to the height of the planned one, and `assumes` then says `takeoff at the planned
+point`, since the drone counts from where it really takes off. When the file has no height for that point that can be trusted, they are only in the
+columns. In a mission of several routes, each route and its waypoints have a colour of their own. A mission is only read: Geotiffy never changes one.
 
 The pictures that a KML or KMZ lays on the ground (`GroundOverlay`) are its rasters, named after the overlay or else its picture, and
 read as those of a GeoPackage: only read, in WGS 84, placed by their `LatLonBox` and turned by its `rotation`. A picture is a PNG, JPEG
@@ -1887,7 +1888,9 @@ the project itself lies on does not count.
   with `--theme`, as that theme shows it. A bookmark that the window kept in 3D is drawn in 3D with its camera, over the heights of the 3D
   view of `--view`, or else of the top raster layer. A name that the project has no bookmark of is an error that lists those it has. For
   a file it is an error.
-- **In 3D**, the picture is `--size` pixels wide and two thirds of that high. Every tile in sight is read before it is drawn, and the
+- **In 3D**, heights of features that say what they count from are brought to what those of the ground count from, when both are known and the model
+  is on this computer; else the layer lies on the ground, with a note. A mission needs the ground to say it, in its file or by `heights_from` in
+  the project. The picture is `--size` pixels wide and two thirds of that high. Every tile in sight is read before it is drawn, and the
   labels of features above the ground are written over it, the nearest first, where the ground does not hide them. Around the ground it
   is see-through. Decorations are left out, with a note. It is drawn on a graphics card where there is one, and else on a software
   adapter; without either, it is an error that says so (on Linux without a graphics card, install Mesa, whose software drivers draw
@@ -2097,6 +2100,9 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   is, in the middle of what is drawn, above 0 and at most a million million; the closest is not the larger number. The map of a picture
   counts a pixel as a point of a window, 1/96 inch. A layer not drawn at a scale still counts for the part of the map a picture shows.
   On a map whose scale is not known, as one without a coordinate system, a layer is drawn at every scale.
+- `heights_from` beside the `style` of a raster or a live layer says what its heights count from, for one that does not say it: `ellipsoid`, `EGM2008`,
+  `EGM96`, or the file of another model, such as `us_noaa_g2018u0.tif` (followed by `:` and the EPSG code of the heights where a file leads to
+  several). The 3D view brings the heights of a mission to it. What the file itself says counts more.
 - `scene` is there when the map is seen in 3D: `"scene": { "layer": 2, "target": [500250, 4499700], "height": 85.5, "heading": 30,
   "tilt": 55, "distance": 900, "exaggeration": 1.5, "light": true }`. `layer` gives the heights and counts from the top, from 1, a raster or
   a live layer, also a hidden one. The camera looks at `target`, in the coordinate system of the map, at `height` in the units of the
@@ -2162,7 +2168,7 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   left out, and `descending` puts the highest first; `others` is how the maps draw the layer's other features, `faded` (when left out),
   `styled` or `hidden`. A feature without a place has no page, and an atlas has at most 10000 pages. Removing the layer takes the atlas
   away; the layout stays.
-- A project with layouts is version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
+- A project with `heights_from` is version 10, one with layouts version 9, one with decorations version 8, one with a layer kept to some scales, groups, map themes, two views or bookmarks version 7, one with a live terrain over a distance, a live curvature or a live statistic around each pixel version 6, one with a 3D view version 5, one with a live layer or a shaded one version 4, one with a vector layer version 3 and one with
   a basemap version 2; any other is still written as version 1, so that earlier versions of Geotiffy open what they can show.
 
 `picture` works out live layers as the window does, from the files of the layers that they read, also when those are hidden, and

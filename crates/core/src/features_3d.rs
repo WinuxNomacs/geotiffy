@@ -2,14 +2,22 @@
 //! ground into walls and a roof. What it does not draw of them lies on the ground, in the pictures of the 2D map.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use crate::error::{Error, Result};
 use crate::features::{Entry, Features, ShapeKind, between, is_a_place};
+use crate::over_surface::HeightsOver;
 use crate::placed_features::{Paint, Pass, PlacedFeatures, PointShape, VectorStyle};
 use crate::triangles::triangles;
 
 /// The most corners of triangles, pieces of lines and points that the 3D view is given of one layer.
 pub const MOST_IN_3D: usize = 4_000_000;
+
+/// How far apart, in metres, a route that follows the ground is given its heights between two waypoints, at the least.
+const FOLLOWED_EVERY: f64 = 2.0;
+
+/// The most places between waypoints that the routes of a layer are given heights at.
+const MOST_FOLLOWED: f64 = 100_000.0;
 
 /// The highest that a polygon is raised, in the units of the heights.
 pub const HIGHEST_RAISE: f64 = 100_000.0;
@@ -110,6 +118,9 @@ impl Shapes3d {
 /// The heights of the ground at places on the map: one for each, `None` where it has none.
 pub type GroundAt<'a> = dyn FnMut(&[(f64, f64)]) -> Result<Vec<Option<f64>>> + 'a;
 
+/// Places with their heights, by the corner of a route that they come after.
+type Followed = HashMap<usize, Vec<((f64, f64), f64)>>;
+
 impl PlacedFeatures {
     /// What the 3D view draws of the features in a style whose sizes are pixels of the screen. A feature is drawn at its
     /// heights only when each of its corners has one. `ground` gives the heights under raised polygons, which stand on the
@@ -121,14 +132,22 @@ impl PlacedFeatures {
         metres_per_unit: (f64, f64),
         ground: &mut GroundAt<'_>,
     ) -> Result<Shapes3d> {
-        self.shapes_3d_within(style, metres_per_unit, ground, MOST_IN_3D)
+        self.shapes_3d_within(
+            style,
+            metres_per_unit,
+            &HeightsOver::default(),
+            ground,
+            MOST_IN_3D,
+        )
     }
 
-    /// As [`Self::shapes_3d`], with another limit than [`MOST_IN_3D`].
+    /// As [`Self::shapes_3d`], with another limit than [`MOST_IN_3D`], and with the heights brought to those of the ground. The
+    /// routes of a mission that follow the ground do so between their waypoints too, and are left out where it has no height.
     pub fn shapes_3d_within(
         &self,
         style: &VectorStyle,
         metres_per_unit: (f64, f64),
+        over: &HeightsOver,
         ground: &mut GroundAt<'_>,
         most: usize,
     ) -> Result<Shapes3d> {
@@ -140,7 +159,11 @@ impl PlacedFeatures {
         };
         let corner_heights = match style.in_3d {
             In3d::OnGround => Cow::Borrowed(&[][..]),
-            _ => self.heights_in_3d(ground)?,
+            _ => self.heights_in_3d(over, ground)?,
+        };
+        let followed = match style.in_3d {
+            In3d::OnGround => HashMap::new(),
+            _ => self.followed(metres_per_unit, over, ground)?,
         };
         let mut building = Building {
             placed: self,
@@ -149,6 +172,7 @@ impl PlacedFeatures {
             origin,
             metres_per_unit,
             corner_heights: &corner_heights,
+            followed,
             opaque: Vec::new(),
             see_through: Vec::new(),
             pieces: Vec::new(),
@@ -237,19 +261,24 @@ impl PlacedFeatures {
 
     /// The height of each corner in 3D, NaN where one has none: those above the ground stand on it, and have none where it
     /// has none.
-    fn heights_in_3d(&self, ground: &mut GroundAt<'_>) -> Result<Cow<'_, [f64]>> {
+    fn heights_in_3d(
+        &self,
+        over: &HeightsOver,
+        ground: &mut GroundAt<'_>,
+    ) -> Result<Cow<'_, [f64]>> {
         let features = &**self.features();
-        let (heights, above) = (
-            features.corner_heights(),
-            features.corner_heights_above_ground(),
-        );
+        let heights = match over.changes_none() {
+            true => Cow::Borrowed(features.corner_heights()),
+            false => Cow::Owned(over.heights(features)?),
+        };
+        let above = features.corner_heights_above_ground();
         if above.is_empty() {
-            return Ok(Cow::Borrowed(heights));
+            return Ok(heights);
         }
         let corners = self.corners();
         let mut all = match heights.is_empty() {
             true => vec![f64::NAN; corners.len()],
-            false => heights.to_vec(),
+            false => heights.into_owned(),
         };
         let standing: Vec<usize> = (0..above.len())
             .filter(|&corner| above[corner].is_finite() && is_a_place(corners[corner]))
@@ -266,14 +295,83 @@ impl PlacedFeatures {
         }
         for (corner, under) in standing.into_iter().zip(under) {
             let under = under.filter(|height| height.is_finite());
-            all[corner] = under.map_or(f64::NAN, |under| under + above[corner]);
+            all[corner] = under.map_or(f64::NAN, |under| under + over.above(above[corner]));
         }
         Ok(Cow::Owned(all))
     }
 
-    /// Whether a feature has a place and a height at every corner, of `heights`.
+    /// The places between the waypoints of a mission's routes that follow the ground, with their heights, by the corner that
+    /// each comes after. NaN where the ground has none. Other features go straight from corner to corner.
+    fn followed(
+        &self,
+        (mx, my): (f64, f64),
+        over: &HeightsOver,
+        ground: &mut GroundAt<'_>,
+    ) -> Result<Followed> {
+        let features = &**self.features();
+        let above = features.corner_heights_above_ground();
+        if above.is_empty() || !features.is_mission() {
+            return Ok(HashMap::new());
+        }
+        let corners = self.corners();
+        let length = |corner: usize| {
+            let (from, to) = (corners[corner], corners[corner + 1]);
+            ((to.0 - from.0) * mx).hypot((to.1 - from.1) * my)
+        };
+        let pieces: Vec<usize> = (0..features.len())
+            .flat_map(|feature| self.corners_of(feature))
+            .filter(|(kind, _, _)| *kind == ShapeKind::Line)
+            .flat_map(|(_, first, end)| first..end.saturating_sub(1))
+            .filter(|&corner| {
+                [corner, corner + 1]
+                    .iter()
+                    .all(|&it| above[it].is_finite() && is_a_place(corners[it]))
+            })
+            .collect();
+        let whole: f64 = pieces.iter().map(|&corner| length(corner)).sum();
+        let every = FOLLOWED_EVERY.max(whole / MOST_FOLLOWED);
+        let mut places = Vec::new();
+        let mut about = Vec::new();
+        for corner in pieces {
+            let count = (length(corner) / every).ceil().max(1.0) as usize;
+            let (from, to) = (corners[corner], corners[corner + 1]);
+            for step in 1..count {
+                let part = step as f64 / count as f64;
+                places.push((
+                    from.0 + (to.0 - from.0) * part,
+                    from.1 + (to.1 - from.1) * part,
+                ));
+                about.push((
+                    corner,
+                    above[corner] + (above[corner + 1] - above[corner]) * part,
+                ));
+            }
+        }
+        let mut followed = Followed::new();
+        if places.is_empty() {
+            return Ok(followed);
+        }
+        let under = ground(&places)?;
+        if under.len() != places.len() {
+            return Err(Error::new(
+                "the heights of the ground were not given for every place",
+            ));
+        }
+        for ((place, (corner, above)), under) in places.into_iter().zip(about).zip(under) {
+            let height = under.map_or(f64::NAN, |under| under + over.above(above));
+            followed.entry(corner).or_default().push((place, height));
+        }
+        Ok(followed)
+    }
+
+    /// Whether a feature has a place and a height at every corner, of `heights`. For a route of a mission some are enough, since
+    /// drones turn beyond the area that they survey, where the ground often has no heights.
     fn has_heights(&self, feature: usize, heights: &[f64]) -> bool {
         let mut corners = self.corners_of(feature).peekable();
+        if self.features().is_mission() && !heights.is_empty() && self.is_whole(feature) {
+            return corners
+                .any(|(_, first, end)| heights[first..end].iter().any(|it| it.is_finite()));
+        }
         !heights.is_empty()
             && corners.peek().is_some()
             && self.is_whole(feature)
@@ -315,6 +413,8 @@ struct Building<'a> {
     metres_per_unit: (f64, f64),
     /// Of each corner, as the 3D view has them.
     corner_heights: &'a [f64],
+    /// As [`PlacedFeatures::followed`] gives them.
+    followed: Followed,
     opaque: Vec<Corner3d>,
     see_through: Vec<Corner3d>,
     pieces: Vec<Piece3d>,
@@ -369,6 +469,20 @@ impl Building<'_> {
         }
     }
 
+    /// A route of a mission, with its places between waypoints. Where one end of a piece has no height, there is none.
+    fn route(&mut self, first: usize, end: usize, paint: Paint) {
+        let (corners, heights) = (self.placed.corners(), self.corner_heights);
+        let mut all = Vec::with_capacity(end - first);
+        for corner in first..end {
+            all.push((corners[corner], heights[corner]));
+            all.extend(self.followed.remove(&corner).into_iter().flatten());
+        }
+        for part in all.split(|(_, height)| !height.is_finite()) {
+            let (places, heights): (Vec<_>, Vec<_>) = part.iter().copied().unzip();
+            self.line(&places, &heights, paint);
+        }
+    }
+
     fn at_heights(&mut self, feature: usize) {
         self.lifted[feature] = true;
         let placed = self.placed;
@@ -398,8 +512,14 @@ impl Building<'_> {
                         self.surface(&rings, rgba(paint.colour, paint.fill));
                     }
                     if let Some(paint) = self.paint(feature, kind, Pass::Lines) {
+                        let is_route = placed.features().is_mission();
                         for &(first, end) in &rings {
-                            self.line(&corners[first..end], &heights[first..end], paint);
+                            match is_route {
+                                true => self.route(first, end, paint),
+                                false => {
+                                    self.line(&corners[first..end], &heights[first..end], paint);
+                                }
+                            }
                         }
                     }
                 }
@@ -546,6 +666,11 @@ impl Building<'_> {
             ShapeKind::Points => first..first + 1,
             ShapeKind::Line => {
                 let middle = first + (end - first) / 2;
+                // A route can have heights on a part of its way only.
+                let nearest = (first..end)
+                    .filter(|&corner| height(corner).is_finite())
+                    .min_by_key(|corner| corner.abs_diff(middle));
+                let middle = nearest.unwrap_or(middle);
                 middle..middle + 1
             }
             ShapeKind::Polygon => first..(end - 1).max(first + 1),
@@ -915,17 +1040,28 @@ mod tests {
         let mut features = Features::from_shapes(None, &[vec![(ShapeKind::Line, vec![line])]]);
         features.set_heights_for_tests(|_| 1.0);
         let placed = placed(features);
-        let said =
-            (placed.shapes_3d_within(&style(In3d::AtHeights), (1.0, 1.0), &mut no_ground, 10))
-                .unwrap_err()
-                .to_string();
+        let said = (placed.shapes_3d_within(
+            &style(In3d::AtHeights),
+            (1.0, 1.0),
+            &HeightsOver::default(),
+            &mut no_ground,
+            10,
+        ))
+        .unwrap_err()
+        .to_string();
         assert!(
             said.contains("more corners than the 3D view takes of a layer, 10"),
             "{said}"
         );
         assert!(
             placed
-                .shapes_3d_within(&style(In3d::AtHeights), (1.0, 1.0), &mut no_ground, 19)
+                .shapes_3d_within(
+                    &style(In3d::AtHeights),
+                    (1.0, 1.0),
+                    &HeightsOver::default(),
+                    &mut no_ground,
+                    19
+                )
                 .is_ok()
         );
     }

@@ -39,8 +39,21 @@ pub fn models() -> ModelFolder {
     }
 }
 
+/// What heights can count from at a place in degrees, each with what it is called in the lists. Without a place there are none.
+pub fn all_at(place: Option<(f64, f64)>) -> Vec<(HeightsFrom, String)> {
+    let Some((longitude, latitude)) = place else {
+        return Vec::new();
+    };
+    let models = HeightModel::at(longitude, latitude).map(|model| {
+        let heights = HeightsFrom::Model(model);
+        (heights, format!("{heights}: {}", model.area))
+    });
+    let ellipsoid = (HeightsFrom::Ellipsoid, "Above the ellipsoid".to_owned());
+    std::iter::once(ellipsoid).chain(models).collect()
+}
+
 /// What the user is told before models are downloaded.
-fn download_text(missing: &[&HeightModel]) -> String {
+pub fn download_text(missing: &[&HeightModel]) -> String {
     let named = missing
         .iter()
         .map(|it| format!("{} ({})", it.name, bytes_text(it.bytes())));
@@ -195,23 +208,12 @@ impl Known {
         let from = crs
             .zip(place)
             .and_then(|(crs, place)| HeightsFrom::named(crs, place));
-        let models = place
-            .into_iter()
-            .flat_map(|(longitude, latitude)| HeightModel::at(longitude, latitude))
-            .map(|model| {
-                let heights = HeightsFrom::Model(model);
-                (heights, format!("{heights}: {}", model.area))
-            });
-        let ellipsoid = (HeightsFrom::Ellipsoid, "Above the ellipsoid".to_owned());
         Known {
             layer: measured.layer(),
             crs: crs.cloned(),
             named: crs.and_then(Crs::heights),
             from: from.map(|from| from.map_err(|error| error.to_string())),
-            all: match place {
-                Some(_) => std::iter::once(ellipsoid).chain(models).collect(),
-                None => Vec::new(),
-            },
+            all: all_at(place),
             height_unit,
         }
     }

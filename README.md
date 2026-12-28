@@ -115,7 +115,7 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   ever fetched: links and web addresses are counted or refused, and a picture is read only from inside the KMZ or beside the KML.
 - Missions of DJI's drones, the KMZ files of DJI Pilot 2 and FlightHub 2, open with their routes, waypoints, survey area and planned takeoff
   point as layers. Each route says what its heights count from: the ellipsoid, the takeoff point or the ground. Missions are only read, never
-  changed. The reader is a Rust package of its own, [`crates/dji-mission`](crates/dji-mission).
+  changed. In 3D the routes stand at their true height over your surface, each in a colour of its own. The reader is a Rust package of its own, [`crates/dji-mission`](crates/dji-mission).
 - A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
   from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
   the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the
@@ -145,7 +145,10 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 - In 3D, a vector layer's features with a height at every corner stand at their heights, and "In 3D:" in its panel "Style" lays them
   on the ground or raises its polygons by a height or a column, with walls and a roof. Points show their symbol, lines their width,
   labels stand at their features where the ground does not hide them, and a click names what is under the pointer. KML heights
-  relative to the ground stand on it. A layer with more than 4 million corners to draw lies on the ground and says why.
+  relative to the ground stand on it. Heights that count from something else than those of the ground, such as the ellipsoid and the sea, are
+  brought to them, with a download of the model where one is needed and you agree. When the surface under a mission does not say what its
+  heights count from, the bar over the map asks, and the project keeps the answer. A route that counts from its takeoff point stands on the
+  planned one, and the view says that it assumes so; one that follows the ground does so between its waypoints too. A layer with more than 4 million corners to draw lies on the ground and says why.
 - "Split" on the toolbar shows a second view of the map, beside or below, each in 2D or in 3D and with a map theme of its own. The views
   can follow each other, so that a flat map beside a 3D view shows where its camera is. Projects keep them.
 - "Compare with" in the "..." menu of a layer puts it beside another one, with a line between them that is dragged across the map. The space bar

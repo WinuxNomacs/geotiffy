@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Area, Arranged, Basemap, Bookmark, Camera, ColourBy, Colours, Crs, DecimalMark, Drawn, Formula,
-    In3d, Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize, PlacedRaster,
-    PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit,
-    ProjectTheme, ProjectViews, Quantity, Raise, Ramp, Raster, Recipe, Scales, SecondView,
-    Separator, Service, Shade, Split, Statistic, Style, Styled, TableColumn, TableReading, Terrain,
-    ThemeLayer, Tiles, VectorStyle, Web, convert_points, draw_map,
+    HeightsFrom, In3d, Key, LayerContent, Light, Live, MOST_LAYERS, Named, Picture, PictureSize,
+    PlacedRaster, PointShape, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene,
+    ProjectSplit, ProjectTheme, ProjectViews, Quantity, Raise, Ramp, Raster, Recipe, Scales,
+    SecondView, Separator, Service, Shade, Split, Statistic, Style, Styled, TableColumn,
+    TableReading, Terrain, ThemeLayer, Tiles, VectorStyle, Web, convert_points, draw_map,
 };
 use tempfile::TempDir;
 use test_files::tile_server::{TileServer, tile_colour};
@@ -44,6 +44,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
         }),
         layers: vec![
             ProjectLayer {
+                heights_from: None,
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
@@ -56,6 +57,7 @@ fn survey() -> (TempDir, PathBuf, Project) {
                 opacity: 0.5,
             },
             ProjectLayer {
+                heights_from: None,
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
@@ -141,7 +143,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 10.into()),
+            changed(&|it| it["geotiffy_project"] = 11.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -1180,6 +1182,40 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
 }
 
 #[test]
+fn a_project_keeps_what_the_heights_of_a_raster_count_from() {
+    let (folder, file, mut project) = survey();
+    let said = HeightsFrom::asked("EGM2008", (3.0, 45.0)).unwrap();
+    project.layers[0].heights_from = Some(said);
+    project.save(&file, true).unwrap();
+    let document: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    // Earlier programs refuse it, since they would lose the answer.
+    assert_eq!(document["geotiffy_project"], 10);
+    assert_eq!(document["layers"][0]["heights_from"], "EGM2008");
+    assert!(document["layers"][1].get("heights_from").is_none());
+    assert_eq!(Project::load(&file).unwrap(), project);
+    let hostile = folder.path().join("hostile.geotiffy");
+    let refused = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut changed = document.clone();
+        change(&mut changed["layers"][0]);
+        fs::write(&hostile, changed.to_string()).unwrap();
+        Project::load(&hostile).unwrap_err().to_string()
+    };
+    let error = refused(&|layer| layer["heights_from"] = "the moon".into());
+    let unknown = "counts its heights from something that this version of Geotiffy does not know";
+    assert!(error.contains(unknown), "{error}");
+    let service = serde_json::json!({ "service": "openstreetmap" });
+    let error = refused(&|layer| {
+        *layer = serde_json::json!({ "name": "Streets", "shown": true, "opacity": 1.0,
+            "basemap": service, "heights_from": "ellipsoid" });
+    });
+    assert!(
+        error.ends_with("layer 1 says what its heights count from, and is not a raster"),
+        "{error}"
+    );
+}
+
+#[test]
 fn a_layer_is_drawn_only_at_its_scales_and_only_then_older_programs_refuse_the_project() {
     let (folder, file, mut project) = survey();
     project.save(&file, true).unwrap();
@@ -1268,6 +1304,7 @@ fn a_picture_can_have_an_exact_size_and_a_map_without_a_system_gets_that_of_its_
         write(&file);
         let style = Raster::open(&file).unwrap().first_style().unwrap();
         let layer = ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             name: name.into(),
@@ -1320,6 +1357,7 @@ fn own_service(server: &TileServer) -> Service {
 
 fn basemap_layer(service: Service) -> ProjectLayer {
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         name: service.name.clone(),
@@ -1510,6 +1548,7 @@ fn field_layer(folder: &Path, corners: &[(f64, f64)]) -> ProjectLayer {
     );
     fs::write(&file, text).unwrap();
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {
@@ -1791,6 +1830,7 @@ fn a_project_of_a_single_point_is_drawn_around_it() {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
@@ -1820,6 +1860,7 @@ fn one_vector_layer(file: PathBuf) -> Project {
         crs: None,
         view: None,
         layers: vec![ProjectLayer {
+            heights_from: None,
             scales: Default::default(),
             shade: None,
             content: LayerContent::Vector {
@@ -1899,6 +1940,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
     let table = folder.path().join("points.txt");
     fs::write(&table, "0;0\n10,0;0\n").unwrap();
     let layer = |east: usize, north: usize| ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         content: LayerContent::Vector {
@@ -2029,6 +2071,7 @@ fn a_project_keeps_how_a_table_is_read_as_points_and_draws_it_so() {
 
 fn live_layer(name: &str, recipe: Recipe, sources: &[(&str, usize)]) -> ProjectLayer {
     ProjectLayer {
+        heights_from: None,
         scales: Default::default(),
         shade: None,
         name: name.into(),

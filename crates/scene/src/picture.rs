@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 
 use geotiffy_core::{
-    Area, CELLS, Drawing, FIELD_OF_VIEW, In3d, LayerId, MOST_IN_3D, MapPicture, OnProgress,
-    Picture, PlacedRaster, Project, ProjectScene, Ruler, Service, Shown, ShownLayer, Style, Web,
+    Area, CELLS, Drawing, FIELD_OF_VIEW, In3d, LayerId, MOST_IN_3D, MapPicture, ModelFolder,
+    OnProgress, Picture, PlacedRaster, Project, ProjectScene, Ruler, Service, Shown, ShownLayer,
+    Style, Web,
 };
 
 use crate::Card;
 use crate::gpu::{Backdrop, Part, Renderer};
-use crate::scene::{Draped, Key, Lifting, MadeOf, Scene, grid, shapes_with};
+use crate::scene::{Draped, Key, Lifting, MadeOf, NotMade, Scene, grid, shapes_with};
 use crate::seen::place_labels;
 use crate::tiles::{Drawn, TILE, Version, Wanted, draw_raster_tiles};
 
@@ -153,6 +154,8 @@ fn picture_in_parts(
                     file: VERSION.file,
                     style: style.clone(),
                     ground: Some(VERSION.file),
+                    said: project.layers[place].heights_from,
+                    models: 0,
                     metres_per_unit: view.ground.metres_per_unit,
                 },
                 features: features.clone(),
@@ -161,19 +164,26 @@ fn picture_in_parts(
                 label: style.label.clone(),
                 point_size: style.size,
                 most: MOST_IN_3D,
+                models: ModelFolder::usual(),
             })
         })
         .collect();
     for lifting in view.lift(liftings) {
         let mut ground_at =
             |places: &[(f64, f64)]| Ok(heights.values_at_places(places, band)?.values);
-        let made = shapes_with(
-            &lifting.features,
-            &lifting.made_of,
-            lifting.label.as_ref(),
-            lifting.most,
-            &mut ground_at,
-        );
+        let made = (heights.surface_heights(band, lifting.made_of.said))
+            .over(lifting.features.features(), &lifting.models)
+            .map_err(NotMade::Heights)
+            .and_then(|over| {
+                shapes_with(
+                    &lifting.features,
+                    &lifting.made_of,
+                    lifting.label.as_ref(),
+                    lifting.most,
+                    &over,
+                    &mut ground_at,
+                )
+            });
         view.made(lifting.layer, Some(made));
     }
     let draped = (seen.iter())
@@ -237,6 +247,7 @@ fn picture_in_parts(
         }
     }
     notes.extend(view.lifting_problem().cloned());
+    notes.extend(view.about_heights());
     notes.extend(view.problem.clone());
     let frame = view.frame(size);
     let (device, queue) = (&card.device, &card.queue);
@@ -422,6 +433,7 @@ mod tests {
             crs: Some(Crs::from_epsg(UTM).unwrap()),
             view: None,
             layers: vec![ProjectLayer {
+                heights_from: None,
                 scales: Default::default(),
                 shade: None,
                 content: LayerContent::File {
@@ -513,6 +525,55 @@ mod tests {
         );
         project.scene.as_mut().unwrap().heights = 1;
         project
+    }
+
+    #[test]
+    fn a_mission_over_hills_of_unknown_heights_is_noted_until_the_project_says_them() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut project = hills(folder.path());
+        let file = folder.path().join("flight.kmz");
+        // Around the middle of the hills, 700 m above a takeoff point at 100 m.
+        let places = [(3.017, 44.991), (3.021, 44.991)].map(|(x, y)| {
+            format!(
+                "<Placemark><Point><coordinates>{x},{y}</coordinates></Point>\
+                 <wpml:executeHeight>700</wpml:executeHeight></Placemark>"
+            )
+        });
+        let whole = format!(
+            "<kml xmlns:wpml=\"http://www.dji.com/wpmz/1.0.6\"><Document><wpml:missionConfig>\
+             <wpml:takeOffRefPoint>44.991,3.017,100</wpml:takeOffRefPoint>\
+             <wpml:takeOffRefPointAGLHeight>0</wpml:takeOffRefPointAGLHeight></wpml:missionConfig><Folder>\
+             <wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode>{}</Folder></Document></kml>",
+            places.concat()
+        );
+        let parts = [("wpmz/waylines.wpml", whole.as_bytes())];
+        test_files::write_zip(&file, &parts);
+        project.layers.insert(
+            0,
+            ProjectLayer {
+                content: LayerContent::Vector {
+                    style: VectorStyle::nth(0),
+                    file,
+                    assumed: None,
+                    table: None,
+                    layer: Some("Routes".into()),
+                },
+                name: "Flight".into(),
+                ..project.layers[0].clone()
+            },
+        );
+        project.scene.as_mut().unwrap().heights = 1;
+        let notes = |project: &Project| {
+            let made = picture(project, &project.scene.unwrap(), (300, 200)).unwrap();
+            made.notes
+        };
+        let not_said = "Flight lies on the ground, since nothing says what the heights of the ground count from";
+        assert_eq!(notes(&project), [not_said]);
+        project.layers[1].heights_from = Some(geotiffy_core::HeightsFrom::Ellipsoid);
+        assert_eq!(
+            notes(&project),
+            ["Assumes takeoff at the planned point: Flight"]
+        );
     }
 
     #[test]
