@@ -11,6 +11,7 @@ geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
 geotiffy sections before.tif [after.tif ...] --line X,Y,X,Y... --every DISTANCE --width DISTANCE [--line-crs EPSG] [--band N] [--drawing sections.dxf [--overwrite]] [--json | --csv]
 geotiffy sample ground.tif points.csv [--crs EPSG] [--columns ...] [--separator ...] [--decimal ...] [--points-layer NAME] [--report check.html [--allowed RMSE] [--units metric|us] [--overwrite]] [--band N] [--json | --csv]
+geotiffy clearance surface.tif flight.kmz [--surface-heights HEIGHTS] [--download] [--layer NAME] [--crs EPSG] [--band N] [--json | --csv]
 geotiffy compare old.tif new.tif [--tolerance DIFFERENCE] [--json]
 geotiffy validate map.tif [--json]
 geotiffy validate buildings.gpkg [--where EXPRESSION] [--layer NAME] [--json]
@@ -348,6 +349,39 @@ first of several as far.
 | `feet` | The heights of the surface are about 0.3048 times those of the points, or the other way round (within 2%, as a median over 3 points or more whose heights are 1 or more from 0). It takes the place of the others but `outside` | `surface_in_feet`, `ratio` |
 | `outside` | More than half of the points lie beside the raster: they may be in another coordinate system | `outside`, `of` |
 | `tilt` | The differences grow from one side of 6 points or more to the other, by more than three times what is left after a plane is fitted to them, which is less than half the standard deviation | `change` across the points, and `bearing` in degrees from north, clockwise, towards where they grow |
+
+## clearance
+
+How far the routes of a drone mission are above a surface at their lowest, and where. Other lines with heights work too, such as wires in a
+KML or a GeoPackage.
+
+```
+geotiffy clearance surface.tif flight.kmz
+```
+
+- The lines: a mission of a DJI drone, whose layer `Routes` is taken, or a file of lines. `--layer NAME` names the layer of a file that holds
+  several, and `--crs EPSG` the coordinate system of a file that names none.
+- `--surface-heights HEIGHTS`: what the heights of the surface count from, when its file does not say it: `ellipsoid`, a model such as
+  `EGM2008` or `GEOID18`, or the EPSG code of heights such as `5703`, as for [heights](#heights). A mission above the ellipsoid or the takeoff
+  point needs it. What the file says counts more, and a note on stderr says so.
+- `--download`: gets a model that is needed and not on this computer, as [heights](#heights) does.
+- `--band`: counted from 1, which is the default.
+- `--csv`: a table with the columns `name`, `lowest clearance`, `x`, `y`, `along`, `height`, `ground`, `length`, `without ground` and
+  `without height`.
+
+Each line goes straight from corner to corner, and the ground is looked at every half pixel below it, in the nearest pixel, since it can rise
+between two waypoints. (Below more than 50 million places in all they lie further apart, and `every` says how far.) A mission whose heights are
+above the ground (`realTimeFollowSurface`) is as far above the surface as it was planned. Heights above the takeoff point are counted from the
+planned one, and a note says so: the route moves up or down with the real one. When a file of lines does not say what its heights count from, as
+KML does not, they are taken to count from the same as those of the surface, with a note.
+
+This checks the plan, not the flight: a drone may cut its turns, and drifts, and the ground may have changed since the survey.
+
+In JSON, `routes` holds for each feature with lines its `name`, its `length` on the ground, `without_ground` and `without_height` (how much of the
+length was not checked, since the surface or the line has no height there), `follows_ground`, and `lowest`, `null` when nothing could be checked:
+`clearance` in metres (below 0 where the line is below the ground), `x` and `y` in the coordinate system of the surface, `along` from the start
+of the line, and `height` and `ground` in metres, both counted from what the surface counts from. Lengths are in metres where `in_metres` is
+true, or else in the units of the surface. `notes` says what is taken for granted.
 
 ## zones
 

@@ -66,7 +66,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   `heights/` reads geoid models itself, since PROJ is built to open no grid on disk; its list `models.txt` is written by `list_models.py`.
 - `crates/dji-mission`: reads the missions of DJI's drones. A Rust package of its own for anyone to use (the user, 2026-12-27), so it knows nothing of Geotiffy, and
   brings in as little as possible. The engine makes layers of what it reads in `features/mission.rs`. Not on crates.io yet: publishing needs the user's yes.
-- `crates/core/src/over_surface.rs`: brings the heights of features to what those of a surface count from. Whatever compares the two uses it.
+- `crates/core/src/over_surface.rs`: brings the heights of features to what those of a surface count from. Whatever compares the two uses it, as `clearance.rs` does.
 - `crates/geotiffy`: the program: command line (`main.rs` and a file for each command) and window (`app/`). Its window tests (`app/tests/`) click
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.

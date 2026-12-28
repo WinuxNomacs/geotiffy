@@ -169,3 +169,23 @@ fn tab_reaches_the_question_of_what_the_ground_of_a_mission_counts_from() {
         assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
     }
 }
+
+#[test]
+fn tab_reaches_everything_about_the_clearance_of_routes() {
+    let (_folder, _path, mut window) = super::clearing::mission("WGS84");
+    choose(
+        &mut window,
+        "The ground counts from:",
+        "Above the ellipsoid",
+    );
+    wait(&mut window, "the clearance", is_quiet);
+    let stops = go_around(&mut window);
+    for name in [
+        "Routes:",
+        "The ground counts from:",
+        "Save as CSV",
+        "Route 1",
+    ] {
+        assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
+    }
+}

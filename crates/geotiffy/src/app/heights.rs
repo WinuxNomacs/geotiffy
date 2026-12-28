@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::Ui;
+use eframe::egui::{self, Ui};
 use geotiffy_core::{
     ConvertedHeights, Crs, Features, HeightMismatch, HeightModel, HeightsFrom, HeightsIn, Holds,
     LayerId, ModelFolder,
@@ -50,6 +50,47 @@ pub fn all_at(place: Option<(f64, f64)>) -> Vec<(HeightsFrom, String)> {
     });
     let ellipsoid = (HeightsFrom::Ellipsoid, "Above the ellipsoid".to_owned());
     std::iter::once(ellipsoid).chain(models).collect()
+}
+
+/// "The ground counts from:", for a surface whose file does not say it. Returns what the user picks.
+pub fn choose_ground(
+    ui: &mut Ui,
+    place: Option<(f64, f64)>,
+    said: Option<HeightsFrom>,
+) -> Option<HeightsFrom> {
+    let label = ui.label("The ground counts from:");
+    let mut picked = None;
+    let hint = "What the heights of this layer count from. Its file does not say it: ask who made it, since a wrong choice \
+                moves what flies over it up or down";
+    egui::ComboBox::from_id_salt("what the ground counts from")
+        .selected_text(said.map_or("choose".to_owned(), |it| it.to_string()))
+        .width(160.0)
+        .truncate()
+        .show_ui(ui, |ui| {
+            for (heights, name) in all_at(place) {
+                if ui.selectable_label(said == Some(heights), name).clicked() {
+                    picked = Some(heights);
+                }
+            }
+        })
+        .response
+        .labelled_by(label.id)
+        .on_hover_text(hint);
+    picked
+}
+
+/// A button that gets the models that are missing, or that they are on their way. Returns whether it was clicked.
+pub fn download_button(ui: &mut Ui, missing: &[&HeightModel], is_fetching: bool) -> bool {
+    if is_fetching {
+        ui.spinner();
+        ui.label("Downloading the model of the sea");
+        return false;
+    }
+    let button = ui.button(match missing.len() {
+        1 => "Download the model",
+        _ => "Download the models",
+    });
+    button.on_hover_text(download_text(missing)).clicked()
 }
 
 /// What the user is told before models are downloaded.

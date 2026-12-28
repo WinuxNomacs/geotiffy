@@ -13,6 +13,7 @@ mod canvas;
 mod change;
 mod change_report;
 mod classes;
+mod clearance;
 mod colouring;
 mod comparing;
 mod compute;
@@ -135,6 +136,7 @@ pub use change::{
 };
 pub use change_report::ChangeReport;
 pub use classes::{Class, Classes, MOST_CLASSES, MOST_VALUES, Split, UniqueValue, UniqueValues};
+pub use clearance::{AboveSurface, Clearance, ClearanceProblem, LowestClearance, RouteClearance};
 pub use comparing::{BandComparison, Comparison, Differences, LargestDifference};
 pub use contours::{
     ContourOptions, Contours, Levels, MOST_LEVELS, preview_contours, write_contours,
@@ -165,7 +167,7 @@ pub use features::{
     Column, ColumnSummary, DecimalMark, Entry, FeatureCorner, FeatureShape, Features, FileLayer,
     FileLook, GeometryKind, HeightsIn, Holds, MOST_COMMON, NewFeature, NumberSummary, PointTable,
     Separator, ShapeCorners, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading,
-    TableSample, VectorEdit, VectorEdited, VectorEditing, VectorInfo,
+    TableSample, VectorEdit, VectorEdited, VectorEditing, VectorInfo, layer_of_routes,
 };
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,

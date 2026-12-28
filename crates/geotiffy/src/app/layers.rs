@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use eframe::egui::{self, Color32, DragAndDrop, Id, RichText, Ui};
 use geotiffy_core::{
-    Area, Crs, GroupId, LayerData, LayerId, Listed, LiveOf, Map, MissingLook, MoveTo, Part,
-    PrintLayout, RasterInfo, RowAt, Scales, Shade, Style, Table, VectorInfo, VectorStyle,
-    number_text,
+    Area, Crs, GroupId, HeightModel, HeightsFrom, LayerData, LayerId, Listed, LiveOf, Map,
+    MissingLook, MoveTo, Part, PrintLayout, RasterInfo, RowAt, Scales, Shade, Style, Table,
+    VectorInfo, VectorStyle, number_text,
 };
 
 use super::basemaps::{self, Basemaps};
@@ -36,6 +36,10 @@ pub enum Action {
     /// Asks for files to put on the map.
     OpenFiles,
     StartJob(super::guide::SurveyJob),
+    /// What the heights of a layer count from, which its file does not say.
+    SayHeights(LayerId, HeightsFrom),
+    /// Gets models of the sea that are not on this computer.
+    DownloadModels(Vec<&'static HeightModel>),
     ZoomTo(LayerId),
     ActualSize(LayerId),
     AboutFile(LayerId),

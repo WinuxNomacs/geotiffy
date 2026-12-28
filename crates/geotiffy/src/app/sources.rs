@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use eframe::egui::Ui;
-use geotiffy_core::{Colours, LayerData, LayerId, Map, RasterInfo, Style};
+use geotiffy_core::{Colours, HeightsFrom, LayerData, LayerId, Map, RasterInfo, Style};
 
 use super::Shown;
 use super::files::LayerFile;
@@ -33,6 +33,8 @@ pub struct Candidate<'a> {
     pub is_placed: bool,
     pub info: &'a RasterInfo,
     pub style: &'a Style,
+    /// What the user says its heights count from, for a file that does not say it.
+    pub said: Option<HeightsFrom>,
 }
 
 impl Candidate<'_> {
@@ -156,6 +158,7 @@ pub fn candidates<'a>(map: &'a Map, shown: &HashMap<LayerId, Shown>) -> Vec<Cand
             is_placed: shown.position.is_ok(),
             info: &raster.info,
             style: &raster.style,
+            said: layer.heights_from,
         })
     });
     layers.collect()

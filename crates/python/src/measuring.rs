@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use std::collections::HashMap;
 
 use geotiffy_core::{
-    AccuracyReport, Base, ChangeReport, CutAndFill, Features, Filling, FlowFiles, Hint, Measures,
-    Outlet, Outlines, PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing,
-    Shift, Sighting, StockpileReport, SurveyedPoints, Values, ZoneName, Zones,
+    AboveSurface, AccuracyReport, Base, ChangeReport, ClearanceProblem, CutAndFill, Features,
+    Filling, FlowFiles, HeightsFrom, HeightsProblem, Hint, Measures, ModelFolder, Outlet, Outlines,
+    PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting,
+    StockpileReport, SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -507,6 +508,122 @@ pub fn sample(
             mean_absolute: summary.mean_absolute,
             largest: summary.largest,
         }),
+    })
+}
+
+/// How far lines are above a surface.
+#[derive(IntoPyObject)]
+pub struct Clear {
+    routes: Vec<ClearRoute>,
+    in_metres: bool,
+    every: f64,
+    notes: Vec<&'static str>,
+}
+
+#[derive(IntoPyObject)]
+pub struct ClearRoute {
+    name: String,
+    clearance: Option<f64>,
+    place: Option<(f64, f64)>,
+    along: Option<f64>,
+    height: Option<f64>,
+    ground: Option<f64>,
+    length: f64,
+    without_ground: f64,
+    without_height: f64,
+    follows_ground: bool,
+}
+
+/// The lines come from a file, by default the routes of a mission.
+#[pyfunction]
+#[expect(clippy::too_many_arguments, reason = "the keywords of a Python method")]
+pub fn clearance(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    file: PathBuf,
+    layer: Option<String>,
+    crs: Option<String>,
+    heights_from: Option<String>,
+    download: bool,
+    progress: Progress,
+) -> PyResult<Clear> {
+    let crs = read(crs)?;
+    let lines = py.detach(|| {
+        let layer = match layer {
+            Some(layer) => Some(layer),
+            None => (layer_of_routes(&file).map_err(failed)?).map(str::to_owned),
+        };
+        job::run(None, |on_progress| {
+            Features::open_layer(&file, layer.as_deref(), on_progress)
+        })
+    })?;
+    let found = raster.open.with(py, |open| {
+        let own = &open.raster;
+        let said = (heights_from.as_deref())
+            .map(|said| {
+                let place = own.middle_in_degrees().ok_or_else(|| {
+                    PyValueError::new_err(
+                        "the surface does not say where it lies, so heights_from cannot be used",
+                    )
+                })?;
+                HeightsFrom::asked(said, place).map_err(failed)
+            })
+            .transpose()?;
+        let map = own.info().crs.clone();
+        let placed = open.on_map(None).map_err(failed)?;
+        let models = ModelFolder::usual();
+        let asked = AboveSurface {
+            band,
+            map: map.as_ref(),
+            lines: &lines,
+            lines_crs: crs.as_ref(),
+            said,
+            models: &models,
+        };
+        job::run(progress, |on_progress| {
+            let mut found = placed.clearance(&asked, on_progress);
+            if let Err(ClearanceProblem::Heights(HeightsProblem::Missing(missing))) = &found
+                && download
+            {
+                let web = Web::new(None);
+                for model in missing {
+                    models.download(model, &web, on_progress)?;
+                }
+                found = placed.clearance(&asked, on_progress);
+            }
+            match found {
+                Err(ClearanceProblem::Other(error)) => Err(error),
+                Err(ClearanceProblem::Heights(problem)) => Ok(Err(problem)),
+                Ok(found) => Ok(Ok(found)),
+            }
+        })
+    })??;
+    let found = found.map_err(|problem| {
+        let more = match problem {
+            HeightsProblem::NotSaid => ". Say it with heights_from",
+            HeightsProblem::Missing(_) => ". download=True gets it",
+            HeightsProblem::NoWay(_) => "",
+        };
+        Error::new_err(format!("{}{more}", ClearanceProblem::Heights(problem)))
+    })?;
+    let routes = found.routes.iter().map(|route| ClearRoute {
+        name: route.name.to_string(),
+        clearance: route.lowest.map(|it| it.clearance),
+        place: route.lowest.map(|it| it.place),
+        along: route.lowest.map(|it| it.along),
+        height: route.lowest.map(|it| it.height),
+        ground: route.lowest.map(|it| it.ground),
+        length: route.length,
+        without_ground: route.without_ground,
+        without_height: route.without_height,
+        follows_ground: route.follows_ground,
+    });
+    Ok(Clear {
+        routes: routes.collect(),
+        in_metres: found.in_metres,
+        every: found.every,
+        notes: found.notes,
     })
 }
 

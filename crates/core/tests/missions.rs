@@ -18,7 +18,7 @@ const HEAD: &str = "<kml xmlns=\"http://www.opengis.net/kml/2.2\" \
      xmlns:wpml=\"http://www.dji.com/wpmz/1.0.6\"><Document>";
 
 /// A route of made-up waypoints: longitude, latitude and height.
-fn route(number: usize, mode: &str, waypoints: &[(f64, f64, f64)]) -> String {
+pub fn route(number: usize, mode: &str, waypoints: &[(f64, f64, f64)]) -> String {
     let places = waypoints.iter().enumerate().map(|(index, (x, y, height))| {
         format!(
             "<Placemark><Point><coordinates>{x},{y}</coordinates></Point><wpml:index>{index}</wpml:index>\
@@ -38,7 +38,7 @@ const LINE: [(f64, f64, f64); 3] = [
     (11.501, 47.251, 650.0),
 ];
 
-const PLAN: &str = "<wpml:missionConfig><wpml:takeOffRefPoint>47.249,11.499,598.5</wpml:takeOffRefPoint>\
+pub const PLAN: &str = "<wpml:missionConfig><wpml:takeOffRefPoint>47.249,11.499,598.5</wpml:takeOffRefPoint>\
      <wpml:takeOffRefPointAGLHeight>0</wpml:takeOffRefPointAGLHeight><wpml:droneInfo>\
      <wpml:droneEnumValue>99</wpml:droneEnumValue><wpml:droneSubEnumValue>1</wpml:droneSubEnumValue></wpml:droneInfo>\
      </wpml:missionConfig><Folder><wpml:templateType>mapping2d</wpml:templateType><Placemark>\
@@ -46,7 +46,7 @@ const PLAN: &str = "<wpml:missionConfig><wpml:takeOffRefPoint>47.249,11.499,598.
      <LinearRing><coordinates>11.5,47.25,0 11.501,47.25,0 11.501,47.251,0</coordinates></LinearRing></outerBoundaryIs>\
      </Polygon></Placemark></Folder>";
 
-fn write(path: &Path, routes: &str, plan: &str) {
+pub fn write(path: &Path, routes: &str, plan: &str) {
     let whole = |inside: &str| format!("{HEAD}{inside}</Document></kml>");
     write_zip(
         path,
@@ -57,7 +57,7 @@ fn write(path: &Path, routes: &str, plan: &str) {
     );
 }
 
-fn read(path: &Path, layer: &str) -> Result<Features, Error> {
+pub fn read(path: &Path, layer: &str) -> Result<Features, Error> {
     Features::open_layer(path, Some(layer), &mut |_| ControlFlow::Continue(()))
 }
 
@@ -150,7 +150,7 @@ fn a_route_above_the_ellipsoid_has_its_heights_and_says_what_they_count_from() {
 /// A surface of 40 x 40 pixels, a ten-thousandth of a degree each, whose west and north are here.
 const CORNER: (f64, f64) = (11.499, 47.253);
 
-fn write_surface(path: &Path, system: &str, unit: &str, at: impl Fn(usize, usize) -> f32) {
+pub fn write_surface(path: &Path, system: &str, unit: &str, at: impl Fn(usize, usize) -> f32) {
     let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
     let mut dataset = driver
         .create_with_band_type::<f32, _>(path, 40, 40, 1)

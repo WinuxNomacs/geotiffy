@@ -175,6 +175,45 @@ class Sample:
     hints: list[Hint]
 
 
+@dataclass(frozen=True)
+class RouteClearance:
+    """How far a line is above a surface at its lowest. What is about that place is `None` when nothing of the line could be
+    checked."""
+
+    name: str
+    clearance: float | None
+    """In metres. Below 0 where the line is below the ground."""
+    place: tuple[float, float] | None
+    """Where that is, in the coordinates of the raster."""
+    along: float | None
+    """How far that is from the start of the line."""
+    height: float | None
+    ground: float | None
+    """The heights of the line and of the ground there, in metres, counted from what the surface counts from."""
+    length: float
+    """On the ground, without climbs."""
+    without_ground: float
+    """How much of the length was not checked, since the surface has no height there."""
+    without_height: float
+    """How much of it was not checked, since the line has no height there."""
+    follows_ground: bool
+    """Whether it follows the ground, so that it is as far above it as it was planned."""
+
+
+@dataclass(frozen=True)
+class Clearance:
+    """How far lines are above a surface."""
+
+    routes: list[RouteClearance]
+    """One for each feature with lines, in the order of the file."""
+    in_metres: bool
+    """Whether lengths along the lines are in metres, or else in the units of the raster. Heights always are."""
+    every: float
+    """How far apart the places are at which the ground was looked at, at the most, in the units of the raster."""
+    notes: list[str]
+    """What the result takes for granted, such as where the drone takes off."""
+
+
 @dataclass(frozen=True, eq=False)
 class LineOfSight:
     """The line from an eye above the first corner of a line to the top of what stands above its last, and where the ground

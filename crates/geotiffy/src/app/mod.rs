@@ -7,6 +7,7 @@ mod basemaps;
 mod bookmarks;
 mod canvas;
 mod chart;
+mod clearing;
 mod comparing;
 mod computing;
 mod decorating;
@@ -105,7 +106,9 @@ use layers::{Action, CrsChoice, PolygonsFor};
 use making::{Around, Made, Maker, Making};
 use measuring::{Measured, Measuring};
 use panels::Panel;
-use polygon_choice::{LayerKey, PolygonChoice, Polygons, point_layers, polygon_layers};
+use polygon_choice::{
+    LayerKey, PolygonChoice, Polygons, line_layers, point_layers, polygon_layers,
+};
 use reader::{Look, Reader, Shading, Source, Version, What};
 use sources::candidates;
 use styling::Styling;
@@ -976,6 +979,7 @@ impl App {
                     view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
                     points: &[],
+                    lines: &[],
                     rasters: &rasters,
                 };
                 let was_drawing = self.exporting.making.is_drawing();
@@ -989,13 +993,16 @@ impl App {
                 let rasters = candidates(&self.map, &self.shown);
                 let polygons = polygon_layers(&self.map, &self.vectors);
                 let points = point_layers(&self.map, &self.vectors);
+                let lines = line_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
                     view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
                     points: &points,
+                    lines: &lines,
                     rasters: &rasters,
                 };
+                self.analysing.downloads = (self.models_fetched, self.fetching_models.is_some());
                 let features = shaping::feature_layers(&self.map, &self.vectors);
                 let making = (self.saving_features.as_ref()).and_then(|saving| saving.making());
                 let was_drawing = self.analysing.computing.making.is_drawing();
@@ -1014,6 +1021,7 @@ impl App {
                     view: self.here.view.map(|view| view.area(self.here.canvas)),
                     polygons: &polygons,
                     points: &points,
+                    lines: &[],
                     rasters: &rasters,
                 };
                 let marks = self.guide.correcting();
@@ -1885,6 +1893,12 @@ impl App {
                 self.map.move_row(row, to);
             }
             Action::Ungroup(group) => self.map.ungroup(group),
+            Action::SayHeights(layer, heights) => {
+                if let Some(layer) = self.map.layer_mut(layer) {
+                    layer.heights_from = Some(heights);
+                }
+            }
+            Action::DownloadModels(models) => self.fetch_models(models, context),
             Action::UseTheme(theme) => {
                 for (layer, style) in self.map.use_theme(&theme) {
                     match style {

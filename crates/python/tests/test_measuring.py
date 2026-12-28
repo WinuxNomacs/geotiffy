@@ -6,7 +6,7 @@ import warnings
 
 import numpy as np
 import pytest
-from conftest import write_polygons
+from conftest import write_mission, write_polygons
 
 import geotiffy
 
@@ -31,6 +31,31 @@ def box(left, top, right, bottom):
     west, east = WEST + 10 * left, WEST + 10 * right
     north, south = NORTH - 5 * top, NORTH - 5 * bottom
     return [(west, north), (east, north), (east, south), (west, south)]
+
+
+def test_the_clearance_of_a_mission_is_its_lowest_height_above_the_surface(tmp_path):
+    # Flat at 100, with a wall of 130 one pixel wide in the middle. Pixels are a ten-thousandth of a degree.
+    ground = np.full((20, 21), 100, "float32")
+    ground[:, 10] = 130
+    ground[:, 18:] = np.nan
+    path = tmp_path / "ground.tif"
+    geotiffy.write(path, ground, crs=4326, bounds=(3, 45, 3.0021, 45.002))
+    mission = tmp_path / "flight.kmz"
+    write_mission(mission, (3.00025, 45.00105, 150), (3.00205, 45.00105, 150))
+    with geotiffy.open(path) as surface:
+        with pytest.raises(geotiffy.Error, match="Say it with heights_from"):
+            surface.clearance(mission)
+        found = surface.clearance(mission, heights_from="ellipsoid")
+        same = surface.clearance(geotiffy.open_vector(mission, layer="Routes"), heights_from="ellipsoid")
+        with pytest.raises(geotiffy.Error, match="it has no lines"):
+            surface.clearance(mission, layer="Waypoints", heights_from="ellipsoid")
+    assert found == same
+    (route,) = found.routes
+    assert (route.name, route.clearance, route.height, route.ground) == ("Route 1", 20, 150, 130)
+    assert 3.001 <= route.place[0] < 3.0011 and route.place[1] == pytest.approx(45.00105)
+    # The last of the 18 ten-thousandths have no ground from 3.0018 on.
+    assert route.without_ground / route.length == pytest.approx(2.5 / 18, abs=0.03)
+    assert (route.without_height, route.follows_ground, found.in_metres, found.notes) == (0, False, True, [])
 
 
 def test_statistics_are_those_of_numpy(hills, heights, scaled):

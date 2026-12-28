@@ -690,6 +690,8 @@ pub struct Around<'a> {
     pub polygons: &'a [PolygonLayer],
     /// Those with points, for the panel "Analyse".
     pub points: &'a [PolygonLayer],
+    /// Those with lines, for the same.
+    pub lines: &'a [PolygonLayer],
     /// Those with pixels.
     pub rasters: &'a [Candidate<'a>],
 }

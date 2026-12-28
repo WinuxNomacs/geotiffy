@@ -51,6 +51,7 @@ from ._results import (
     ChangedArea,
     ChangedAreas,
     Check,
+    Clearance,
     Comparison,
     Contours,
     CutAndFill,
@@ -65,6 +66,7 @@ from ._results import (
     MapTiles,
     Polygonized,
     Profile,
+    RouteClearance,
     Sample,
     SampleSummary,
     Shift,
@@ -1121,6 +1123,44 @@ class Raster:
             hints=hints,
             **arrays(found),
         )
+
+    def clearance(
+        self,
+        lines: Vector | Path,
+        layer: str | None = None,
+        *,
+        heights_from: str | None = None,
+        download: bool = False,
+        crs: AnyCrs | None = None,
+        band: int = 1,
+        progress: Progress | None = None,
+    ) -> Clearance:
+        """How far the routes of a drone mission, or other lines with heights, are above this surface at their lowest, measured
+        along all of each line, since the ground can rise between two waypoints.
+
+            for route in dsm.clearance("flight.kmz").routes:
+                print(route.name, route.clearance, route.place)
+
+        lines: the path of a mission (.kmz) or of a file of lines, or what `open_vector` opened.
+        layer: that of a file that holds several. Without it, the routes of a mission.
+        heights_from: what the heights of this surface count from, when its file does not say it: "ellipsoid", a model such as
+            "EGM2008", or the EPSG code of heights such as "5703".
+        download: gets a model that is needed and not on this computer, and keeps it.
+        crs: that of the lines, when their file names none.
+
+        It checks the plan, not the flight: a drone may cut its turns, and drifts."""
+        from ._vector import Vector
+
+        if isinstance(lines, Vector):
+            path, layer = lines.path, layer if layer is not None else lines.layer
+            crs = crs if crs is not None else lines._assumed
+        else:
+            path = to_path(lines)
+        found = _engine.clearance(
+            self._engine, self._one(band), path, layer, definition(crs), heights_from, download, progress
+        )
+        routes = [RouteClearance(**route) for route in found.pop("routes")]
+        return Clearance(routes=routes, **found)
 
     def line_of_sight(
         self,

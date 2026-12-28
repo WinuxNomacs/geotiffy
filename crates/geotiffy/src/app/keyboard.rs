@@ -192,9 +192,14 @@ impl Following for ScrollArea {
         count: usize,
         add: impl FnOnce(&mut Ui, Range<usize>) -> R,
     ) -> scroll_area::ScrollAreaOutput<R> {
-        self.show_rows(ui, height, count, |ui, rows| {
+        // A bar that floats lies over the last row and takes the clicks meant for it.
+        let scroll = &mut ui.spacing_mut().scroll;
+        let floating = std::mem::replace(&mut scroll.floating_allocated_width, scroll.bar_width);
+        let shown = self.show_rows(ui, height, count, |ui, rows| {
             following(ui, |ui| add(ui, rows))
-        })
+        });
+        ui.spacing_mut().scroll.floating_allocated_width = floating;
+        shown
     }
 }
 

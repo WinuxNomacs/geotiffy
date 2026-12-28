@@ -18,6 +18,7 @@ mod analysing;
 mod basemaps;
 mod bookmarks;
 mod choosing;
+mod clearing;
 mod comparing;
 mod contours;
 mod decorations;

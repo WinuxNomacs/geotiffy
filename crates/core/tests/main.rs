@@ -7,6 +7,7 @@ mod basemaps;
 mod change;
 mod charts;
 mod classes;
+mod clearance;
 mod comparing;
 mod computing;
 mod contour_lines;

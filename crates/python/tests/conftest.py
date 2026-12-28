@@ -3,6 +3,7 @@ import sqlite3
 import struct
 import threading
 import time
+import zipfile
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -94,6 +95,21 @@ def png(colour, side=256):
     header = struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)
     rows = zlib.compress((b"\0" + bytes(colour) * side) * side)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", rows) + chunk(b"IEND", b"")
+
+
+def write_mission(path, *waypoints, mode="WGS84"):
+    """A mission of a drone with one route. Each waypoint is a longitude, a latitude and a height."""
+    places = "".join(
+        f"<Placemark><Point><coordinates>{x},{y}</coordinates></Point>"
+        f"<wpml:executeHeight>{height}</wpml:executeHeight></Placemark>"
+        for x, y, height in waypoints
+    )
+    whole = (
+        '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="http://www.dji.com/wpmz/1.0.6"><Document><Folder>'
+        f"<wpml:executeHeightMode>{mode}</wpml:executeHeightMode>{places}</Folder></Document></kml>"
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("wpmz/waylines.wpml", whole)
 
 
 def write_polygons(path, *features, epsg=32631, column="name"):

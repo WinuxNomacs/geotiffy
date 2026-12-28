@@ -701,58 +701,41 @@ impl App {
         };
         if problem == Some(&HeightsProblem::NotSaid) || said.is_some() {
             keep_together(ui, 330.0);
-            let label = ui.label("The ground counts from:");
             let place = match self.map.layer(ground).map(|it| &it.data) {
                 Some(LayerData::Raster(raster)) => raster.info.middle(),
                 _ => None,
             };
-            let mut picked = None;
-            let hint = "What the heights of this layer count from. Its file does not say it: ask who made it, since a wrong choice \
-                        moves what flies over it up or down";
-            egui::ComboBox::from_id_salt("what the ground counts from")
-                .selected_text(said.map_or("choose".to_owned(), |it| it.to_string()))
-                .width(160.0)
-                .truncate()
-                .show_ui(ui, |ui| {
-                    for (heights, name) in heights::all_at(place) {
-                        if ui.selectable_label(said == Some(heights), name).clicked() {
-                            picked = Some(heights);
-                        }
-                    }
-                })
-                .response
-                .labelled_by(label.id)
-                .on_hover_text(hint);
+            let picked = heights::choose_ground(ui, place, said);
             if let (Some(picked), Some(layer)) = (picked, self.map.layer_mut(ground)) {
                 layer.heights_from = Some(picked);
             }
         }
-        if self.fetching_models.is_some() {
-            ui.spinner();
-            ui.label("Downloading the model of the sea");
-        } else if !missing.is_empty() {
+        let is_fetching = self.fetching_models.is_some();
+        if is_fetching || !missing.is_empty() {
             keep_together(ui, 200.0);
-            let button = ui.button(match missing.len() {
-                1 => "Download the model",
-                _ => "Download the models",
-            });
-            if button
-                .on_hover_text(heights::download_text(&missing))
-                .clicked()
-            {
-                let job = Job::start(ui.ctx(), move || {
-                    let (models, web) = (heights::models(), Web::new(None));
-                    let mut go_on = |_: f64| std::ops::ControlFlow::Continue(());
-                    (missing.iter())
-                        .try_for_each(|model| models.download(model, &web, &mut go_on))
-                        .map_err(|error| error.to_string())
-                });
-                self.fetching_models = Some(job);
+            if heights::download_button(ui, &missing, is_fetching) {
+                self.fetch_models(missing, ui.ctx());
             }
         }
     }
 
-    /// Takes the models that have been downloaded for the 3D view.
+    /// Gets models that the 3D view or the panel "Analyse" needs.
+    pub(in crate::app) fn fetch_models(
+        &mut self,
+        missing: Vec<&'static HeightModel>,
+        context: &egui::Context,
+    ) {
+        let job = Job::start(context, move || {
+            let (models, web) = (heights::models(), Web::new(None));
+            let mut go_on = |_: f64| std::ops::ControlFlow::Continue(());
+            (missing.iter())
+                .try_for_each(|model| models.download(model, &web, &mut go_on))
+                .map_err(|error| error.to_string())
+        });
+        self.fetching_models = Some(job);
+    }
+
+    /// Takes the models that have been downloaded.
     pub(in crate::app) fn take_models(&mut self) {
         let Some(result) = self.fetching_models.as_ref().and_then(Job::result) else {
             return;

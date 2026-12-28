@@ -41,6 +41,11 @@ pub fn point_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec<P
     layers_with(map, vectors, |info| info.points > 0)
 }
 
+/// Those with lines.
+pub fn line_layers(map: &Map, vectors: &HashMap<LayerId, VectorShown>) -> Vec<PolygonLayer> {
+    layers_with(map, vectors, |info| info.lines > 0)
+}
+
 fn layers_with(
     map: &Map,
     vectors: &HashMap<LayerId, VectorShown>,

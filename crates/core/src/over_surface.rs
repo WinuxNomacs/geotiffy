@@ -94,6 +94,12 @@ impl PlacedRaster {
 }
 
 impl SurfaceHeights {
+    /// Whether the file or the user says what they count from.
+    pub(crate) fn is_known(&self) -> bool {
+        let named = self.crs.as_ref().is_some_and(|crs| crs.heights().is_some());
+        named || self.said.is_some()
+    }
+
     /// How heights of features get to those of the surface. Features that do not say what theirs count from keep them, and so do
     /// those over a surface of which nobody knows it, except a mission of a drone.
     pub fn over(
@@ -161,6 +167,22 @@ impl HeightsOver {
 
     /// The heights of the corners of features as the surface has them. NaN where one has none, or a model has nothing.
     pub(crate) fn heights(&self, features: &Features) -> Result<Vec<f64>> {
+        let mut heights = self.counted(features)?;
+        for height in &mut heights {
+            *height *= self.times;
+        }
+        Ok(heights)
+    }
+
+    /// The same in metres.
+    pub(crate) fn in_metres(&self, features: &Features) -> Result<Vec<f64>> {
+        let unit = metres(features.height_unit()).unwrap_or(1.0);
+        let heights = self.counted(features)?;
+        Ok(heights.into_iter().map(|height| height * unit).collect())
+    }
+
+    /// Counted from what those of the surface count from, in their own unit.
+    fn counted(&self, features: &Features) -> Result<Vec<f64>> {
         let mut heights = features.corner_heights().to_vec();
         if let (Some((from, to)), Some(crs)) = (self.way, &features.info().crs) {
             let unit = metres(features.height_unit()).unwrap_or(1.0);
@@ -168,9 +190,6 @@ impl HeightsOver {
             for (height, change) in heights.iter_mut().zip(changes) {
                 *height += change / unit;
             }
-        }
-        for height in &mut heights {
-            *height *= self.times;
         }
         Ok(heights)
     }
