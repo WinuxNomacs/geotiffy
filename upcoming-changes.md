@@ -1775,21 +1775,21 @@ many waypoints, a DTD in the XML. Clearance is checked against a surface whose a
 
 ## Request: thermal images of DJI's drones
 
-The user's note (2026-12-27): they own the code of `dji-thermal-cli`, a Python project, and as much of it as needed can be ported to Rust. Not designed
-yet.
+The user's note (2026-12-27): they own `dji-thermal-cli`, which has a full port of DJI's thermal SDK in Python, and as much of it as needed can be
+ported to Rust. Not designed yet.
 
-**What it has** (read 2026-12-27): it turns R-JPEG images of the Matrice 4T into temperatures without DJI's SDK. The two files for that are short
-(`rjpeg.py` reads the image, `radiometry.py` works out the temperatures; 277 lines together) and use a table of 2.6 MB. Only the parts for pictures in false
-colour and for other cameras need the SDK, which has to stay out: one file to run, and its terms.
+**The user's decision (2026-12-27):** the port is allowed. They own the licence of that project (AGPL-3.0), so the ported code can be under Geotiffy's (MIT or
+Apache-2.0), and they say they got permission before it was published. It has shipped and other projects depend on it. Nothing is left to settle here.
 
-**To settle first:**
+**What it has** (1.16.0, read on GitHub on 2026-12-27; a first reading was of an old copy and wrong):
 
-- **Its licence** is AGPL-3.0, and Geotiffy's is MIT or Apache-2.0. The user, as the owner, can give the ported code under Geotiffy's licence, and has to say so.
-- **The table was made by running DJI's SDK** over a grid of settings and keeping its results. The SDK's agreement (developer.dji.com/policies/eula, of
-  2017-12-12) forbids reverse engineering and derivative works of the SDK (3.2), and publishing evaluations of it. It does not speak of tables of
-  results, so whether this one may be in a public program is not clear. That is for the user to decide, with legal advice if they want certainty.
-- **What it is for here:** a single thermal image is not a GeoTIFF and has no exact place. The question is whether to show one, or to make temperature
-  files for a photogrammetry program, or both.
+- `tsdk/` is the port of DJI's Thermal SDK 1.8: temperatures and pictures in false colour from R-JPEG images, with nothing of DJI's needed. Its README says that
+  the results are the same as the SDK's, bit for bit. Its tests hold digests of the expected results, which a port to Rust can be checked against.
+- `mosaic.py` puts the images of a flight together into a GeoTIFF of temperatures. This is the part nearest to Geotiffy's goal.
+- `powf32.py` has tables from Arm's optimized-routines (MIT, or Apache-2.0 with the LLVM exception): if they are ported, `THIRD-PARTY.txt` names them.
+
+**To decide when it is planned:** what of it surveyors need here: opening a single thermal image, temperature files for a photogrammetry program, the mosaic
+of a flight, or only showing temperature orthophotos made elsewhere well (which needs no port).
 
 ## Request: a tag line
 
