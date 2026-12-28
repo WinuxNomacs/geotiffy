@@ -30,8 +30,10 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 7. ~~Height systems~~ ([plan and progress](#planning-height-systems), with the user's three decisions): done on 2026-12-27. Heights above the ellipsoid become heights above the
    sea, or back, for surfaces and points: the tool "Convert heights", `geotiffy heights` and `convert_heights`. Code: `heights.rs` and `heights/` in the core, `heights.rs`
    and `app/heights.rs` in the program, `heights.rs` in the Python package; tests: `core/tests/heights.rs`, `app/tests/heights.rs`, `command_line.rs`.
-8. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered.
-9. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning)): the route and waypoints of a KMZ with WPML, on the map and in 3D.
+8. Open DJI missions, read only ([request](#request-dji-missions-and-flight-planning), [plan](#plan-of-open-missions-2026-12-27) with the user's three decisions, not built yet):
+   the routes, waypoints and survey area of a KMZ with WPML, on the map and in 3D, and the lowest clearance above a surface. Before the folder of tiles since
+   2026-12-27, as the user's missions are here and it is planned.
+9. A folder of tiles as one layer, as large orthophotos and surfaces are often delivered. Not planned yet.
 10. The review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
@@ -46,6 +48,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **After the release**
 
+- Thermal images of DJI's drones as temperatures ([request](#request-thermal-images-of-djis-drones)), ported from the user's own `dji-thermal-cli`. Its place in the order is open.
+- Where a mission takes its photos, as estimated points along the routes (the user, 2026-12-27: "plan it for a future phase"). A mission says only the
+  distance or time between photos, not the places.
 - Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
 - Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
   ([what is known](#later-3d)). It goes early, as the other main result of photogrammetry.
@@ -1743,6 +1748,48 @@ is refused (`features/markup.rs`: "it holds no KML at its top").
 **Needed from the user:** for part 1, more missions if they can be made: one with heights above the takeoff point, one that follows the ground in
 real time, one of waypoints set by hand, and one from another app or drone. For part 2, the mission planner's repository and its licence. Missions hold
 real places: they stay in `data/`, and the tests write their own.
+
+### Plan of "Open missions" (2026-12-27)
+
+**The user's decisions:**
+
+1. **A route above the takeoff point** is placed in 3D at the file's reference takeoff point, and always says "assumes takeoff at the planned point".
+   Without such a point it is only on the map.
+2. **The lowest clearance above an open surface is part of this phase,** and its place on the map.
+3. **The places of the photos are for a later phase.** The setting for them is shown as text.
+
+**Design,** in three parts, each tested and merged:
+
+1. **The engine reads a mission.** A KMZ with `wpmz/waylines.wpml` opens as layers that are only read: "Routes" (a line for each, with its length worked out
+   by us, speed and what its heights count from), "Waypoints" (number, height, speed) and "Survey area" from the template. Heights above the ellipsoid
+   get a system of three dimensions, so that "Convert heights" and everything else that names heights works with them. A height mode that is not known is
+   said, and those heights are not used. A KMZ with a KML at its top opens as today. In `info`, Python and the window.
+2. **On the map and in 3D.** Heights of a mission are brought to what the surface below counts from, when the surface says so. When it does not, the user is
+   asked rather than a guess made. `realTimeFollowSurface` lies at its height above the surface that is open.
+3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
+   between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
+   safe: turns are flown as curves, and a route above the takeoff point moves with it.
+
+**Tests** write their own missions, with made-up places: each height mode, five routes, latitude first in `takeOffRefPoint`, a damaged zip, a file with too
+many waypoints, a DTD in the XML. Clearance is checked against a surface whose answer is known by hand.
+
+## Request: thermal images of DJI's drones
+
+The user's note (2026-12-27): they own the code of `dji-thermal-cli`, a Python project, and as much of it as needed can be ported to Rust. Not designed
+yet.
+
+**What it has** (read 2026-12-27): it turns R-JPEG images of the Matrice 4T into temperatures without DJI's SDK. The two files for that are short
+(`rjpeg.py` reads the image, `radiometry.py` works out the temperatures; 277 lines together) and use a table of 2.6 MB. Only the parts for pictures in false
+colour and for other cameras need the SDK, which has to stay out: one file to run, and its terms.
+
+**To settle first:**
+
+- **Its licence** is AGPL-3.0, and Geotiffy's is MIT or Apache-2.0. The user, as the owner, can give the ported code under Geotiffy's licence, and has to say so.
+- **The table was made by running DJI's SDK** over a grid of settings and keeping its results. The SDK's agreement (developer.dji.com/policies/eula, of
+  2017-12-12) forbids reverse engineering and derivative works of the SDK (3.2), and publishing evaluations of it. It does not speak of tables of
+  results, so whether this one may be in a public program is not clear. That is for the user to decide, with legal advice if they want certainty.
+- **What it is for here:** a single thermal image is not a GeoTIFF and has no exact place. The question is whether to show one, or to make temperature
+  files for a photogrammetry program, or both.
 
 ## Request: a tag line
 
