@@ -110,7 +110,9 @@ fn layers(mission: &Mission) -> Vec<Layer> {
         route.heights == HeightsFrom::Ellipsoid && has_some
     };
     let has_heights = mission.routes.iter().any(above_ellipsoid);
-    let mut layers = vec![
+    // From the bottom of the map up: a filled area over the routes would hide them.
+    let mut layers = Vec::from_iter(mission.plan.as_ref().and_then(survey_area));
+    layers.extend([
         Layer {
             name: "Routes",
             shapes: "lines",
@@ -123,8 +125,7 @@ fn layers(mission: &Mission) -> Vec<Layer> {
             has_heights,
             places: waypoints(mission),
         },
-    ];
-    layers.extend(mission.plan.as_ref().and_then(survey_area));
+    ]);
     layers.extend(mission.takeoff.map(|takeoff| {
         let mut place = Place::default();
         let height = takeoff.height.unwrap_or(f64::NAN);

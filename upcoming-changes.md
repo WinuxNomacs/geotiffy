@@ -1732,6 +1732,8 @@ is refused (`features/markup.rs`: "it holds no KML at its top").
 - The files hold the terrain they were planned with (`wpmz/res/dsm`), and its heights are above the ellipsoid too, though the GeoTIFF does not say so:
   the waypoints lie 18.5 m above it in the middle (median) where 20.5 m was planned, and 25.2 m where 28 m was. Taken for heights above the sea,
   they would be wrong by the height of the geoid.
+- **The height of the takeoff point can be wrong:** in 3 of the 46 different missions it is 0, 7.6 or 8.1 m, two of them with routes above 215 m. All three lack
+  `takeOffRefPointAGLHeight`, and every file with a likely height has it. So the height counts only together with that field.
 - `takeOffRefPoint` is latitude, longitude, height above the ellipsoid, in that order, while `coordinates` begins with the longitude. DJI says
   that it is only for reference: the drone counts from where it really takes off.
 - The drone (99) and cameras (88 and 89) of these files are not in the documentation's tables. The planner below knows them: Matrice 4E and 4T. A number
@@ -1760,8 +1762,10 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
   heights above the takeoff point only. So elements are found by their names without the namespace. No file made by DJI Fly is at hand.
 - **For "Plan flights":** `wpml.py` and `djifly.py` write missions, `terrain.py` follows the ground, `planning.py` and the files beside it lay out each kind of route,
   `air.py` places a route in the air. Its rule for importing fits ours: what it cannot fly again exactly is refused, with the reason.
-- **Its licence** is AGPL-3.0. As its owner the user can give what is ported under Geotiffy's licence. That is how their note is understood; to be
-  confirmed before code of it is ported.
+- **Porting is allowed** (the user, 2026-12-27), under Geotiffy's licence, though the planner itself is AGPL-3.0.
+- **What is ported becomes a Rust package of its own,** freely available and not only built into Geotiffy (the user, 2026-12-27): `crates/dji-mission`, with the name
+  `dji-mission`, free on crates.io on that day. It is published when the user says so. A package `wpml` with the same aim is there since 2026-11-22
+  (MIT or Apache-2.0, one version, 6 downloads, one author): too young to depend on, and ours rests on the user's tested planner.
 
 **Still of use, but nothing waits for it:** a mission made by DJI Fly, and one for a drone before the Matrice 4.
 
@@ -1776,7 +1780,8 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
 
 **Design,** in three parts, each tested and merged:
 
-1. **The engine reads a mission.** A KMZ with `wpmz/waylines.wpml` opens as layers that are only read: "Routes" (a line for each, with its length worked out
+1. **The engine reads a mission** (built on the branch `open-missions`, 2026-12-27: `crates/dji-mission`, `features/mission.rs`; tests in `core/tests/missions.rs` and
+   `dji-mission/tests`; the checks in the window and on Linux are next). A KMZ with `wpmz/waylines.wpml` opens as layers that are only read: "Routes" (a line for each, with its length worked out
    by us, speed and what its heights count from), "Waypoints" (number, height, speed) and "Survey area" from the template. Heights above the ellipsoid
    get a system of three dimensions, so that "Convert heights" and everything else that names heights works with them. A height mode that is not known is
    said, and those heights are not used. A KMZ with a KML at its top opens as today. In `info`, Python and the window.

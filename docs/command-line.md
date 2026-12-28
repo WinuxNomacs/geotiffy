@@ -120,7 +120,7 @@ instead of pixels, and has other fields. It is read whole:
 | Field | Meaning |
 |---|---|
 | `file`, `file_size` | Full path, and size in bytes, with the files that belong to a Shapefile |
-| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile`, `DXF`, `GeoPackage`, `KML`, `KMZ`, `GPX` or `CSV` |
+| `format` | `GeoJSON`, `GeoJSON lines`, `Shapefile`, `DXF`, `GeoPackage`, `KML`, `KMZ`, `DJI mission`, `GPX` or `CSV` |
 | `layer` | The name of the layer of a GeoPackage, KML, KMZ or GPX file, and `null` for other files |
 | `crs` | As above. DXF never names one |
 | `extent` | `west`, `south`, `east` and `north` of all that it holds, or `null` |
@@ -164,6 +164,21 @@ are `relativeToGround` stand on the ground in the 3D view of the window. Nothing
 ever fetched: links are only counted. Coordinates are in WGS 84. A place takes the colours, the width of lines and whether it is
 filled and outlined from its style in the same file (its own, or one that it names with `styleUrl`), which `picture` draws unless
 another style is given. More than 1 GB of KML, also inside a KMZ, is an error.
+
+A mission of a DJI drone (a KMZ with `wpmz/waylines.wpml` and no KML at its top, as DJI Pilot 2 and FlightHub 2 write) is read in the same way,
+and `format` is `DJI mission`. Its layers, those that it has:
+
+| Layer | What it holds, and its columns |
+|---|---|
+| `Routes` | A line for each route: `name`, `waypoints` (how many), `length` in metres on the ground (worked out from the waypoints), `lowest height`, `highest height`, `height from`, `speed` in m/s, `photos` (how often), `drone` |
+| `Waypoints` | A point for each: `route`, `number`, `height`, `height from`, `speed` |
+| `Survey area` | The outline, or the line that a strip follows: `name`, `kind` (as DJI calls it, such as `mapping2d`), `overlap along` and `overlap across` in percent |
+| `Takeoff point` | The planned one: `name`, and `height` and `height from` when the file has a height that can be trusted |
+
+Heights are in metres, and `height from` says what they count from: `the ellipsoid`, `the takeoff point`, `the ground`, or `unknown:` and DJI's name.
+Only those from the ellipsoid are the heights of the layer, whose coordinate system then says so (EPSG:4979); [`heights`](#heights) makes heights
+above the sea of them. Those from the takeoff point are only in the columns, since the drone counts from where it really takes off. A
+mission is only read: Geotiffy never changes one.
 
 The pictures that a KML or KMZ lays on the ground (`GroundOverlay`) are its rasters, named after the overlay or else its picture, and
 read as those of a GeoPackage: only read, in WGS 84, placed by their `LatLonBox` and turned by its `rotation`. A picture is a PNG, JPEG

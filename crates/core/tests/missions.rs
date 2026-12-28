@@ -100,9 +100,9 @@ fn a_mission_has_its_routes_waypoints_area_and_takeoff_point_as_layers() {
     assert_eq!(
         layers,
         [
+            ("Survey area", "polygons", Some(1), Some(4326)),
             ("Routes", "lines", Some(2), Some(4979)),
             ("Waypoints", "points", Some(5), Some(4979)),
-            ("Survey area", "polygons", Some(1), Some(4326)),
             ("Takeoff point", "points", Some(1), Some(4979)),
         ]
     );

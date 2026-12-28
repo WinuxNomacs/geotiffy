@@ -8291,3 +8291,40 @@ fn heights_counts_those_of_points_from_the_sea_in_a_column_or_in_the_points() {
     };
     assert!((top - (200.0 - 45.9428 / 0.3048)).abs() < 0.01, "{top}");
 }
+
+#[test]
+fn info_lists_the_layers_of_a_mission_and_says_what_the_heights_of_a_route_count_from() {
+    let folder = tempfile::tempdir().unwrap();
+    let flight = folder.path().join("flight.kmz");
+    let place = |index: u32, x: f64| {
+        format!(
+            "<Placemark><Point><coordinates>{x},47.25</coordinates></Point><w:index>{index}</w:index>\
+             <w:executeHeight>640.5</w:executeHeight></Placemark>"
+        )
+    };
+    let routes = format!(
+        "<kml xmlns:w=\"http://www.dji.com/wpmz/1.0.6\"><Document><Folder>\
+         <w:executeHeightMode>WGS84</w:executeHeightMode>{}{}</Folder></Document></kml>",
+        place(0, 11.5),
+        place(1, 11.501)
+    );
+    test_files::write_zip(&flight, &[("wpmz/waylines.wpml", routes.as_bytes())]);
+    let info = |more: &[&str]| {
+        let output = (geotiffy().arg("info").arg(&flight).args(more))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0));
+        stdout(&output)
+    };
+    let found: Value = serde_json::from_str(&info(&["--json"])).unwrap();
+    assert_eq!(found["format"], "DJI mission");
+    let names: Vec<_> = (found["layers"].as_array().unwrap().iter())
+        .map(|layer| layer["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Routes", "Waypoints"]);
+    let routes = info(&["--layer", "Routes"]);
+    assert!(
+        routes.contains("WGS 84 (EPSG:4979), heights above the ellipsoid"),
+        "{routes}"
+    );
+}

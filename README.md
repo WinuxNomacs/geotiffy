@@ -113,6 +113,9 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   waypoints, routes, tracks and track points of a GPX. A KML's places start in the colours and widths of its own styles ("As the file
   says" in the panel "Style"), and the pictures it lays on the ground are read-only rasters, placed and turned as it says. Nothing is
   ever fetched: links and web addresses are counted or refused, and a picture is read only from inside the KMZ or beside the KML.
+- Missions of DJI's drones, the KMZ files of DJI Pilot 2 and FlightHub 2, open with their routes, waypoints, survey area and planned takeoff
+  point as layers. Each route says what its heights count from: the ellipsoid, the takeoff point or the ground. Missions are only read, never
+  changed. The reader is a Rust package of its own, [`crates/dji-mission`](crates/dji-mission).
 - A CSV or TXT file with coordinates becomes a layer of points, one for each row, with its other columns as theirs. The dialog "Points
   from a table" shows its first rows and what was guessed: what stands between the fields, the decimal mark, whether the first row names
   the columns, and the columns of easting, northing and height. Without names to go by, it takes the columns whose points fall on the
