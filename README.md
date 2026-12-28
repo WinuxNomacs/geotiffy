@@ -215,6 +215,8 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   the mean difference, the standard deviation, the RMSE and the largest, and what may be wrong, such as a shift by the height of the
   geoid, feet against metres or a tilt. Each point is drawn in the colour of its difference, over the map and the ground in 3D, and the
   table of them, from the largest difference down, goes to each and saves as CSV. "Save the report" writes it in one HTML file, which says whether the largest RMSE allowed is met.
+- "Clearance of routes" says how close each route of a drone mission comes to a surface, and where: measured along the whole route, since the
+  ground can rise between two waypoints. The place is marked on the map, and what could not be checked is told. It checks the plan, not the flight.
 - "Convert heights" counts the heights of a surface, or of points in their shapes or in a column, from something else: from the ellipsoid, as
   satellite receivers give them, to the sea, by EGM2008, EGM96 or the model of a country, or back. The new file names what they count
   from. "Check accuracy", "Compare two surveys", "Check against points" and "Cut and fill" warn when two files name different heights,
@@ -402,6 +404,7 @@ geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights 
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill
 geotiffy sample surface.tif survey.csv     # the surface at surveyed points: how far it lies from them, and what may be wrong
 geotiffy heights surface.tif above-sea.tif --from ellipsoid --to EGM2008   # heights above the sea, or by the model of a country
+geotiffy clearance surface.tif flight.kmz   # how close the routes of a drone mission come to the ground, and where
 geotiffy sample surface.tif survey.csv --allowed 0.05 --report check.html   # and a report to send, which says whether the RMSE is within that
 geotiffy compare old.tif new.tif --tolerance 0.02     # whether two files hold the same, and how far they lie apart
 geotiffy validate elevation.tif        # finds damaged parts

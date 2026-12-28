@@ -22,6 +22,7 @@ __all__ = [
     "calculate",
     "change_areas",
     "check_shapes",
+    "clearance",
     "colours",
     "compare",
     "contours",

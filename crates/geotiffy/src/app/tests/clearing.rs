@@ -9,7 +9,7 @@ const TOOL: &str = "Clearance of routes";
 const GROUND: &str = "The ground counts from:";
 
 /// The hills with the layers of a mission that flies over them from west to east, and the tool open.
-fn mission(mode: &str) -> (TempDir, PathBuf, Window) {
+pub(super) fn mission(mode: &str) -> (TempDir, PathBuf, Window) {
     let (folder, path) = hills();
     let file = folder.path().join("flight.kmz");
     write_mission(&file, mode);

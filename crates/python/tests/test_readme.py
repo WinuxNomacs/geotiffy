@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import add_raster_to_geopackage, names, write_geopackage, write_polygons
+from conftest import add_raster_to_geopackage, names, write_geopackage, write_mission, write_polygons
 
 import geotiffy
 
@@ -41,6 +41,7 @@ def folder(tmp_path, monkeypatch, surface):
     rows = ["nr;x;y;z", "1;391500,5;5817500;61,5", "2;392500;5818000;60", "3;;5818500;59", "4;393500;5818500;62"]
     (tmp_path / "survey.csv").write_text("\n".join(rows) + "\n")
     write_geopackage(tmp_path / "site.gpkg", {"roads": [(13.4, 52.5, "A1")], "fields": [(13.5, 52.5, "south")]})
+    write_mission(tmp_path / "flight.kmz", (13.405, 52.5, 300), (13.41, 52.5, 310))
     # A raster of it, with a picture of the ground as its one tile.
     tile = geotiffy.open(tmp_path / "ground.tif")
     tile.save_picture(tmp_path / "tile.png", (256, 256))

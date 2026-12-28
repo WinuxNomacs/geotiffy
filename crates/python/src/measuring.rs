@@ -581,30 +581,32 @@ pub fn clearance(
             said,
             models: &models,
         };
-        let more = |problem: ClearanceProblem| match &problem {
-            ClearanceProblem::Heights(HeightsProblem::NotSaid) => {
-                geotiffy_core::Error::new(format!("{problem}. Say it with heights_from"))
-            }
-            ClearanceProblem::Heights(HeightsProblem::Missing(_)) => {
-                geotiffy_core::Error::new(format!("{problem}. download=True gets it"))
-            }
-            ClearanceProblem::Heights(_) => geotiffy_core::Error::new(problem.to_string()),
-            ClearanceProblem::Other(error) => error.clone(),
-        };
         job::run(progress, |on_progress| {
-            match placed.clearance(&asked, on_progress) {
-                Err(ClearanceProblem::Heights(HeightsProblem::Missing(missing))) if download => {
-                    let web = Web::new(None);
-                    for model in missing {
-                        models.download(model, &web, on_progress)?;
-                    }
-                    placed.clearance(&asked, on_progress)
+            let mut found = placed.clearance(&asked, on_progress);
+            if let Err(ClearanceProblem::Heights(HeightsProblem::Missing(missing))) = &found
+                && download
+            {
+                let web = Web::new(None);
+                for model in missing {
+                    models.download(model, &web, on_progress)?;
                 }
-                found => found,
+                found = placed.clearance(&asked, on_progress);
             }
-            .map_err(more)
+            match found {
+                Err(ClearanceProblem::Other(error)) => Err(error),
+                Err(ClearanceProblem::Heights(problem)) => Ok(Err(problem)),
+                Ok(found) => Ok(Ok(found)),
+            }
         })
     })??;
+    let found = found.map_err(|problem| {
+        let more = match problem {
+            HeightsProblem::NotSaid => ". Say it with heights_from",
+            HeightsProblem::Missing(_) => ". download=True gets it",
+            HeightsProblem::NoWay(_) => "",
+        };
+        Error::new_err(format!("{}{more}", ClearanceProblem::Heights(problem)))
+    })?;
     let routes = found.routes.iter().map(|route| ClearRoute {
         name: route.name.to_string(),
         clearance: route.lowest.map(|it| it.clearance),

@@ -1796,6 +1796,8 @@ of testing, and much of its design is to be used for "Plan flights". Read at 2.2
 3. **Clearance.** The lowest height of each route above a surface, measured along the whole line and not only at the waypoints, since the ground can rise
    between two. Where the surface has no data it says how much of the route was not checked. It is a check of the plan, not a promise that a flight is
    safe: turns are flown as curves, and a route above the takeoff point moves with it.
+   Built on the branch `clearance` (2026-12-28): `clearance.rs` in the core, `geotiffy clearance`, the tool "Clearance of routes" in the panel "Analyse"
+   (`app/clearing.rs`), `Raster.clearance` in Python. Left: the full runs on Windows and Linux, the real window, and the merge.
 
 **Tests** write their own missions, with made-up places: each height mode, five routes, latitude first in `takeOffRefPoint`, a damaged zip, a file with too
 many waypoints, a DTD in the XML. Clearance is checked against a surface whose answer is known by hand.
