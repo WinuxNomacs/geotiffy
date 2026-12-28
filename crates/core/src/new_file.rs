@@ -85,6 +85,16 @@ impl NewFile {
                 continue;
             };
             for source in sources {
+                // A folder of tiles that are read as one raster.
+                let is_tile = || {
+                    fs::canonicalize(source)
+                        .is_ok_and(|source| source.is_dir() && existing.starts_with(source))
+                };
+                if file == result && is_tile() {
+                    return Err(Error::new(
+                        "it lies in the folder of tiles being read, and may be one of them",
+                    ));
+                }
                 if fs::canonicalize(source).is_ok_and(|source| source == existing) {
                     return Err(Error::new(match file == result {
                         true => "it is the file being read".to_owned(),

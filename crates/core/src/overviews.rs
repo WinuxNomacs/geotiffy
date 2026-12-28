@@ -1,4 +1,4 @@
-use std::ffi::c_int;
+use std::ffi::{CStr, c_int};
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::job::{OnProgress, Watcher, watch};
 use crate::new_file::{NewFile, with_suffix};
 use crate::raster::Raster;
+use crate::tiled::MASK_OVERVIEWS;
 
 /// From this many pixels on, showing a whole raster without overviews takes a second or more.
 const MANY_PIXELS: usize = 50_000_000;
@@ -75,6 +76,11 @@ impl Raster {
     pub fn has_old_overviews(&self) -> bool {
         let changed = |path: &Path| fs::metadata(path).and_then(|about| about.modified()).ok();
         let path = &self.info().path;
+        if let Some(tiled) = self.tiled() {
+            // Those of other tiles are not used at all.
+            return !self.needs_overviews()
+                && changed(&tiled.overviews()).is_some_and(|time| tiled.is_newer_than(time));
+        }
         match (changed(&with_suffix(path, ".ovr")), changed(path)) {
             // Those of a GeoPackage are inside it.
             _ if self.info().layer.is_some() => false,
@@ -113,13 +119,28 @@ impl Raster {
         }
 
         let most = info.file_size.max(ALWAYS_ALLOWED);
-        let beside = NewFile::create(&with_suffix(&info.path, ".ovr"), &[&info.path], replace);
+        let place = match self.tiled() {
+            Some(tiled) => tiled.overviews(),
+            None => with_suffix(&info.path, ".ovr"),
+        };
+        // Those of tiles that have changed since are of no use to anyone.
+        let replace = replace || self.tiled().is_some() && self.info().bands[0].overviews == 0;
+        let sources: &[&Path] = match self.tiled() {
+            Some(_) => &[],
+            None => &[&info.path],
+        };
+        let beside = NewFile::create(&place, sources, replace);
         let reason = match beside {
             Ok(new) => {
                 // Overviews are named after what they belong to, so the tie takes the name of the raster.
                 let tie = new.path().with_extension("");
                 match self.build(&tie, most, on_progress) {
-                    Ok(()) => return Ok(NewOverviews(Place::Beside(new))),
+                    Ok(()) => {
+                        if let Some(tiled) = self.tiled() {
+                            tiled.sign(new.path())?;
+                        }
+                        return Ok(NewOverviews(Place::Beside(new)));
+                    }
                     // Another disk may have room.
                     Err(Failure::Writing(reason)) => reason,
                     Err(Failure::Other(error)) => return Err(error),
@@ -127,7 +148,7 @@ impl Raster {
             }
             Err(reason) => reason,
         };
-        if with_suffix(&info.path, ".ovr").exists() && !replace {
+        if place.exists() && !replace {
             return Err(reason.context("cannot keep the overviews"));
         }
         let folder = tempfile::Builder::new()
@@ -136,11 +157,17 @@ impl Raster {
             .map_err(|error| Error::new(format!("cannot write temporary files: {error}")))?;
         let tie = folder.path().join("raster");
         match self.build(&tie, most, on_progress) {
-            Ok(()) => Ok(NewOverviews(Place::Temporary(TemporaryOverviews {
-                _folder: folder,
-                tie,
-                reason,
-            }))),
+            Ok(()) => {
+                let tie = match self.tiled() {
+                    Some(tiled) => tiled.with_levels(&with_suffix(&tie, ".ovr"), folder.path())?,
+                    None => tie,
+                };
+                Ok(NewOverviews(Place::Temporary(TemporaryOverviews {
+                    _folder: folder,
+                    tie,
+                    reason,
+                })))
+            }
             Err(Failure::Writing(error) | Failure::Other(error)) => Err(error),
         }
     }
@@ -155,30 +182,10 @@ impl Raster {
         most: u64,
         on_progress: OnProgress,
     ) -> std::result::Result<(), Failure> {
-        let info = self.info();
         // Before the raster is opened through the tie, which is when GDAL decides how many threads decode it.
         let _threads = leave_one_processor();
-        let driver = DriverManager::get_driver_by_name("VRT").map_err(Error::from)?;
-        self.dataset()
-            .create_copy(&driver, tie, &Default::default())
-            .and_then(Dataset::close)
-            .map_err(|error| Failure::Writing(error.into()))?;
-        let dataset = Dataset::open_ex(
-            tie,
-            DatasetOptions {
-                open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_RASTER,
-                allowed_drivers: Some(&["VRT"]),
-                ..Default::default()
-            },
-        )
-        .map_err(Error::from)?;
-
-        let longest = info.width.max(info.height);
-        let levels: Vec<c_int> = (1..30)
-            .map(|power| 1 << power)
-            .take_while(|&reduction| reduction == 2 || longest / reduction as usize >= SMALLEST)
-            .collect();
         // Between two classes lies no meaning, and GDAL cannot average complex numbers of every kind.
+        let info = self.info();
         let has_classes = (1..=info.bands.len()).any(|number| {
             self.band(number)
                 .is_ok_and(|band| band.color_table().is_some())
@@ -192,7 +199,63 @@ impl Raster {
             c"AVERAGE"
         };
         let options = self.overview_options()?;
+        let mut done = 0.0;
+        let mask = self.tiled().and_then(|tiled| tiled.mask());
+        if let Some(mask) = mask {
+            /// Of the work, since it is one band that is hardly ever read from the tiles' pixels.
+            const SHARE: f64 = 0.2;
+            let tie_of_mask = with_suffix(tie, ".mask");
+            copy_of(mask, &tie_of_mask)?;
+            let mut options = CslStringList::new();
+            options
+                .set_name_value("BIGTIFF", "IF_SAFER")
+                .map_err(Error::from)?;
+            options
+                .set_name_value("COMPRESS", "DEFLATE")
+                .map_err(Error::from)?;
+            let mut part = |of_part: f64| on_progress(of_part * SHARE);
+            self.regenerate(&tie_of_mask, method, &options, most, &mut part)?;
+            let overviews = with_suffix(&with_suffix(tie, ".ovr"), MASK_OVERVIEWS);
+            fs::rename(with_suffix(&tie_of_mask, ".ovr"), overviews)
+                .and_then(|()| fs::remove_file(&tie_of_mask))
+                .map_err(|error| Failure::Writing(Error::new(error.to_string())))?;
+            done = SHARE;
+        }
+        match self.tiled() {
+            // A copy of one with overviews would name them too.
+            Some(tiled) => copy_of(tiled.plain(), tie)?,
+            None => {
+                let driver = DriverManager::get_driver_by_name("VRT").map_err(Error::from)?;
+                self.dataset()
+                    .create_copy(&driver, tie, &Default::default())
+                    .and_then(Dataset::close)
+                    .map_err(|error| Failure::Writing(error.into()))?;
+            }
+        }
+        let mut rest = |of_rest: f64| on_progress(done + of_rest * (1.0 - done));
+        self.regenerate(tie, method, &options, most, &mut rest)
+    }
 
+    /// Has GDAL write the overviews of the file at `tie` beside it.
+    fn regenerate(
+        &self,
+        tie: &Path,
+        method: &CStr,
+        options: &CslStringList,
+        most: u64,
+        on_progress: OnProgress,
+    ) -> std::result::Result<(), Failure> {
+        let dataset = Dataset::open_ex(
+            tie,
+            DatasetOptions {
+                open_flags: GdalOpenFlags::GDAL_OF_UPDATE | GdalOpenFlags::GDAL_OF_RASTER,
+                allowed_drivers: Some(&["VRT"]),
+                ..Default::default()
+            },
+        )
+        .map_err(Error::from)?;
+
+        let levels = reductions((self.info().width, self.info().height));
         let overviews = with_suffix(tie, ".ovr");
         let mut is_too_large = false;
         let mut check = |done: f64| {
@@ -269,6 +332,20 @@ impl Raster {
         }
         Ok(options)
     }
+}
+
+/// How many times smaller each overview is.
+pub(crate) fn reductions((width, height): (usize, usize)) -> Vec<c_int> {
+    let longest = width.max(height);
+    (1..30)
+        .map(|power| 1 << power)
+        .take_while(|&reduction| reduction == 2 || longest / reduction as usize >= SMALLEST)
+        .collect()
+}
+
+fn copy_of(file: &Path, copy: &Path) -> std::result::Result<(), Failure> {
+    (fs::copy(file, copy).map(drop))
+        .map_err(|error| Failure::Writing(Error::new(error.to_string())))
 }
 
 /// Whether trying again on another disk can help.

@@ -63,6 +63,7 @@ mod shape_tools;
 mod styling;
 mod surveyed;
 mod terrain;
+mod tiled;
 mod triangles_and_interpolation;
 mod viewshed;
 mod volumes;

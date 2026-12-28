@@ -22,6 +22,7 @@ use crate::overviews::TemporaryOverviews;
 use crate::package::{self, FileRaster};
 use crate::placed::Affine;
 use crate::relief::Ground;
+use crate::tiled::TiledRaster;
 
 /// The most pixels one read returns. Larger areas are read in parts, or at a lower resolution.
 pub const MAX_PIXELS_PER_READ: usize = 64 * 1024 * 1024;
@@ -62,6 +63,8 @@ pub struct Raster {
     _beneath: Option<Dataset>,
     /// It is computed from the pixels around each, so it is read reduced only from a level of its own, one to one.
     reads_by_level: bool,
+    /// The files it is made of, when it is a folder of tiles.
+    tiled: Option<TiledRaster>,
 }
 
 /// What a raster file says about itself.
@@ -232,6 +235,7 @@ impl Raster {
             tie: None,
             _beneath: None,
             reads_by_level: false,
+            tiled: None,
         }
     }
 
@@ -247,14 +251,37 @@ impl Raster {
     /// Opens a GeoTIFF, PNG, JPEG, WebP, JPEG 2000, JPEG XL, ERDAS Imagine or ASCII grid file, whatever its name is,
     /// SRTM heights (`.hgt`), XYZ text whose points lie on a grid (`.xyz`), map tiles in an MBTiles file (`.mbtiles`), or the only raster of a GeoPackage. Reads its
     /// description, not its pixels, but for the text, which is read through to find its grid.
+    ///
+    /// A folder is opened as one raster made of those in it, as [`TiledRaster::of_folder`] says.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Raster::open_layer(path, None)
+    }
+
+    /// The files it is made of, when it is a folder of tiles that count as one raster.
+    pub fn tiled(&self) -> Option<&TiledRaster> {
+        self.tiled.as_ref()
+    }
+
+    /// Opens the same raster once more, as each thread that reads one needs its own.
+    pub(crate) fn again(&self) -> Result<Raster> {
+        match (&self.tiled, &self.tie) {
+            (Some(tiled), None) => tiled.open(),
+            (Some(tiled), Some(tie)) => open_tiled(tie, tiled),
+            (None, tie @ Some(_)) => Raster::open_at(&self.info.path, tie.as_deref()),
+            (None, None) if self.info.format == COMPUTED => {
+                open_computed(&self.info.path, self.reads_by_level)
+            }
+            (None, None) => Raster::open_layer(&self.info.path, self.info.layer.as_deref()),
+        }
     }
 
     /// Opens one raster of a file by its name, or without a name the only one it has. Only a GeoPackage holds several,
     /// and is only read.
     pub fn open_layer(path: impl AsRef<Path>, layer: Option<&str>) -> Result<Self> {
         let path = path.as_ref();
+        if layer.is_none() && path.is_dir() {
+            return TiledRaster::of_folder(path)?.open();
+        }
         open(path, layer)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
@@ -288,6 +315,9 @@ impl Raster {
         let Some(tie) = tie else {
             return Raster::open(path);
         };
+        if path.is_dir() {
+            return TiledRaster::of_folder(path)?.open_at(tie);
+        }
         open_tied(path, tie)
             .map_err(|error| error.context(format_args!("cannot open {}", path.display())))
     }
@@ -624,6 +654,9 @@ fn open_decoded(path: &Path, file_size: u64) -> Result<Option<Raster>> {
 /// What [`RasterInfo::format`] says of a raster that a file of GDAL computes.
 pub(crate) const COMPUTED: &str = "computed";
 
+/// What [`RasterInfo::format`] says of a folder of tiles.
+const TILES: &str = "tiles";
+
 /// A raster that a file of GDAL computes, which this program wrote. `reads_by_level` when each of its pixels is worked out from
 /// those around it.
 pub(crate) fn open_computed(path: &Path, reads_by_level: bool) -> Result<Raster> {
@@ -638,6 +671,25 @@ pub(crate) fn open_computed(path: &Path, reads_by_level: bool) -> Result<Raster>
     let info = describe(&dataset, path.to_owned(), COMPUTED, 0)?;
     Ok(Raster {
         reads_by_level,
+        ..Raster::new(dataset, info)
+    })
+}
+
+/// Tiles that count as one raster. `path` is a file this program wrote over them.
+pub(crate) fn open_tiled(path: &Path, tiled: &TiledRaster) -> Result<Raster> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+            allowed_drivers: Some(&["VRT"]),
+            ..Default::default()
+        },
+    )?;
+    let folder = tiled.folder().to_owned();
+    let mut info = describe(&dataset, folder, TILES, tiled.file_size())?;
+    tiled.complete(&mut info);
+    Ok(Raster {
+        tiled: Some(tiled.clone()),
         ..Raster::new(dataset, info)
     })
 }
