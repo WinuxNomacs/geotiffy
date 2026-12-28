@@ -194,9 +194,7 @@ def test_the_pictures_of_a_kmz_are_rasters_that_are_only_read(tmp_path):
 
 def test_a_mission_of_a_drone_has_its_routes_and_waypoints_as_layers(tmp_path):
     flight = tmp_path / "flight.kmz"
-    place = (
-        "<Placemark><Point><coordinates>11.5,47.25</coordinates></Point><w:executeHeight>{}</w:executeHeight></Placemark>"
-    )
+    place = "<Placemark><Point><coordinates>11.5,47.25</coordinates></Point><w:executeHeight>{}</w:executeHeight></Placemark>"
     routes = (
         '<kml xmlns:w="http://www.dji.com/wpmz/1.0.6"><Document><Folder>'
         "<w:executeHeightMode>relativeToStartPoint</w:executeHeightMode>"
