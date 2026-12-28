@@ -709,6 +709,79 @@ fn profile_gives_the_values_along_a_line() {
 }
 
 #[test]
+fn clearance_says_how_far_the_routes_of_a_mission_are_above_a_surface() {
+    let (folder, path) = sample("sample.tif");
+    // The sample holds (3x + 7y) / 4 in pixel x, y. The route goes from pixel 5, 4 to 25, 4, 100 m above the ellipsoid.
+    let ends = [(500055.0, 4982955.0), (500255.0, 4982955.0)];
+    let map = geotiffy_core::Raster::open(&path).unwrap();
+    let map = map.info().crs.clone().unwrap();
+    let degrees = geotiffy_core::Crs::from_epsg(4326).unwrap();
+    let places = geotiffy_core::convert_points(&map, &degrees, &ends).unwrap();
+    let waypoints: String = (places.iter().flatten())
+        .map(|(x, y)| {
+            format!(
+                "<Placemark><Point><coordinates>{x},{y}</coordinates></Point>\
+                 <wpml:executeHeight>100</wpml:executeHeight></Placemark>"
+            )
+        })
+        .collect();
+    let mission = folder.path().join("flight.kmz");
+    let routes = format!(
+        "<kml xmlns=\"http://www.opengis.net/kml/2.2\" xmlns:wpml=\"http://www.dji.com/wpmz/1.0.6\"><Document><Folder>\
+         <wpml:waylineId>0</wpml:waylineId><wpml:executeHeightMode>WGS84</wpml:executeHeightMode>{waypoints}</Folder>\
+         </Document></kml>"
+    );
+    test_files::write_zip(&mission, &[("wpmz/waylines.wpml", routes.as_bytes())]);
+    let ask = |more: &[&str]| {
+        let mut command = geotiffy();
+        command.arg("clearance").arg(&path).arg(&mission).args(more);
+        let output = command.output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (code, _, errors) = ask(&[]);
+    assert_eq!(code, Some(1));
+    assert_eq!(
+        errors.trim_end(),
+        "error: the clearance is not known: nothing says what the heights of the ground count from. Say it with \
+         --surface-heights"
+    );
+    let said = "--surface-heights=ellipsoid";
+    let (code, text, errors) = ask(&[said]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(text.contains("Route 1             74.25 m"), "{text}");
+    assert!(!text.contains("not checked"), "{text}");
+    let (_, csv, _) = ask(&[said, "--csv"]);
+    assert!(
+        csv.starts_with(
+            "name,lowest clearance,x,y,along,height,ground,length,without ground,without height\nRoute 1,74.25,"
+        ),
+        "{csv}"
+    );
+    let found: Value = serde_json::from_str(&ask(&[said, "--json"]).1).unwrap();
+    assert_eq!(found["layer"], "Routes");
+    assert_eq!(
+        (&found["in_metres"], &found["notes"]),
+        (&json!(true), &json!([]))
+    );
+    let route = &found["routes"][0];
+    let near = |value: &Value, expected: f64| {
+        let found = value.as_f64().unwrap();
+        assert!((found - expected).abs() < 0.01, "{found}, not {expected}");
+    };
+    near(&route["lowest"]["clearance"], 74.25);
+    near(&route["lowest"]["ground"], 25.75);
+    near(&route["lowest"]["height"], 100.0);
+    near(&route["lowest"]["y"], 4982955.0);
+    // The first place in pixel 25, which begins at 500250.
+    assert!((500250.0..500255.0).contains(&route["lowest"]["x"].as_f64().unwrap()));
+    assert_eq!(route["without_ground"], 0.0);
+    let (code, _, errors) = ask(&["--layer=Waypoints", said]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("it has no lines"), "{errors}");
+}
+
+#[test]
 fn sample_checks_a_surface_against_surveyed_points() {
     let (folder, path) = sample("sample.tif");
     // The sample holds (3x + 7y) / 4 at the middle of pixel x, y, so between middles it is exact.

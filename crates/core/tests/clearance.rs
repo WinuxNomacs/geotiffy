@@ -249,6 +249,49 @@ fn lines_of_a_kml_above_the_ground_go_straight_between_corners_that_stand_on_it(
 }
 
 #[test]
+fn other_lines_wait_for_an_answer_too_when_they_name_their_heights_and_else_say_what_is_taken_for_granted()
+ {
+    let folder = tempfile::tempdir().unwrap();
+    let surface = folder.path().join("silent.tif");
+    write_surface(&surface, "EPSG:4326", "", wall);
+    let mut go_on = |_: f64| ControlFlow::Continue(());
+    let path = folder.path().join("wire.gpkg");
+    let driver = gdal::DriverManager::get_driver_by_name("GPKG").unwrap();
+    use gdal::vector::LayerAccess;
+    let mut dataset = driver.create_vector_only(&path).unwrap();
+    let degrees = gdal::spatial_ref::SpatialRef::from_epsg(4979).unwrap();
+    {
+        let layer = dataset
+            .create_layer(gdal::vector::LayerOptions {
+                name: "wires",
+                srs: Some(&degrees),
+                ty: gdal::vector::OGRwkbGeometryType::wkbLineString25D,
+                options: None,
+            })
+            .unwrap();
+        let line = "LINESTRING Z (11.50022 47.25055 650, 11.5012 47.25055 660)";
+        let line = gdal::vector::Geometry::from_wkt(line).unwrap();
+        let mut feature = gdal::vector::Feature::new(layer.defn()).unwrap();
+        feature.set_geometry(line).unwrap();
+        feature.create(&layer).unwrap();
+    }
+    dataset.close().unwrap();
+    let named = Features::open(&path, &mut go_on).unwrap();
+    let asked = clearance(&named, &surface, None, None).unwrap_err();
+    assert_eq!(asked, ClearanceProblem::Heights(HeightsProblem::NotSaid));
+
+    let path = folder.path().join("wire.kml");
+    let wire = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><LineString><altitudeMode>absolute</altitudeMode>\
+         <coordinates>11.50022,47.25055,650 11.5012,47.25055,660</coordinates></LineString></Placemark></kml>";
+    std::fs::write(&path, wire).unwrap();
+    let silent = Features::open(&path, &mut go_on).unwrap();
+    let found = clearance(&silent, &surface, None, None).unwrap();
+    assert_eq!(&*found.routes[0].name, "Line 1");
+    assert_near(found.routes[0].lowest.unwrap().clearance, 25.0, 1e-6);
+    assert!(found.notes[0].contains("taken as the same"), "{found:?}");
+}
+
+#[test]
 fn a_layer_without_lines_and_work_that_is_stopped_are_errors_that_say_so() {
     let folder = tempfile::tempdir().unwrap();
     let surface = folder.path().join("wall.tif");

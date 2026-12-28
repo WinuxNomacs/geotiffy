@@ -13,7 +13,7 @@ use crate::over_surface::HeightsProblem;
 use crate::placed::PlacedRaster;
 use crate::relief::metres;
 use crate::ruler::Ruler;
-use crate::surveyed::{entry_text, name_column};
+use crate::surveyed::{column_called_name, entry_text};
 use crate::table::{Cell, Table};
 
 /// The most places at which the ground is looked at below all lines together. Beyond it they lie further apart than half a
@@ -235,7 +235,7 @@ impl PlacedRaster {
             }
         }
         let ruler = Ruler::new(map).or_else(|_| Ruler::new(None))?;
-        let names = name_column(lines);
+        let names = column_called_name(lines);
         let (mut routes, mut sides, mut in_metres) = (Vec::new(), Vec::new(), true);
         for feature in 0..lines.len() {
             let rings: Vec<(usize, usize)> = (lines.shapes_of(feature))

@@ -390,21 +390,23 @@ pub(crate) fn entry_text(entry: Entry<'_>) -> Arc<str> {
     }
 }
 
-/// The column that names each point or line: one called so, or else the first that holds text.
-pub(crate) fn name_column(features: &Features) -> Option<usize> {
+/// The column that names each point: one called so, or else the first that holds text.
+fn name_column(features: &Features) -> Option<usize> {
     let columns = &features.info().columns;
-    let called = |name: &str| {
-        (columns.iter()).position(|column| column.name.trim().eq_ignore_ascii_case(name))
-    };
     let first_text = || {
         columns
             .iter()
             .position(|column| column.holds == Holds::Text)
     };
-    NAME_COLUMNS
-        .into_iter()
-        .find_map(called)
-        .or_else(first_text)
+    column_called_name(features).or_else(first_text)
+}
+
+/// The column that is called so, or something alike.
+pub(crate) fn column_called_name(features: &Features) -> Option<usize> {
+    let columns = &features.info().columns;
+    NAME_COLUMNS.into_iter().find_map(|name| {
+        (columns.iter()).position(|column| column.name.trim().eq_ignore_ascii_case(name))
+    })
 }
 
 impl PlacedRaster {

@@ -189,6 +189,8 @@ check = surface.sample("survey.csv")                                 # the surfa
 print(check.names, check.differences, check.summary.rmse)
 for hint in check.hints:
     print(hint.text)                                                 # here: the surface has heights above the ellipsoid
+lowest = surface.clearance("flight.kmz").routes[0]                   # a route of a drone mission, checked against the surface
+print(lowest.clearance, lowest.place)                               # how close it comes to the ground, and where
 pond = surface.water((392500, 5818000))                              # the hollow that water from there runs down to, filled
 print(pond.spill_height, pond.outlet, pond.area, pond.volume)       # up to where it spills over
 visible = surface.viewshed((392500, 5818000), eye_height=10, as_far_as=500, seen="seen.tif")

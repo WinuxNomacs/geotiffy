@@ -24,6 +24,7 @@ mod columns;
 mod editing;
 mod markup;
 mod mission;
+pub use mission::layer_of_routes;
 mod points;
 mod recounting;
 mod table_writing;

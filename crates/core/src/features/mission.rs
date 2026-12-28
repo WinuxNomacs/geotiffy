@@ -21,6 +21,8 @@ const ASSUMES: &str = "assumes";
 const FROM: &str = "height from";
 const TAKEOFF_AS_PLANNED: &str = "takeoff at the planned point";
 
+const ROUTES: &str = "Routes";
+
 /// A layer of a mission.
 struct Layer {
     name: &'static str,
@@ -116,6 +118,14 @@ fn look(mission: &Mission, index: usize) -> Option<FileLook> {
     })
 }
 
+/// The layer of a file whose lines are flown: that of the routes of a mission. `None` for any other file.
+pub fn layer_of_routes(path: &Path) -> Result<Option<&'static str>> {
+    let Some(markup) = Markup::of(path) else {
+        return Ok(None);
+    };
+    Ok(read(path, markup)?.map(|_| ROUTES))
+}
+
 impl Features {
     /// Whether they are a layer of a mission of a drone.
     pub fn is_mission(&self) -> bool {
@@ -170,7 +180,7 @@ fn layers(mission: &Mission) -> Vec<Layer> {
     let mut layers = Vec::from_iter(mission.plan.as_ref().and_then(survey_area));
     layers.extend([
         Layer {
-            name: "Routes",
+            name: ROUTES,
             shapes: "lines",
             has_heights,
             places: routes(mission),

@@ -589,6 +589,16 @@ def sections(
     overwrite: bool,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
+def clearance(
+    raster: Raster,
+    band: int,
+    file: str,
+    layer: str | None,
+    crs: str | None,
+    heights_from: str | None,
+    download: bool,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
 def sample(
     raster: Raster,
     band: int,

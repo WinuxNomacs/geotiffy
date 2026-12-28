@@ -167,7 +167,7 @@ pub use features::{
     Column, ColumnSummary, DecimalMark, Entry, FeatureCorner, FeatureShape, Features, FileLayer,
     FileLook, GeometryKind, HeightsIn, Holds, MOST_COMMON, NewFeature, NumberSummary, PointTable,
     Separator, ShapeCorners, ShapeKind, TableColumn, TableGuess, TableLayout, TableReading,
-    TableSample, VectorEdit, VectorEdited, VectorEditing, VectorInfo,
+    TableSample, VectorEdit, VectorEdited, VectorEditing, VectorInfo, layer_of_routes,
 };
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,

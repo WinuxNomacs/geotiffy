@@ -12,6 +12,7 @@ use geotiffy_core::{
 
 use super::areas::Areas;
 use super::chart::{self, Line, MOST_LINES};
+use super::clearing::Clearing;
 use super::computing::{Chosen, Computing};
 use super::files::InUse;
 use super::flowing::Flowing;
@@ -40,6 +41,7 @@ enum Tool {
     Profile,
     Sections,
     Survey,
+    Clearance,
     Count,
     Zones,
     Volume,
@@ -71,10 +73,11 @@ enum Tool {
 
 impl Tool {
     /// As the list shows them.
-    const ALL: [Tool; 29] = [
+    const ALL: [Tool; 30] = [
         Tool::Volume,
         Tool::CutAndFill,
         Tool::Survey,
+        Tool::Clearance,
         Tool::Profile,
         Tool::Sections,
         Tool::Compare,
@@ -109,6 +112,7 @@ impl Tool {
             Tool::Volume
             | Tool::CutAndFill
             | Tool::Survey
+            | Tool::Clearance
             | Tool::Profile
             | Tool::Sections
             | Tool::Compare
@@ -139,6 +143,9 @@ impl Tool {
             Tool::Volume => "stockpile pile heap tonnes tons weight earthworks cubic amount",
             Tool::CutAndFill => {
                 "change difference dod dem of earthworks excavation progress two surveys before after volume"
+            }
+            Tool::Clearance => {
+                "drone uav flight mission waypoints height above ground agl altitude terrain collision obstacle kmz dji"
             }
             Tool::Survey => "accuracy control checkpoints gcp rmse error quality",
             Tool::Profile => "cross section elevation heights graph line of sight",
@@ -203,6 +210,7 @@ impl Tool {
             | Tool::Profile
             | Tool::Sections
             | Tool::Survey
+            | Tool::Clearance
             | Tool::Count
             | Tool::Zones
             | Tool::Volume
@@ -250,6 +258,7 @@ impl Tool {
             Tool::Profile => "Profile along a line",
             Tool::Sections => "Sections across a line",
             Tool::Survey => "Check against points",
+            Tool::Clearance => "Clearance of routes",
             Tool::Count => "Count values",
             Tool::Zones => "Zones",
             Tool::Volume => "Volume",
@@ -438,6 +447,9 @@ pub struct Analysing {
     pub viewing: Viewing,
     pub flowing: Flowing,
     pub surveying: Surveying,
+    pub clearing: Clearing,
+    /// How often models of the sea have been downloaded, and whether that is going on.
+    pub downloads: (u64, bool),
     pub computing: Computing,
     pub interpolating: Interpolating,
     pub pixeling: Pixeling,
@@ -476,6 +488,8 @@ impl Analysing {
             viewing: Viewing::new(),
             flowing: Flowing::new(),
             surveying: Surveying::new(),
+            clearing: Clearing::default(),
+            downloads: (0, false),
             computing: Computing::new(),
             interpolating: Interpolating::new(),
             pixeling: Pixeling::new(),
@@ -591,6 +605,11 @@ impl Analysing {
         self.tool == Tool::Survey
     }
 
+    /// Whether the tool in use measures how far routes are above a surface.
+    pub fn checks_routes(&self) -> bool {
+        self.tool == Tool::Clearance
+    }
+
     /// Whether the tool in use asks where water from a place goes, or what drains to one.
     pub fn asks_flow(&self) -> bool {
         self.tool == Tool::Flow && self.flowing.asks()
@@ -681,6 +700,7 @@ impl Analysing {
         self.viewing.forget(layer);
         self.flowing.forget(layer);
         self.surveying.forget(layer);
+        self.clearing.forget(layer);
         self.shaping.forget(layer);
     }
 
@@ -690,6 +710,7 @@ impl Analysing {
         self.viewing.stop();
         self.flowing.stop();
         self.surveying.stop();
+        self.clearing.stop();
         self.computing.making.stop();
         self.shaping.stop();
     }
@@ -702,6 +723,7 @@ impl Analysing {
             && self.viewing.is_idle()
             && self.flowing.is_idle()
             && self.surveying.is_idle()
+            && self.clearing.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
             && self.shaping.is_idle()
@@ -840,6 +862,18 @@ impl Analysing {
                     band: self.pick.band(raster),
                 };
                 (self.surveying).show(ui, subject, around.points, around.map, actions);
+            }
+            Tool::Clearance => {
+                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                let Some(raster) = self.chosen(rasters) else {
+                    return;
+                };
+                let subject = Subject {
+                    raster,
+                    band: self.pick.band(raster),
+                };
+                let (lines, downloads) = (around.lines, self.downloads);
+                (self.clearing).show(ui, subject, lines, around.map, downloads, actions);
             }
             Tool::Count | Tool::Zones | Tool::Volume => {
                 self.choose_source(ui, rasters);
@@ -1261,6 +1295,7 @@ impl Analysing {
                 }
                 Tool::Viewshed => "What the eye sees is drawn on the map, and its numbers are in the panel Analyse.",
                 Tool::Survey => "The points are drawn on the map in the colours of their differences, and their numbers are in the panel Analyse.",
+                Tool::Clearance => "Where each route comes closest to the ground is drawn on the map, and the numbers are in the panel Analyse.",
                 Tool::Flow if self.flowing.asks() => "The way of the water, or the land that drains to a place, is drawn on the map, and its numbers are in the panel Analyse.",
                 _ => "The tool in use makes a new file, which becomes a layer.",
             });
@@ -1388,6 +1423,8 @@ mod tests {
             ("stockpile", Tool::Volume),
             ("two surveys", Tool::CutAndFill),
             ("gcp", Tool::Survey),
+            ("drone mission", Tool::Clearance),
+            ("agl", Tool::Clearance),
             ("accuracy", Tool::Survey),
             ("cross sect", Tool::Sections),
             ("slope", Tool::Terrain),

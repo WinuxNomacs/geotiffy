@@ -370,6 +370,9 @@ impl App {
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
         }
+        if let Some(found) = self.clearance_shown() {
+            found.draw(&painter, window, placing, self.analysing.clearing.chosen);
+        }
         if let Some((found, chosen)) = self.sections_shown() {
             let colour = ui.visuals().selection.stroke.color;
             found.draw(&painter, (window, placing), chosen, colour);
@@ -554,6 +557,12 @@ impl App {
     pub(super) fn survey_shown(&self) -> Option<&super::surveying::Checked> {
         let checked = self.analysing.surveying.checked()?;
         (self.is_analysing() && self.analysing.checks_points()).then_some(&**checked)
+    }
+
+    /// Where routes come closest to a surface, while the tool for it is in use.
+    pub(super) fn clearance_shown(&self) -> Option<&super::clearing::Found> {
+        let found = self.analysing.clearing.found()?;
+        (self.is_analysing() && self.analysing.checks_routes()).then_some(found)
     }
 
     /// The sections across the line, with the one the chart shows, while the tool for them is in use.
