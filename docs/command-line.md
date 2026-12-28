@@ -6,6 +6,7 @@ geotiffy map.tif                         opens a file in the window, also a GeoJ
 geotiffy points.csv                      opens a table of points in the window, which asks how to read it
 geotiffy map.geotiffy                    opens a project in the window
 geotiffy info map.tif [--json]
+geotiffy info tiles/ [--json]            a folder of tiles is one raster, here and in every command that reads one
 geotiffy info points.csv [--columns EAST,NORTH[,HEIGHT]] [--separator ...] [--decimal ...] [--json]
 geotiffy stats map.tif [--histogram STEPS] [--values] [--json]
 geotiffy profile map.tif --line X,Y,X,Y... [--line-crs EPSG] [--band N] [--line-of-sight [--eye-height HEIGHT] [--target-height HEIGHT]] [--json | --csv]
@@ -92,14 +93,29 @@ known is `null`.
 Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, XYZ text whose points lie on a grid (`.xyz`), SRTM heights (`.hgt`), map tiles in an MBTiles file (`.mbtiles`), a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
 `picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change`, the picture of `picture` and the tiles of `tiles`.
 
+### A folder of tiles
+
+Large orthophotos and surfaces are often delivered as a folder of files that lie side by side. Wherever a command reads a raster, it takes
+such a folder too, and works as if the files were one: `geotiffy volume tiles/ ...`, `geotiffy convert tiles/ whole.tif`.
+
+- The files need the same pixel size on the same grid, the same bands and kind of numbers, and the same coordinate system. The largest
+  number of files that fit each other becomes the raster. The others are left out: a note on stderr names each with the reason, and
+  [`info`](#info) lists them.
+- Files directly in the folder count, up to 20,000, and not those of folders inside it. A gap between tiles has no data.
+- Where two overlap, the later one by name is seen, and the other where that has no data, as [`merge`](#merge) does it.
+- [`overviews`](#overviews) writes one file for all, `geotiffy-tiles.ovr`, into the folder. When tiles are added or changed it no longer counts,
+  and `overviews` replaces it.
+- The tiles are never changed: [`edit`](#edit) refuses a folder, so make one file of it with `convert` first. A result cannot take the place of a
+  file in the folder that is read.
+
 ## info
 
 What the file says about itself. Its pixels are not read.
 
 | Field | Meaning |
 |---|---|
-| `file`, `file_size` | Full path, and size in bytes |
-| `format` | `GeoTIFF`, `PNG`, `JPEG`, `WebP`, `JPEG 2000`, `JPEG XL`, `GeoTIFF with JPEG XL`, `ERDAS Imagine`, `ASCII grid`, `XYZ text`, `SRTM heights`, `MBTiles`, `GeoPackage`, `KML` or `KMZ` |
+| `file`, `file_size` | Full path, and size in bytes. Of a folder of tiles, the folder, and the size of all tiles |
+| `format` | `tiles` for a [folder of them](#a-folder-of-tiles), or `GeoTIFF`, `PNG`, `JPEG`, `WebP`, `JPEG 2000`, `JPEG XL`, `GeoTIFF with JPEG XL`, `ERDAS Imagine`, `ASCII grid`, `XYZ text`, `SRTM heights`, `MBTiles`, `GeoPackage`, `KML` or `KMZ` |
 | `layer` | The name of the raster of a GeoPackage or the picture of a KML or KMZ, and `null` for other files |
 | `width`, `height` | In pixels |
 | `compression` | Such as `DEFLATE`, or `null` for none |
@@ -109,6 +125,7 @@ What the file says about itself. Its pixels are not read.
 | `mask` | Whether a mask that is not a band marks pixels without data |
 | `metadata` | What else the file says, by name |
 | `made_by` | How the file was made, when the tool that made it was asked to record it ([below](#how-a-file-was-made)), or `null` |
+| `tiles` | Of a folder of tiles: `files`, their names, and `left_out`, the `file` and `reason` of each that does not fit. `null` for other files |
 
 `centre` holds the `longitude` and `latitude` in WGS 84, and the `accuracy` of their conversion: about how many metres they can
 be off, 0 when it is exact and `null` when it is not known. `missing_grid` is a correction grid that is not part of the
@@ -1870,6 +1887,9 @@ In JSON:
 Builds smaller copies of a file beside it (`map.tif.ovr`), so that programs show it quickly at every size. The file itself is
 not changed. `--overwrite` replaces those that are beside it already. Without it, that is an error. The window does this by itself
 for a file of 50 million pixels or more.
+
+For a [folder of tiles](#a-folder-of-tiles) it is one file in that folder, `geotiffy-tiles.ovr`, and a second one, `geotiffy-tiles.ovr.msk`, where
+a mask hides pixels.
 
 ## picture
 

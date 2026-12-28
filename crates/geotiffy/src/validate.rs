@@ -3,12 +3,13 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use geotiffy_core::{Check, Raster};
+use geotiffy_core::Check;
 use serde_json::{Value, json};
 
 use crate::output;
 use crate::progress::Progress;
 use crate::shapes;
+use crate::sources;
 use crate::table::HowToRead;
 
 #[derive(Args)]
@@ -42,7 +43,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         .into());
     }
     arguments.table.refuse_for(file)?;
-    let raster = Raster::open_layer(file, layer)?;
+    let raster = sources::open_layer(file, layer)?;
     let check = {
         let mut progress = Progress::new("Reading");
         raster.check(&mut |done| progress.update(done))?

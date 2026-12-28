@@ -5,12 +5,13 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{Crs, Filling, LEAST_DEPTH, Outlet, PlacedRaster, Raster, Water};
+use geotiffy_core::{Crs, Filling, LEAST_DEPTH, Outlet, PlacedRaster, Water};
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -67,7 +68,7 @@ pub(crate) fn place(text: &str) -> Result<(f64, f64), String> {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let map = match arguments.at_crs {
         Some(_) if raster.info().crs.is_none() => {
             return Err(

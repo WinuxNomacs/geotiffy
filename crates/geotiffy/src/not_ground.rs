@@ -5,14 +5,13 @@ use std::path::PathBuf;
 use std::slice;
 
 use clap::Args;
-use geotiffy_core::{
-    BareGround, GroundFilter, Raster, Standing, TakenOff, Task, Under, write_bare_ground,
-};
+use geotiffy_core::{BareGround, GroundFilter, Standing, TakenOff, Task, Under, write_bare_ground};
 
 use crate::compute::run;
 use crate::convert::Changes;
 use crate::output::{note_heights, print};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -108,11 +107,11 @@ pub fn run_not_ground(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
 }
 
 pub fn run_ground(arguments: &TakingOff) -> Result<(), Box<dyn Error>> {
-    let surface = Raster::open(&arguments.source)?;
+    let surface = sources::open(&arguments.source)?;
     let marks = arguments
         .not_ground
         .as_ref()
-        .map(Raster::open)
+        .map(sources::open)
         .transpose()?;
     note_heights(&surface, arguments.band);
     let standing = match &marks {

@@ -13,6 +13,7 @@ use crate::convert::{Changes, Place, refuse_features_options, warn_about};
 use crate::output::{note, note_heights};
 use crate::progress::Progress;
 use crate::shapes::{self, ForFeatures};
+use crate::sources;
 
 #[derive(Args)]
 pub struct Calculation {
@@ -268,7 +269,7 @@ fn open(sources: &[PathBuf]) -> geotiffy_core::Result<Vec<(String, Raster)>> {
     (sources.iter())
         .map(|file| {
             let name = file.file_stem().unwrap_or_default().to_string_lossy();
-            Ok((name.into_owned(), Raster::open(file)?))
+            Ok((name.into_owned(), sources::open(file)?))
         })
         .collect()
 }
@@ -351,7 +352,7 @@ pub fn polygonize(arguments: &Polygonizing) -> Result<(), Box<dyn Error>> {
         overwrite: arguments.overwrite,
         ..arguments.place.options()?
     };
-    let source = Raster::open(&arguments.source)?;
+    let source = sources::open(&arguments.source)?;
     let (band, result) = (arguments.band, &arguments.result);
     let mut progress = Progress::new("Drawing polygons");
     let made = write_polygons(&source, band, &how, result, &options, &mut |done| {

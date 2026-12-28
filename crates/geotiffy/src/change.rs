@@ -6,8 +6,7 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    ChangeReport, ChangedAreas, Changing, CutAndFill, MOST_POLYGONS, Raster, Shift,
-    write_change_areas,
+    ChangeReport, ChangedAreas, Changing, CutAndFill, MOST_POLYGONS, Shift, write_change_areas,
 };
 use serde_json::{Value, json};
 
@@ -15,6 +14,7 @@ use crate::convert::{polygons, wrong};
 use crate::lineup::describe;
 use crate::output::{self, Units, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Comparing {
@@ -69,8 +69,8 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
     if arguments.overwrite && arguments.areas.is_none() && arguments.report.is_none() {
         wrong("--overwrite is for the files of --areas and --report, and neither is given");
     }
-    let before = Raster::open(&arguments.before)?;
-    let after = Raster::open(&arguments.after)?;
+    let before = sources::open(&arguments.before)?;
+    let after = sources::open(&arguments.after)?;
     let (band, before_band) = (arguments.band, arguments.before_band);
     let ignore_below = arguments.ignore_below;
     let outlines = (arguments.polygons.as_ref())

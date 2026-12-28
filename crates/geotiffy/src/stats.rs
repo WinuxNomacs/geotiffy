@@ -3,11 +3,12 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{Counted, Histogram, Range, Raster, Statistics};
+use geotiffy_core::{Counted, Histogram, Range, Statistics};
 use serde_json::{Value, json};
 
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -35,7 +36,7 @@ struct Band {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open_layer(&arguments.file, arguments.layer.as_deref())?;
+    let raster = sources::open_layer(&arguments.file, arguments.layer.as_deref())?;
     let count = raster.info().bands.len();
     let mut bands = Vec::new();
     {

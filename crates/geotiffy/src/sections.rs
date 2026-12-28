@@ -12,6 +12,7 @@ use crate::convert::epsg;
 use crate::output::{self, number};
 use crate::profile::Corners;
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -54,7 +55,7 @@ pub struct Arguments {
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let rasters: Vec<Raster> = (arguments.files.iter())
-        .map(Raster::open)
+        .map(sources::open)
         .collect::<Result<_, _>>()?;
     let first = rasters[0].info();
     let map = match arguments.line_crs {

@@ -336,6 +336,11 @@ impl Editing {
                 info.format
             )));
         }
+        if raster.tiled().is_some() {
+            return Err(Error::new(
+                "a folder of tiles is only read: convert it to a GeoTIFF file, and edit that",
+            ));
+        }
         let mut nodata = info.bands.iter().filter_map(|band| band.nodata);
         if let Some(first) = nodata.next()
             && let Some(other) = nodata.find(|it| !same_nodata(Some(*it), Some(first)))

@@ -13,6 +13,7 @@ use geotiffy_core::{
 use crate::output::note;
 use crate::progress::Progress;
 use crate::shapes::{self, ForFeatures};
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -439,7 +440,7 @@ impl Changes {
 
 /// The pixels of a file, for a result that is to have them.
 pub fn like(file: &Path) -> Result<Like, String> {
-    Raster::open(file)
+    sources::open(file)
         .and_then(|raster| Like::of(&raster))
         .map_err(|error| format!("{}: {error}", file.display()))
 }
@@ -527,7 +528,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         bands: arguments.bands.bands.clone(),
         ..arguments.changes.options(&arguments.result)?
     };
-    let source = Raster::open_layer(&arguments.source, arguments.layer.as_deref())?;
+    let source = sources::open_layer(&arguments.source, arguments.layer.as_deref())?;
     make(source, &arguments.result, &options, "Converting")
 }
 
@@ -540,7 +541,7 @@ pub fn fill(arguments: &Filled) -> Result<(), Box<dyn Error>> {
         bands: arguments.bands.bands.clone(),
         ..arguments.changes.options(&arguments.result)?
     };
-    let source = Raster::open(&arguments.source)?;
+    let source = sources::open(&arguments.source)?;
     make(source, &arguments.result, &options, "Filling")
 }
 
@@ -601,7 +602,7 @@ pub fn join_files(arguments: &Joined, joining: Joining) -> Result<(), Box<dyn Er
         ..arguments.changes.options(&arguments.result)?
     };
     let sources = (arguments.sources.iter())
-        .map(Raster::open)
+        .map(sources::open)
         .collect::<geotiffy_core::Result<Vec<_>>>()?;
     let mut progress = Progress::new(match joining {
         Joining::OnTop => "Merging",

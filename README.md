@@ -399,6 +399,7 @@ geotiffy info survey.csv               # a table as points: how it is read, and 
 geotiffy select buildings.gpkg roofs.gpkg --where "kind = 'roof' and height > 6"   # the features for which it is true, counted or saved
 geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048" --where "height > 0"   # values and columns of features; --add-column, --rename
 geotiffy edit wells.shp --in-place --move 12.5,-3 --remove-where "depth < 2"   # move features, and remove those for which it is true
+geotiffy convert tiles/ whole.tif       # a folder of tiles is one raster, for every command; info says which files do not fit
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill

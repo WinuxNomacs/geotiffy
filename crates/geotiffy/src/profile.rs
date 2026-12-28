@@ -3,11 +3,12 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{Crs, EYE_HEIGHT, PlacedRaster, Profile, Raster, Ruler};
+use geotiffy_core::{Crs, EYE_HEIGHT, PlacedRaster, Profile, Ruler};
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
 use crate::output::{self, number};
+use crate::sources;
 
 #[derive(Args)]
 pub struct Arguments {
@@ -71,7 +72,7 @@ impl std::str::FromStr for Corners {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = Raster::open(&arguments.file)?;
+    let raster = sources::open(&arguments.file)?;
     let map = match arguments.line_crs {
         Some(_) if raster.info().crs.is_none() => {
             return Err(

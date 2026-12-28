@@ -30,6 +30,7 @@ mod sample;
 mod sections;
 mod select;
 mod shapes;
+mod sources;
 mod stats;
 mod table;
 mod terrain;

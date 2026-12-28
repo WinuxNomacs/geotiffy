@@ -210,10 +210,10 @@ impl Raster {
         }
 
         // The pictures and sections, on the map of the outlines.
-        let placed = PlacedRaster::new(Raster::open(&self.info().path)?, outlines.crs.as_ref())?;
+        let placed = PlacedRaster::new(self.again()?, outlines.crs.as_ref())?;
         let other = match asked.chosen {
             Some(Base::Raster { raster, band }) => Some((
-                PlacedRaster::new(Raster::open(&raster.info().path)?, outlines.crs.as_ref())?,
+                PlacedRaster::new(raster.again()?, outlines.crs.as_ref())?,
                 *band,
             )),
             _ => None,

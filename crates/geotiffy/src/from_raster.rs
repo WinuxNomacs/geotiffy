@@ -16,6 +16,7 @@ use crate::convert::epsg;
 use crate::output::note;
 use crate::progress::Progress;
 use crate::shapes::{Shaping, Taken};
+use crate::sources;
 
 /// The raster of a command that gives features its values.
 #[derive(Args)]
@@ -115,7 +116,7 @@ fn run(
     ) -> Result<Valued, Box<dyn Error>>,
 ) -> Result<(), Box<dyn Error>> {
     let crs = raster.crs.map(Crs::from_epsg).transpose()?;
-    let opened = Raster::open(&raster.raster)?;
+    let opened = sources::open(&raster.raster)?;
     let taken = shaping.taken_as(crs)?;
     let (features, mut more, notes) = {
         let mut progress = Progress::new(doing);

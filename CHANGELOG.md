@@ -33,6 +33,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **How close a route comes to the ground:** "Clearance of routes" in the panel "Analyse", `geotiffy clearance` and `surface.clearance` in Python give
   the lowest clearance of each route above a surface, measured along the whole route and not only at its waypoints, with its place on the map
   and how much of it could not be checked. They take other lines with heights too. This checks the plan, not the flight.
+- **A folder of tiles is one raster** for every command and in Python: `geotiffy volume tiles/ ...`, `geotiffy.open("tiles/")`. Files that do not fit the others
+  are left out and named, with the reason. `geotiffy overviews` makes one file of overviews for all tiles. The tiles are only read. `geotiffy info --json`
+  has a new field, `tiles`.
 - The 3D view brings the heights of any layer that says what they count from to those of the ground, when that says so too. Projects can hold
   what the heights of a raster count from (`heights_from`, also in Python), and are then refused by earlier versions.
 - **Fixed:** the scroll bar below a table in a panel no longer lies over its last row, which could not be clicked.

@@ -53,6 +53,10 @@ class LeftOutFeatures(UserWarning):
     """Features of a file with polygons were left out, since they have only points or lines, which have no inside."""
 
 
+class LeftOutTiles(UserWarning):
+    """Files of a folder of tiles do not fit the others, and are not part of the raster. `Raster.left_out` says why."""
+
+
 class Unset:
     """In place of a value, since `None` has a meaning of its own."""
 

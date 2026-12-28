@@ -4,12 +4,13 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use clap::Args;
-use geotiffy_core::{LineUp, Raster, Shift, line_up};
+use geotiffy_core::{LineUp, Shift, line_up};
 use serde_json::json;
 
 use crate::convert::{Storing, polygons};
 use crate::output::{self, number};
 use crate::progress::Progress;
+use crate::sources;
 
 #[derive(Args)]
 pub struct LiningUp {
@@ -44,8 +45,8 @@ pub struct LiningUp {
 }
 
 pub fn run(arguments: &LiningUp) -> Result<(), Box<dyn Error>> {
-    let source = Raster::open(&arguments.source)?;
-    let other = Raster::open(&arguments.other)?;
+    let source = sources::open(&arguments.source)?;
+    let other = sources::open(&arguments.other)?;
     let (band, other_band) = (arguments.band, arguments.other_band);
     let unchanged = (arguments.unchanged.as_ref())
         .map(|file| polygons(file, arguments.unchanged_layer.as_deref(), None))

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use clap::{Args, ValueEnum};
 use geotiffy_core::{
     Area, ConvertOptions, Crs, Cut, Density, DistanceToCells, DistanceToFeatures, FeatureValues,
-    MadeDensity, Overlap, Raster, Rasterizing, Shape,
+    MadeDensity, Overlap, Rasterizing, Shape,
 };
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ use crate::convert::{Numeric, Storing, epsg, like, polygons, wrong};
 use crate::output::{self, note};
 use crate::progress::Progress;
 use crate::shapes::{ForFeatures, Taken, holds_features};
+use crate::sources;
 
 /// The pixels of a raster made from features.
 #[derive(Args)]
@@ -415,7 +416,7 @@ pub fn distance(arguments: &Distances) -> Result<(), Box<dyn Error>> {
     if arguments.features.picks() {
         wrong("--where, --as-layer and the options of tables are for a file of features");
     }
-    let raster = Raster::open_layer(&arguments.source, arguments.layer.as_deref())?;
+    let raster = sources::open_layer(&arguments.source, arguments.layer.as_deref())?;
     let band = arguments.band.unwrap_or(1);
     let how = DistanceToCells {
         band,

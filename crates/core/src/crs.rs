@@ -161,6 +161,12 @@ impl Crs {
             .ok_or_else(|| Error::new(format!("the coordinate system {} is incomplete", self.name)))
     }
 
+    /// Whether both mean the same, also when they are written in another way.
+    pub(crate) fn is_same(&self, other: &Crs) -> bool {
+        let differ_in_words = || Some(are_same(&self.reference().ok()?, &other.reference().ok()?));
+        self == other || differ_in_words().unwrap_or(false)
+    }
+
     pub(crate) fn reference(&self) -> Result<SpatialRef> {
         let definition = self.definition()?;
         let mut reference = match registered(definition) {
@@ -368,4 +374,23 @@ pub(crate) fn transform(from: &mut SpatialRef, to_epsg: u32, x: f64, y: f64) -> 
     let (mut xs, mut ys) = ([x], [y]);
     CoordTransform::new(from, &to)?.transform_coords(&mut xs, &mut ys, &mut [])?;
     Ok((xs[0], ys[0]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::raster::Raster;
+
+    #[test]
+    fn a_system_read_on_another_thread_means_the_same_in_whatever_words() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("map.tif");
+        test_files::write(&path, "DEFLATE");
+        let known = Crs::from_epsg(32631).unwrap();
+        // PROJ words WGS 84 in another way on a thread that has read a GeoTIFF before anything else.
+        let read = std::thread::spawn(move || Raster::open(path).unwrap().info().crs.clone());
+        let read = read.join().unwrap().unwrap();
+        assert!(read.is_same(&known) && known.is_same(&read));
+        assert!(!read.is_same(&Crs::from_epsg(32632).unwrap()));
+    }
 }
