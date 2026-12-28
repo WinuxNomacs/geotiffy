@@ -1734,7 +1734,8 @@ is refused (`features/markup.rs`: "it holds no KML at its top").
   they would be wrong by the height of the geoid.
 - `takeOffRefPoint` is latitude, longitude, height above the ellipsoid, in that order, while `coordinates` begins with the longitude. DJI says
   that it is only for reference: the drone counts from where it really takes off.
-- The drone (99) and cameras (88 and 89) of these files are not in the documentation's tables: a number that is not known is shown as a number.
+- The drone (99) and cameras (88 and 89) of these files are not in the documentation's tables. The planner below knows them: Matrice 4E and 4T. A number
+  that is not known is shown as a number.
 - The 3D view does not bring layers whose heights count from different things together, as far as a search of its code shows: a mission over a surface
   above the sea would hang wrong by the height of the geoid. This phase has to solve that.
 
@@ -1745,9 +1746,24 @@ is refused (`features/markup.rs`: "it holds no KML at its top").
    - **Safety:** a drone flies what is written. A wrong height reference can fly it into the ground, so each mission is read back and compared,
      and its lowest height above the terrain is shown before it is saved.
 
-**Needed from the user:** for part 1, more missions if they can be made: one with heights above the takeoff point, one that follows the ground in
-real time, one of waypoints set by hand, and one from another app or drone. For part 2, the mission planner's repository and its licence. Missions hold
-real places: they stay in `data/`, and the tests write their own.
+**The user's mission planner** (the user, 2026-12-27): they own `webodm-dji-mission-planner` (github.com/WinuxNomacs/webodm-dji-mission-planner), based on a lot
+of testing, and much of its design is to be used for "Plan flights". Read at 2.2.0:
+
+- **Its 43 missions** (`mission_planner/tests/fixtures/dji-kmz`, with a README of what each one is) are exports of DJI Pilot 2 and FlightHub 2 for the Matrice 4E
+  and 4T. The heights of the waypoints count from the ellipsoid in 25, from the takeoff point in 17 and from the ground in 1. They hold area, oblique, strip,
+  slope, geometric, patrol, Smart 3D and waypoint routes. 41 name a takeoff point, and 2 do not. A copy is in `data/kmz/planner`, for checks by hand: our
+  tests still write their own.
+- **A template that says `aboveGroundLevel` has waypoints above the ellipsoid** (7 files): one more reason to go by `executeHeightMode` alone.
+- **`relativeToStartPoint` can hold a ground offset:** one file flies at 49.63 m where 50 m was asked, as the ground of its area lies 0.37 m below the takeoff point.
+- **`drones.json`** has the numbers of 29 drones and their cameras, each with its source.
+- **DJI Fly, the app of the consumer drones,** has no published format. By the planner's notes it uses another namespace (`http://www.uav.com/wpmz/1.0.2`) and
+  heights above the takeoff point only. So elements are found by their names without the namespace. No file made by DJI Fly is at hand.
+- **For "Plan flights":** `wpml.py` and `djifly.py` write missions, `terrain.py` follows the ground, `planning.py` and the files beside it lay out each kind of route,
+  `air.py` places a route in the air. Its rule for importing fits ours: what it cannot fly again exactly is refused, with the reason.
+- **Its licence** is AGPL-3.0. As its owner the user can give what is ported under Geotiffy's licence. That is how their note is understood; to be
+  confirmed before code of it is ported.
+
+**Still of use, but nothing waits for it:** a mission made by DJI Fly, and one for a drone before the Matrice 4.
 
 ### Plan of "Open missions" (2026-12-27)
 
