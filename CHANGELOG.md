@@ -45,6 +45,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Fixed:** the same coordinate system could count as a different one, such as the `crs` of two rasters that a Python script opened on different threads.
 - **Fixed:** the scroll bar below a table in a panel no longer lies over its last row, which could not be clicked.
 - **Fixed:** "Back" on the toolbar works as soon as the map stands still, where it stayed grey until the mouse moved.
+- **Fixed: heights in feet through a new coordinate system.** `convert --crs` turned a file whose system names heights in feet into metres
+  and kept the name of the feet, so its heights were 3.28 times too low. Heights in feet that name no unit now name it when they come onto a
+  grid in metres. `calculate` and `lineup --unchanged` keep the unit of the heights where the result is measured in it.
 - **Fixed:** in the 3D view, KML heights relative to the ground stood too low over a surface in feet.
 - **Several outlines drawn one after another,** each with a name, for "Measure stockpiles" and for the tools "Volume", "Zones" and "Line up".
   "Save as a layer" writes them and their names into a GeoPackage, GeoJSON or Shapefile, where their corners can be changed too.

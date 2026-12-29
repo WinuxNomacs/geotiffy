@@ -8310,10 +8310,27 @@ fn heights_shows_what_a_surface_counts_from_and_counts_it_from_the_sea() {
     let back = heights(here, &["sea.tif", "back.tif", "--to", "ellipsoid"]);
     // Two that do not match are told apart by what compares them.
     std::fs::write(here.join("points.csv"), "name,x,y,h\na,500050,3999950,1\n").unwrap();
+    let line = "500100,3999000,501900,3999000";
     for (arguments, is_told) in [
         (&["change", "sea.tif", "back.tif"][..], true),
         (&["change", "sea.tif", "sea.tif"], false),
         (&["change", "sea.tif", "dsm.tif"], false),
+        (&["volume", "sea.tif", "--against", "back.tif"], true),
+        (&["volume", "sea.tif", "--against", "dsm.tif"], false),
+        (
+            &[
+                "sections", "sea.tif", "back.tif", "--line", line, "--every", "500", "--width",
+                "100",
+            ],
+            true,
+        ),
+        (
+            &[
+                "sections", "sea.tif", "dsm.tif", "--line", line, "--every", "500", "--width",
+                "100",
+            ],
+            false,
+        ),
         (&["sample", "sea.tif", "points.csv", "--crs", "4979"], true),
         (&["sample", "sea.tif", "points.csv"], false),
     ] {

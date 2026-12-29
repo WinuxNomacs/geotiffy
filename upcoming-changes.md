@@ -4104,20 +4104,8 @@ file and the feature list.
 Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
 reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
 
-**Window**
-- The panel "Table" crashed the window when features of its layer went, with the unsaved edits. "Stop" in sections, viewshed and water flow started the same again.
-  Delete with the tool "Corners" took whole features. A second save or shape tool dropped the first. A selection worked out before an edit was applied after it.
-  Edits made during a save vanished. "Clean to bare ground" kept marks of a file since changed. Live layers followed the wrong version, or came into the next
-  project. Choosing the map's own system did not cancel a move. "Compare two surveys" could not look again after "Stop this".
+**Window** and **Units and heights**: corrected and tested on the branch, each new test seen failing on the old code, but for one:
 - The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
-
-**Units and heights**
-- Seen: a file whose system names heights in feet (compound) is converted twice when it is warped: gdalwarp's vertical shift (`sheets.rs`, `translate.rs`, `live.rs`; `-novshift`).
-- Seen: `lineup --unchanged` drops the unit of the heights (`lineup.rs:194`), `calculate` too without a word (`task.rs:283`), and `convert --crs` changes what heights without a named
-  unit count in.
-- Seen: `volume --against` and `sections` do not say that two files name different height systems, nor does "Volume" in the window.
-- Seen: the chart of the stockpile report is a straight line for outlines in degrees (`stockpiles.rs:262`), and draws a base in its own unit (`:270`).
-- Seen: heights converted near a pole are wrong along one meridian (`heights.rs:603`). `sections` of two files without a system ignore that their units differ (`sections.rs:243`).
 
 **Saving**
 - Seen: a new Shapefile turns letters outside Western Europe into "?" (`writing.rs:330`, `ENCODING=UTF-8`), and cuts numbers that do not fit (`:372`).

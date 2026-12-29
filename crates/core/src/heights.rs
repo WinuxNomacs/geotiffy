@@ -605,37 +605,74 @@ impl HeightChange {
         let mut change = vec![0.0; part.width * part.height];
         for (zero, sign) in [(&mut self.from, 1.0), (&mut self.to, -1.0)] {
             let Some(zero) = zero else { continue };
-            let mut placed = zero.way.convert(&places);
-            // Across the date line, longitudes go on past 180 degrees rather than start again.
-            let first = placed.iter().map(|it| it.0).find(|it| it.is_finite());
-            for it in &mut placed {
-                it.0 -= ((it.0 - first.unwrap_or(0.0)) / 360.0).round() * 360.0;
-            }
-            let mut line = 0;
-            for row in 0..part.height {
-                while line + 2 < rows.len() && rows[line + 1] < row {
-                    line += 1;
-                }
-                let down = share(rows[line], rows[line + 1], row);
-                let mut mark = 0;
-                for column in 0..part.width {
-                    while mark + 2 < columns.len() && columns[mark + 1] < column {
-                        mark += 1;
-                    }
-                    let across = share(columns[mark], columns[mark + 1], column);
-                    let corner = |right: usize, lower: usize| {
-                        placed[(line + lower) * columns.len() + mark + right]
+            let placed = zero.way.convert(&places);
+            for (line, down) in rows.windows(2).enumerate() {
+                for (mark, right) in columns.windows(2).enumerate() {
+                    let corner = |across: usize, lower: usize| {
+                        placed[(line + lower) * columns.len() + mark + across]
                     };
-                    let upper = between(corner(0, 0), corner(1, 0), across);
-                    let lower = between(corner(0, 1), corner(1, 1), across);
-                    change[row * part.width + column] +=
-                        sign * zero.height(between(upper, lower, down))?;
+                    // Across the date line, longitudes go on past 180 degrees rather than start again. Each cell for itself:
+                    // around a pole they never do so for all of them.
+                    let first = corner(0, 0).0;
+                    let near = |mut it: Placed| {
+                        it.0 -= ((it.0 - first) / 360.0).round() * 360.0;
+                        it
+                    };
+                    let corners =
+                        [(0, 0), (1, 0), (0, 1), (1, 1)].map(|it| near(corner(it.0, it.1)));
+                    let at = |column: usize, row: usize| {
+                        let across = share(right[0], right[1], column);
+                        let upper = between(corners[0], corners[1], across);
+                        let lower = between(corners[2], corners[3], across);
+                        between(upper, lower, share(down[0], down[1], row))
+                    };
+                    // The first row and column of the next cell are those that this one ends with.
+                    let whole = |ends: &[usize], is_last: bool| match is_last {
+                        true => ends[0]..ends[1] + 1,
+                        false => ends[0]..ends[1],
+                    };
+                    let (across, lines) = (
+                        whole(right, mark + 2 == columns.len()),
+                        whole(down, line + 2 == rows.len()),
+                    );
+                    let place = |column: usize, row: usize| {
+                        let (column, row) =
+                            ((part.x + column) as f64 + 0.5, (part.y + row) as f64 + 0.5);
+                        (x + column * a + row * b, y + column * d + row * e)
+                    };
+                    let longitudes = corners.map(|it| it.0);
+                    let spread = longitudes.iter().fold(f64::MIN, |most, &it| most.max(it))
+                        - longitudes.iter().fold(f64::MAX, |least, &it| least.min(it));
+                    let is_even = spread < EVEN || {
+                        let (column, row) =
+                            (right[0].midpoint(right[1]), down[0].midpoint(down[1]));
+                        let middle = near(zero.way.convert(&[place(column, row)])[0]);
+                        let found = at(column, row);
+                        (middle.0 - found.0).abs().max((middle.1 - found.1).abs()) < 1e-3
+                    };
+                    for row in lines {
+                        let exact = (!is_even).then(|| {
+                            let places: Vec<_> = across.clone().map(|it| place(it, row)).collect();
+                            zero.way.convert(&places)
+                        });
+                        for column in across.clone() {
+                            let placed = match &exact {
+                                Some(exact) => exact[column - across.start],
+                                None => at(column, row),
+                            };
+                            change[row * part.width + column] += sign * zero.height(placed)?;
+                        }
+                    }
                 }
             }
         }
         Ok(change)
     }
 }
+
+/// Corners of a cell of pixels whose longitudes are less far apart than this, in degrees, have the places between them lie
+/// evenly. Others are looked at more closely, as near a pole.
+const EVEN: f64 = 1.0;
 
 fn share(from: usize, to: usize, at: usize) -> f64 {
     match to - from {

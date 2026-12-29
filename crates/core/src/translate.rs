@@ -107,7 +107,9 @@ pub(crate) fn warp_into(
         Some(result) => name_of(result)?,
         None => CString::default(),
     };
-    let mut all = vec!["-of".to_owned(), "VRT".to_owned()];
+    // Heights stay as they are: GDAL would turn those that the coordinate system names into metres and leave the name of their
+    // unit, so that they would be converted again.
+    let mut all = ["-of", "VRT", "-novshift"].map(String::from).to_vec();
     all.extend_from_slice(arguments);
     let mut arguments = Arguments::new(&all)?;
     let mut sources = [source.c_dataset()];

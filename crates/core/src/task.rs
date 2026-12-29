@@ -275,12 +275,19 @@ pub(crate) fn planned<'a>(
                     false => Numbers::Float32,
                 },
             };
+            // Only what all of them name. A file on a grid in feet that does not name its unit goes on counting in feet.
+            let mut units = inputs.iter().map(|input| input.about().unit.as_deref());
+            let first = units.next().flatten().unwrap_or_default();
+            let unit = match program.keeps_unit() && units.all(|unit| unit == Some(first)) {
+                true => first.to_owned(),
+                false => String::new(),
+            };
             let working = Working {
                 numbers,
                 has_classes: program.is_truth(),
                 can_make_gaps: program.can_make_gaps(),
                 rule: WorkRule::Formula(program),
-                unit: String::new(),
+                unit,
             };
             working.plan(&inputs, sheets(&inputs), options)
         }
@@ -743,6 +750,7 @@ impl Working {
             has_classes: self.has_classes,
             recording: None,
             computed: Some(Computed {
+                unit: None,
                 bands: (inputs.iter().map(|input| (input.source, input.band))).collect(),
                 names: Vec::new(),
                 crs,

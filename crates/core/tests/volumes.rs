@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Base, Block, Crs, MOST_PICTURED, Measures, Outline, Outlines, Range, Raster, Report, Rim,
-    StockpileReport, Volume, Volumes,
+    Base, Block, ConvertOptions, Crs, MOST_PICTURED, Measures, Outline, Outlines, Range, Raster,
+    Report, Rim, StockpileReport, Volume, Volumes,
 };
 use tempfile::TempDir;
 
@@ -878,4 +878,78 @@ fn a_stockpile_report_in_units_of_the_united_states_has_the_same_piles() {
         "{:?}",
         chart.distances.last()
     );
+}
+
+#[test]
+fn heights_that_count_in_feet_by_their_grid_still_do_on_one_in_metres() {
+    let (_folder, at) = folder();
+    let (silent, metric) = (at("silent.tif"), at("metric.tif"));
+    write_in_feet(&silent, 2229);
+    let options = ConvertOptions {
+        crs: Some(Crs::from_epsg(32611).unwrap()),
+        ..Default::default()
+    };
+    let raster = Raster::open(&silent).unwrap();
+    geotiffy_core::convert(&raster, &metric, &options, &mut go_on).unwrap();
+    let volume = |path: &Path| one(path, None, &Base::Level(100.0)).above;
+    let (before, after) = (volume(&silent), volume(&metric));
+    assert!(
+        (after / before - 1.0).abs() < 0.01,
+        "{after} m3, not {before}"
+    );
+    let made = Raster::open(&metric).unwrap();
+    assert_eq!(made.info().bands[0].unit.as_deref(), Some("US survey foot"));
+}
+
+#[test]
+fn a_section_of_a_pile_is_drawn_in_its_unit_and_in_detail_also_for_outlines_in_degrees() {
+    let (_folder, at) = folder();
+    let (file, base) = (at("degrees.tif"), at("base.tif"));
+    // Half a metre or so for each pixel.
+    let transform = [7.0, 5e-6, 0.0, 47.0, 0.0, -5e-6];
+    write(&file, |x, y| 100.0 + cone(x, y));
+    write(&base, |_, _| 100.0 / 0.3048);
+    for path in [&file, &base] {
+        test_files::lie_at(path, 4326, &transform);
+    }
+    test_files::measure_in(&file, "m");
+    test_files::measure_in(&base, "ft");
+    // From 50 to 150 metres along each side of the grid as `write` has it.
+    let corner = |x: f64, y: f64| (7.0 + x * 1e-5, 47.0 - y * 1e-5);
+    let corners = vec![
+        corner(50.0, 50.0),
+        corner(150.0, 50.0),
+        corner(150.0, 150.0),
+        corner(50.0, 150.0),
+    ];
+    let outlines = Outlines::one(vec![corners], Some(Crs::from_epsg(4326).unwrap()));
+    let raster = Raster::open(&file).unwrap();
+    let under = Raster::open(&base).unwrap();
+    let chosen = Base::Raster {
+        raster: &under,
+        band: 1,
+    };
+    let asked = StockpileReport {
+        units: None,
+        band: 1,
+        chosen: Some(&chosen),
+        density: None,
+    };
+    let report = raster
+        .stockpile_report(&outlines, &asked, &mut go_on)
+        .unwrap();
+    let chart = (report.blocks.iter())
+        .find_map(|block| match block {
+            Block::Chart(chart) => Some(chart),
+            _ => None,
+        })
+        .unwrap();
+    // Not only its two ends, which is what a step in metres made of a line in degrees.
+    assert!(chart.distances.len() > 100, "{}", chart.distances.len());
+    let highest = |line: usize| {
+        let values = chart.lines[line].values.iter().flatten();
+        values.fold(f64::MIN, |high, &it| high.max(it))
+    };
+    assert_close(highest(0), 120.0, 0.5);
+    assert_close(highest(1), 100.0, 0.01);
 }

@@ -700,7 +700,9 @@ What to keep:
 What to change:
 
 - `--crs EPSG`: the coordinate system. When places can be off by the conversion, a note on stderr says by how much in the
-  middle of the result, and whether a correction grid that is not part of the program would do better.
+  middle of the result, and whether a correction grid that is not part of the program would do better. Only places are converted: heights
+  stay as they are. A band that names no unit gets the one that its heights counted in, when the new system would have them count in
+  another. To count heights from something else, use [heights](#heights).
 - `--pixel-size`: the side of a pixel, in units of the result's system.
 - `--like FILE`: the pixels of another file: its coordinate system, the size of its pixels and where they lie, so that the result
   can be compared pixel by pixel with that file. Where the source does not reach, the result has no data. Not together with
@@ -1002,7 +1004,8 @@ is not only letters, digits and `_`. Windows PowerShell 5.1 takes such inner quo
 
 **Values** are those that a click on the map shows, with the scale and the offset that the file names. Where one of the values
 is missing, the result is missing too, except in the functions of many values below. Only the part of `if()` that is taken has to be there, and `ifmissing(B, 0)` gives
-missing values another one. Division by zero, and roots and logarithms of negative numbers, give no data.
+missing values another one. Division by zero, and roots and logarithms of negative numbers, give no data. The result keeps the unit that
+all files name when it is still measured in it, as after `A - B`, `A + 0.5` or `max(A, B)`, and names none after `A * 2`.
 
 | In a formula | Meaning |
 |---|---|

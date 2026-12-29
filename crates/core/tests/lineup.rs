@@ -148,6 +148,7 @@ fn heights_are_brought_onto_the_others_on_unchanged_ground_only() {
     let before = before(&folder);
     // Whole pixels, so that the copy lies on the pixels of the other, and the heights compare without resampling.
     let after = after(&folder, 1.0, (2.0, -3.0), |x, y| 0.8 + pile(x, y));
+    test_files::measure_in(&after, "metre");
     let raster = Raster::open(&after).unwrap();
     let other = Raster::open(&before).unwrap();
     let road = vec![
@@ -181,6 +182,8 @@ fn heights_are_brought_onto_the_others_on_unchanged_ground_only() {
     for (new, old) in values.iter().zip(&old) {
         assert!((new - (old - height)).abs() < 1e-4, "{new} from {old}");
     }
+    let made = Raster::open(&result).unwrap();
+    assert_eq!(made.info().bands[0].unit.as_deref(), Some("metre"));
 
     // In degrees, around the pile: the pile lies higher.
     let degrees = Crs::from_epsg(4326).unwrap();

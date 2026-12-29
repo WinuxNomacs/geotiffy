@@ -472,6 +472,42 @@ impl Program {
         }
     }
 
+    /// Whether the result is measured in what its inputs are, as a height less another height or a number is.
+    pub(crate) fn keeps_unit(&self) -> bool {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Is {
+            Number,
+            Measured,
+            Else,
+        }
+        let all = |taken: &[Is]| {
+            if taken.contains(&Is::Else) {
+                Is::Else
+            } else if taken.contains(&Is::Measured) {
+                Is::Measured
+            } else {
+                Is::Number
+            }
+        };
+        let mut stack: Vec<Is> = Vec::new();
+        for step in &self.steps {
+            let taken = stack.split_off(stack.len() - step.takes());
+            stack.push(match step {
+                Step::Constant(_) => Is::Number,
+                Step::Band(_) => Is::Measured,
+                Step::One(One::Minus | One::Abs) | Step::IfMissing => all(&taken),
+                Step::Two(Two::Plus | Two::Minus | Two::Min | Two::Max) => all(&taken),
+                Step::Two(Two::Round) => taken[0],
+                Step::Choose => all(&taken[1..]),
+                Step::Many(Many::Count, _) => Is::Number,
+                Step::Many(..) => all(&taken),
+                _ if all(&taken) == Is::Number => Is::Number,
+                _ => Is::Else,
+            });
+        }
+        stack[0] == Is::Measured
+    }
+
     /// Whether a pixel can miss a value though none of the inputs does. Where numbers grow beyond all bounds, any formula can.
     pub(crate) fn can_make_gaps(&self) -> bool {
         self.steps.iter().any(|step| match step {

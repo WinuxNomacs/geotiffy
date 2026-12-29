@@ -7,7 +7,7 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 use geotiffy_core::{
     AccuracyReport, Block, ChangeReport, ConvertHeights, ConvertOptions, ConvertedHeights, Crs,
-    Entry, Features, HeightMismatch, HeightModel, HeightsFrom, HeightsIn, LineFile, LineUp,
+    Entry, Features, HeightMismatch, HeightModel, HeightsFrom, HeightsIn, Like, LineFile, LineUp,
     ModelFolder, PlacedRaster, Raster, Report, Result, SurveyedPoints, Window,
 };
 use tempfile::TempDir;
@@ -586,4 +586,99 @@ fn an_accuracy_report_says_when_heights_do_not_match_and_when_they_were_converte
         &right,
         "converted before the check: from above the ellipsoid to EGM2008"
     ));
+}
+
+#[test]
+fn a_surface_that_names_its_heights_keeps_them_and_their_unit_on_another_grid() {
+    let folder = tempfile::tempdir().unwrap();
+    let (surface, sea) = (surface(&folder), folder.path().join("sea.tif"));
+    test_files::measure_in_feet(&surface);
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    convert(&surface, way, &sea).unwrap();
+    let old = Raster::open(&sea).unwrap();
+    let ends = |values: &[f64]| {
+        let known = values.iter().filter(|it| it.is_finite() && **it != NODATA);
+        known.fold((f64::MAX, f64::MIN), |(low, high), &it| {
+            (low.min(it), high.max(it))
+        })
+    };
+    let expected = ends(&pixels(&sea));
+
+    // The next zone, and the grid of a file whose system names other heights, which these do not get by lying on it.
+    let other = folder.path().join("other.tif");
+    test_files::write_surface(&other, (150, 150), 200.0, |_, _| 0.0);
+    let above = folder.path().join("above.tif");
+    convert(&other, (model("EGM2008"), HeightsFrom::Ellipsoid), &above).unwrap();
+    let like = Like::of(&Raster::open(&above).unwrap()).unwrap();
+    let ways = [
+        ConvertOptions {
+            crs: Some(Crs::from_epsg(32632).unwrap()),
+            ..Default::default()
+        },
+        ConvertOptions {
+            like: Some(like),
+            ..Default::default()
+        },
+    ];
+    for (options, name) in ways.iter().zip(["zone.tif", "like.tif"]) {
+        let result = folder.path().join(name);
+        geotiffy_core::convert(&old, &result, options, &mut |_| ControlFlow::Continue(())).unwrap();
+        let found = ends(&pixels(&result));
+        assert!(
+            (found.0 - expected.0).abs() < 2.0 && (found.1 - expected.1).abs() < 2.0,
+            "{name}: {found:?}, not {expected:?}"
+        );
+        let made = Raster::open(&result).unwrap();
+        assert_eq!(made.info().bands[0].height_unit(), Some("ft"), "{name}");
+        assert_ne!(
+            heights(&result).as_deref(),
+            Some("above the ellipsoid"),
+            "{name}"
+        );
+    }
+}
+
+/// Around a pole, longitudes go all the way around, and the places between two pixels are not between their longitudes.
+#[test]
+fn heights_around_a_pole_change_by_what_the_model_says_at_each_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let (surface, sea) = (folder.path().join("ice.tif"), folder.path().join("sea.tif"));
+    test_files::write_surface(&surface, (301, 301), 100.0, |_, _| 100.0);
+    // 5 km for each pixel, with the pole in the middle one.
+    let half = 301.0 * 2500.0;
+    test_files::lie_at(&surface, 3031, &[-half, 5000.0, 0.0, half, 0.0, -5000.0]);
+    let way = (HeightsFrom::Ellipsoid, model("EGM2008"));
+    convert(&surface, way, &sea).unwrap();
+    let found = pixels(&sea);
+
+    // The same places as points, each converted for itself.
+    let some: Vec<(usize, usize)> = (0..301)
+        .step_by(7)
+        .flat_map(|row| (0..301).step_by(7).map(move |column| (column, row)))
+        .collect();
+    let features: Vec<String> = (some.iter())
+        .map(|&(column, row)| {
+            let x = (column as f64 - 150.0) * 5000.0;
+            let y = (150.0 - row as f64) * 5000.0;
+            let (longitude, latitude) = geotiffy_core::transform_point(3031, 4326, x, y).unwrap();
+            format!(
+                r#"{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Point", "coordinates": [{longitude}, {latitude}, 100]}}}}"#
+            )
+        })
+        .collect();
+    let file = folder.path().join("places.geojson");
+    let text = format!(
+        r#"{{"type": "FeatureCollection", "features": [{}]}}"#,
+        features.join(",")
+    );
+    std::fs::write(&file, text).unwrap();
+    let models = ModelFolder::default();
+    let (exact, _) = (read(&file).convert_heights(HeightsIn::Shapes, way, None, &models)).unwrap();
+    for (index, &(column, row)) in some.iter().enumerate() {
+        let (one, other) = (found[row * 301 + column], exact.heights(index).unwrap().0);
+        assert!(
+            (one - other).abs() < 0.02,
+            "{column}, {row}: {one}, not {other}"
+        );
+    }
 }

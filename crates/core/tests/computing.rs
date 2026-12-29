@@ -1115,3 +1115,39 @@ fn what_makes_no_sense_for_a_computed_band_is_refused() {
     let error = refusal(&missing, &[&path], &Default::default());
     assert!(error.contains("there is no band 2"), "{error}");
 }
+
+#[test]
+fn a_formula_whose_result_is_measured_like_its_inputs_keeps_their_unit() {
+    let (_folder, at) = folder();
+    let (one, other, silent) = (at("one.tif"), at("other.tif"), at("silent.tif"));
+    for file in [&one, &other, &silent] {
+        write_hills(file, 0.0);
+    }
+    for file in [&one, &other] {
+        test_files::measure_in_feet(file);
+    }
+    let unit = |text: &str, files: &[&Path]| {
+        let (_result, raster) = computed(&formula(text), files);
+        raster.info().bands[0].unit.clone()
+    };
+    for text in [
+        "one - 1",
+        "one - other",
+        "max(one, other)",
+        "abs(one - other)",
+        "mean(one, other)",
+        "if(one > 3, one, other)",
+        "-one",
+    ] {
+        let files: Vec<&Path> = match text.contains("other") {
+            true => vec![&one, &other],
+            false => vec![&one],
+        };
+        assert_eq!(unit(text, &files).as_deref(), Some("ft"), "{text}");
+    }
+    for text in ["one * 2", "one / one", "one > 3", "sqrt(one)", "one ^ 2"] {
+        assert_eq!(unit(text, &[&one]), None, "{text}");
+    }
+    // The other may count in anything.
+    assert_eq!(unit("one - silent", &[&one, &silent]), None);
+}
