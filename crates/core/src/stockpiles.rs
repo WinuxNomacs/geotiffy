@@ -1,8 +1,10 @@
 //! The report of stockpiles: the volume of each pile above several bases side by side, the tonnes from a density, and for each
 //! pile a picture of its outline and a section along its longest axis. It is a [`Report`], which a writer turns into a file.
 
+use crate::crs::Crs;
 use crate::cut::Outlines;
 use crate::error::{Error, Result};
+use crate::heights::HeightMismatch;
 use crate::job::OnProgress;
 use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
@@ -11,7 +13,7 @@ use crate::placed::{Area, PlacedRaster};
 use crate::profile::Profile;
 use crate::ramps::Ramp;
 use crate::raster::Raster;
-use crate::relief::Light;
+use crate::relief::{Light, metres_of};
 use crate::report::{Block, Chart, ChartLine, Figure, Report, ReportTable, grouped};
 use crate::ruler::Ruler;
 use crate::style::{Channel, Colours, Range, Rule, Style, Within};
@@ -129,6 +131,12 @@ impl Raster {
         if let Some(about) = self.number_band(asked.band)?.about_heights() {
             blocks.push(Block::Text(about));
         }
+        if let Some(Base::Raster { raster, .. }) = asked.chosen
+            && let Some((own, others)) = (self.info().crs.as_ref()).zip(raster.info().crs.as_ref())
+            && let Some(mismatch) = HeightMismatch::between(own, others, self.info().middle())
+        {
+            blocks.push(Block::Text(mismatch.text(&file, &name_of(raster))));
+        }
         if let Some(text) = units.explained() {
             blocks.push(Block::Text(text.into()));
         }
@@ -223,6 +231,7 @@ impl Raster {
             _ => None,
         };
         let ruler = Ruler::new(outlines.crs.as_ref()).or_else(|_| Ruler::new(None))?;
+        let in_degrees = outlines.crs.as_ref().is_some_and(Crs::is_geographic);
         let pictured = outlines.list.len().min(MOST_PICTURED);
         for (index, outline) in outlines.list.iter().take(pictured).enumerate() {
             blocks.push(Block::Heading(outline.name.clone()));
@@ -256,11 +265,12 @@ impl Raster {
                 .flatten()
                 .copied()
                 .collect();
-            let Some((one, other_end)) = longest_axis(&corners) else {
+            let Some((one, other_end)) = longest_axis(&corners, in_degrees) else {
                 continue;
             };
-            let step =
-                (placed.shorter_side()).max(ruler_length(&ruler, one, other_end) / MOST_PLACES);
+            // In the units of the map, as the sides of the pixels are.
+            let length = (one.0 - other_end.0).hypot(one.1 - other_end.1);
+            let step = (placed.shorter_side()).max(length / MOST_PLACES);
             let section = Profile::along(&[one, other_end], &ruler, step)?;
             let surface = placed.values_along(&section, asked.band)?;
             let mut lines = vec![ChartLine {
@@ -269,9 +279,18 @@ impl Raster {
             }];
             if let Some((other, band)) = &other {
                 let base = other.values_along(&section, *band)?;
+                // Drawn in the unit of the pile.
+                let ratio = match base.height_unit == surface.height_unit {
+                    true => 1.0,
+                    false => {
+                        metres_of(base.height_unit.as_deref())?
+                            / metres_of(surface.height_unit.as_deref())?
+                    }
+                };
+                let values = base.values.into_iter();
                 lines.push(ChartLine {
                     name: format!("Base: {}", name_of(other.raster())),
-                    values: base.values,
+                    values: values.map(|it| it.map(|height| height * ratio)).collect(),
                 });
             }
             if let Some(level) = level {
@@ -402,24 +421,25 @@ fn figure(
 }
 
 /// The two corners furthest apart, among an even share of them when there are many.
-fn longest_axis(corners: &[(f64, f64)]) -> Option<((f64, f64), (f64, f64))> {
+fn longest_axis(corners: &[(f64, f64)], in_degrees: bool) -> Option<((f64, f64), (f64, f64))> {
+    // A degree of longitude is shorter away from the equator.
+    let across = match corners.first().filter(|_| in_degrees) {
+        Some(corner) => corner.1.to_radians().cos(),
+        None => 1.0,
+    };
     let every = corners.len().div_ceil(MOST_CORNERS).max(1);
     let some: Vec<(f64, f64)> = corners.iter().step_by(every).copied().collect();
     let mut best = None;
     let mut longest = 0.0;
     for (index, one) in some.iter().enumerate() {
         for other in &some[index + 1..] {
-            let length = (one.0 - other.0).hypot(one.1 - other.1);
+            let length = ((one.0 - other.0) * across).hypot(one.1 - other.1);
             if length > longest {
                 (longest, best) = (length, Some((*one, *other)));
             }
         }
     }
     best
-}
-
-fn ruler_length(ruler: &Ruler, one: (f64, f64), other: (f64, f64)) -> f64 {
-    ruler.length(&[one, other]).map_or(0.0, |it| it.value)
 }
 
 pub(crate) fn name_of(raster: &Raster) -> String {
@@ -452,8 +472,8 @@ mod tests {
     #[test]
     fn the_longest_axis_joins_the_corners_furthest_apart() {
         let corners = [(0.0, 0.0), (10.0, 0.0), (10.0, 3.0), (0.0, 3.0)];
-        let (one, other) = longest_axis(&corners).unwrap();
+        let (one, other) = longest_axis(&corners, false).unwrap();
         assert_eq!((one.0 - other.0).hypot(one.1 - other.1), 109.0_f64.sqrt());
-        assert_eq!(longest_axis(&[(1.0, 1.0)]), None);
+        assert_eq!(longest_axis(&[(1.0, 1.0)], false), None);
     }
 }

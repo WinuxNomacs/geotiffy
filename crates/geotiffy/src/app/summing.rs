@@ -21,6 +21,7 @@ use crate::lineup::describe;
 use super::areas::Areas;
 use super::files::InUse;
 use super::flowing::least_depth;
+use super::heights::Matching;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
 use super::making::{Around, field, shift_in, sized_field};
@@ -429,6 +430,7 @@ pub struct Summing {
     ignore_below: Typed,
     /// The layer with the zones, or the one to compare with.
     other: Pick,
+    matching: Matching,
     polygons: PolygonChoice,
     /// The column with the names of the polygons.
     names: Option<String>,
@@ -523,6 +525,7 @@ impl Summing {
             tolerance: String::new(),
             ignore_below: Typed::default(),
             other: Pick::default(),
+            matching: Matching::default(),
             polygons: PolygonChoice::default(),
             names: None,
             areas: Areas::default(),
@@ -947,7 +950,9 @@ impl Summing {
                 field(ui, "Height:", &mut self.level, "", &hint);
             }
             Against::Layer => {
-                self.choose_other(ui, "Base layer:", subject, rasters);
+                if let Some(other) = self.choose_other(ui, "Base layer:", subject, rasters) {
+                    self.matching.warn(ui, subject.raster, other.raster);
+                }
             }
         }
     }

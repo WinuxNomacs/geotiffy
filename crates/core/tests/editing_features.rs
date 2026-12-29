@@ -296,7 +296,9 @@ fn a_shapefile_keeps_the_files_beside_it_and_says_what_it_cuts_short() {
         .unwrap();
     assert_eq!(
         editing.not_kept().unwrap(),
-        ["a Shapefile names columns with at most 10 letters: \"a much longer name\" are cut short"]
+        [
+            "a Shapefile names columns with at most 10 letters, which differ in more than their case: \"a much longer name\" becomes \"a much lon\""
+        ]
     );
 }
 
@@ -776,4 +778,259 @@ fn a_table_without_a_header_or_in_another_encoding_says_what_it_does_not_keep() 
         fs::read_to_string(&path).unwrap(),
         "6.25,45.5,caf\u{e9}\n6.5,45.75,lac\n"
     );
+}
+
+// --- Saving again, and beside others ---
+
+#[test]
+fn a_removed_column_that_comes_back_after_saving_is_saved_with_its_values() {
+    for name in ["sites.gpkg", "sites.shp", "sites.geojson", "sites.csv"] {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join(name);
+        let first = match name {
+            "sites.csv" => {
+                fs::write(&path, TABLE).unwrap();
+                read_table(&path, &table_layout())
+            }
+            _ => {
+                let source = folder.path().join("source.geojson");
+                fs::write(&source, sites()).unwrap();
+                (read(&source).save(&path, None, None, false, &mut go_on())).unwrap();
+                read(&path)
+            }
+        };
+        let expected = table(&first);
+        let mut editing = VectorEditing::new(&first);
+
+        editing
+            .edit(&VectorEdit::RemoveColumn { column: 0 })
+            .unwrap();
+        editing.save(&mut go_on()).unwrap();
+        assert!(editing.undo(), "{name}");
+        // The file has it last now, and the edits first.
+        editing
+            .save(&mut go_on())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        editing.edit(&set(1, 1, "again")).unwrap();
+        editing
+            .save(&mut go_on())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+
+        let back = match name {
+            "sites.csv" => read_table(&path, editing.features().info().table.as_ref().unwrap()),
+            _ => read(&path),
+        };
+        let (names, rows) = table(&back);
+        for (column, wanted) in expected.0.iter().enumerate() {
+            let at = names.iter().position(|it| it == wanted).unwrap();
+            for (row, values) in rows.iter().enumerate() {
+                let value = match (row, column) {
+                    (1, 1) => Some("again".to_owned()),
+                    _ => expected.1[row][column].clone(),
+                };
+                assert_eq!(values[at], value, "{name}: {wanted} of {row}");
+            }
+        }
+    }
+}
+
+#[test]
+fn two_layers_of_one_file_are_saved_one_after_the_other() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("sites.geojson");
+    fs::write(&source, sites()).unwrap();
+    let path = folder.path().join("both.gpkg");
+    (read(&source).save(&path, Some("sites"), None, false, &mut go_on())).unwrap();
+    add_layer(&path, "other");
+    let mut sites = VectorEditing::new(&read_layer(&path, "sites"));
+    let mut twice = VectorEditing::new(&read_layer(&path, "sites"));
+    let mut other = VectorEditing::new(&read_layer(&path, "other"));
+    sites.edit(&set(0, 1, "A")).unwrap();
+    twice.edit(&set(0, 1, "B")).unwrap();
+    other.edit(&set(0, 0, "changed")).unwrap();
+
+    sites.save(&mut go_on()).unwrap();
+    other.save(&mut go_on()).unwrap();
+    // This one was read before the first was saved, and would undo what it did.
+    let refused = twice.save(&mut go_on()).unwrap_err().to_string();
+
+    assert!(refused.contains("something else changed it"), "{refused}");
+    let names = |layer: &str| table(&read_layer(&path, layer)).1[0].clone();
+    assert_eq!(names("sites")[1], Some("A".to_owned()));
+    assert_eq!(names("other")[0], Some("changed".to_owned()));
+    // The first is still as the file has it.
+    sites.edit(&set(1, 1, "C")).unwrap();
+    sites.save(&mut go_on()).unwrap();
+}
+
+#[test]
+fn numbers_typed_with_more_zeros_than_they_need_are_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let kml = folder.path().join("survey.kml");
+    fs::write(&kml, KML.replace(">1.5<", ">1.50<")).unwrap();
+    let mut editing = VectorEditing::new(&read(&kml));
+    editing.edit(&set(0, 0, "renamed")).unwrap();
+    editing.save(&mut go_on()).unwrap();
+    assert!(
+        fs::read_to_string(&kml)
+            .unwrap()
+            .contains("<value>1.50</value>")
+    );
+
+    // A text in a column of a table that reads as a number, when it is the only one left.
+    let csv = folder.path().join("points.csv");
+    fs::write(&csv, "x;y;name\r\n1;2;hut\r\n3;4;1,50\r\n").unwrap();
+    let layout = TableLayout {
+        east: 0,
+        north: 1,
+        ..table_layout()
+    };
+    let mut editing = VectorEditing::new(&read_table(&csv, &layout));
+    editing
+        .edit(&VectorEdit::Remove { features: vec![0] })
+        .unwrap();
+    editing.save(&mut go_on()).unwrap();
+    assert_eq!(
+        fs::read_to_string(&csv).unwrap(),
+        "x;y;name\r\n3;4;1,50\r\n"
+    );
+}
+
+#[test]
+fn a_file_that_cannot_be_empty_says_so_and_stays() {
+    let folder = tempfile::tempdir().unwrap();
+    let kml = folder.path().join("survey.kml");
+    fs::write(&kml, KML).unwrap();
+    let csv = folder.path().join("points.csv");
+    fs::write(&csv, TABLE).unwrap();
+    for (features, says, path) in [
+        (read(&kml), "a KML file holds no layer without", &kml),
+        (
+            read_table(&csv, &table_layout()),
+            "a table of points holds no layer without",
+            &csv,
+        ),
+    ] {
+        let before = fs::read(path).unwrap();
+        let mut editing = VectorEditing::new(&features);
+        let all = (0..features.len()).collect();
+        editing.edit(&VectorEdit::Remove { features: all }).unwrap();
+
+        let refused = editing.save(&mut go_on()).unwrap_err().to_string();
+
+        assert!(refused.contains(says), "{refused}");
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
+}
+
+#[test]
+fn a_kml_whose_tags_have_a_prefix_gets_new_ones_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("survey.kml");
+    let mut text = KML.replace("</", "<//").replace('<', "<kml:");
+    for (wrong, right) in [
+        ("<kml://", "</kml:"),
+        ("<kml:?", "<?"),
+        ("<kml:!", "<!"),
+        ("xmlns=", "xmlns:kml="),
+        ("<![CDATA[<kml:b>bold</kml:b>", "<![CDATA[<b>bold</b>"),
+    ] {
+        text = text.replace(wrong, right);
+    }
+    fs::write(&path, &text).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+
+    edit_kml(&mut editing);
+    editing
+        .edit(&VectorEdit::Move {
+            features: vec![1],
+            by: (1.0, 1.0),
+        })
+        .unwrap();
+    editing.save(&mut go_on()).unwrap();
+
+    let saved = fs::read_to_string(&path).unwrap();
+    assert!(
+        saved.contains(
+            "<kml:ExtendedData><kml:Data name=\"note\"><kml:value>new</kml:value></kml:Data></kml:ExtendedData>"
+        ),
+        "{saved}"
+    );
+    assert!(saved.contains("<kml:name>third</kml:name>"), "{saved}");
+    assert_eq!(corners(&read(&path)), [(1.0, 2.0), (4.0, 5.0), (5.0, 6.0)]);
+}
+
+#[test]
+fn a_column_named_as_one_of_the_geopackages_own_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("sites.geojson");
+    fs::write(&source, sites()).unwrap();
+    let path = folder.path().join("sites.gpkg");
+    (read(&source).save(&path, None, None, false, &mut go_on())).unwrap();
+    for (name, says) in [
+        ("FID", "for the numbers of the features"),
+        ("geom", "for the shapes"),
+    ] {
+        let mut editing = VectorEditing::new(&read(&path));
+        let add = VectorEdit::AddColumn {
+            name: name.into(),
+            holds: Holds::Text,
+        };
+        editing.edit(&add).unwrap();
+
+        let refused = editing.save(&mut go_on()).unwrap_err().to_string();
+
+        assert!(refused.contains(says), "{refused}");
+    }
+}
+
+#[test]
+fn new_columns_of_a_shapefile_that_would_be_cut_to_one_name_get_two() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("sites.geojson");
+    fs::write(&source, sites()).unwrap();
+    let path = folder.path().join("sites.shp");
+    (read(&source).save(&path, None, None, false, &mut go_on())).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+    for name in ["depth of water", "depth of snow", "depth of sand"] {
+        let add = VectorEdit::AddColumn {
+            name: name.into(),
+            holds: Holds::Text,
+        };
+        editing.edit(&add).unwrap();
+    }
+    editing.edit(&set(0, 5, "second")).unwrap();
+
+    editing.save(&mut go_on()).unwrap();
+
+    let (columns, rows) = table(&read(&path));
+    assert_eq!(
+        columns[4..],
+        names(&["depth of w", "depth of s", "depth of_2"])
+    );
+    assert_eq!(rows[0][5], Some("second".to_owned()));
+}
+
+#[test]
+fn a_long_whole_number_is_typed_copied_and_selected_with_all_its_digits() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sites.geojson");
+    fs::write(&path, sites()).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+    let count = 2;
+    editing.edit(&set(0, count, "9007199254740993")).unwrap();
+    editing.edit(&set(1, count, "9007199254740992")).unwrap();
+    let copy = VectorEdit::AddColumn {
+        name: "copy".into(),
+        holds: Holds::Whole,
+    };
+    editing.edit(&copy).unwrap();
+    editing.edit(&calculate("copy", "count", None)).unwrap();
+
+    let column = |row: usize| table(editing.features()).1[row][4].clone();
+    assert_eq!(column(0), Some("9007199254740993".to_owned()));
+    assert_eq!(column(1), Some("9007199254740992".to_owned()));
+    let wanted = geotiffy_core::Expression::parse("count = 9007199254740993").unwrap();
+    let found = editing.features().select(&wanted, None, &mut go_on());
+    assert_eq!(found.unwrap(), [0]);
 }

@@ -471,6 +471,8 @@ fn a_drawn_area_is_kept_of_what_is_calculated() {
         let makings = [&app.exporting.making, &app.analysing.computing.making];
         makings.map(Making::is_drawing)
     };
+    // The panel that opened moves what lies beside it until it is filled in.
+    wait(&mut window, "the panel", is_quiet);
     // Both panels have such a list now.
     click(&mut window, "Close the panel Analyse");
     assert_eq!(is_drawing(&mut window), [false, false]);
@@ -2464,6 +2466,22 @@ fn sections_across_a_drawn_line_give_the_cut_and_fill_between_two_layers_and_are
     click_place(&mut window, (500_230.0, y));
     window.key_press(Key::Enter);
     window.run_steps(2);
+    wait(&mut window, "the sections", is_quiet);
+
+    // Stopped, they are not cut again until that is asked for.
+    let sectioning = &mut app(&mut window).analysing.sectioning;
+    (sectioning.is_held, sectioning.every) = (true, Some(25.0));
+    window.run_steps(2);
+    click(&mut window, "Stop");
+    wait(&mut window, "the end", is_quiet);
+    app(&mut window).analysing.sectioning.is_held = false;
+    window.run_steps(4);
+    assert!(app(&mut window).analysing.sectioning.is_idle());
+    click(&mut window, "Cut again");
+    wait(&mut window, "the sections", is_quiet);
+    let every = |window: &mut Window| app(window).analysing.sectioning.found().unwrap().every;
+    assert_eq!(every(&mut window), 25.0);
+    type_number(&mut window, "Every:", "20");
     wait(&mut window, "the sections", is_quiet);
 
     let found = app(&mut window)

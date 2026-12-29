@@ -9,7 +9,7 @@ $written=(Get-Item $File).LastWriteTimeUtc
 try {
   Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\layouts-opened.png")
   Press 'File'; Press 'Save project'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\layouts-saved.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 $after=(Get-Content $File -Raw | ConvertFrom-Json).layouts | ConvertTo-Json -Depth 20 -Compress
 "saved again: $((Get-Item $File).LastWriteTimeUtc -gt $written)"
 "layouts kept: $($after -ne $null -and $after -eq $before)"

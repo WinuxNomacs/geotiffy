@@ -494,7 +494,7 @@ fn picture_draws_a_table_of_points_as_it_is_told_to_read_it() {
     );
     assert!(read("named.png") == read("bare.png"));
     assert_eq!(
-        draw(&["named.csv", "in.png", "--size", "64", "--crs", "32631"]).0,
+        draw(&["named.csv", "in.png", "--size", "64", "--crs", "EPSG:32631"]).0,
         Some(0)
     );
     assert!(read("in.png") == read("bare.png"));
@@ -2168,6 +2168,16 @@ fn print_writes_an_atlas_as_one_pdf_or_a_file_of_each_page_and_says_which_files(
     let (code, out, errors) = print("{page} of {pages}.pdf", &["--page", "2"]);
     assert_eq!(code, Some(0), "{errors}");
     assert_eq!(lines(&out), [named("2 of 2.pdf")]);
+    // That nobody reads which is no failure.
+    let mut child = (geotiffy().arg("print").arg(at("atlas.geotiffy")))
+        .arg(at("{page}.png"))
+        .args(["--dpi", "72"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(at("2.png").exists());
     let (code, _, errors) = print("no.png", &[]);
     assert_eq!(code, Some(1));
     assert!(
@@ -5288,6 +5298,107 @@ fn an_option_is_refused_when_what_it_belongs_to_is_missing() {
 }
 
 #[test]
+fn an_option_that_would_do_nothing_beside_the_others_is_refused() {
+    let (folder, path) = sample("sample.tif");
+    let original = fs::read(&path).unwrap();
+    let point = json!({"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [3.0, 45.0, 10.0]}});
+    fs::write(folder.path().join("point.geojson"), point.to_string()).unwrap();
+    for case in [
+        "edit --copy-from sample.tif --only-gaps|--only-gaps",
+        "edit --level lowest --only-gaps|--only-gaps",
+        "edit --smooth-keeping-edges 20 --distance 3|--distance",
+        "edit --value 5 --meet-edge|--meet-edge",
+        "edit --value 5 --copy-bands 1|--copy-bands",
+        "edit --value 5 --spikes-within 3|--spikes-within",
+        "edit --value 5 --keeping-edges-within 3|--keeping-edges-within",
+        "edit --value 5 --keeping-edges-rounds 3|--keeping-edges-rounds",
+        "edit --value 5 --keeping-edges-at-most 3|--keeping-edges-at-most",
+        "edit --value 5 --polygons-layer roofs|--polygons-layer",
+        "edit --value 5 --layer roofs|--layer",
+        "edit --value 5 --separator comma|--separator",
+        "convert sample.tif new.tif --overwrite --tile-name site|--tile-name",
+        "rasterize point.geojson new.tif --pixel-size 1 --polygons areas.shp --area-crs 4326|--area-crs",
+        "volume sample.tif --between 1,2 --against-band 3|--against-band",
+        "flow sample.tif --filled new.tif --at-crs 4326|--at-crs",
+        "flow sample.tif --filled new.tif --stream-area 1|--stream-area",
+        "flow sample.tif --basins new.tif --most-streams 5|--most-streams",
+        "heights point.geojson new.gpkg --from ellipsoid --to EGM2008 --record|--record",
+        "heights point.geojson new.gpkg --from ellipsoid --to EGM2008 --compression lzw|--compression",
+        "heights point.geojson --unit ft|--unit",
+        "heights sample.tif --band 7|--band",
+        "heights sample.tif --overwrite|--overwrite",
+        "heights sample.tif --layout strips|--layout",
+    ] {
+        let (arguments, option) = case.split_once('|').unwrap();
+        let mut command = geotiffy();
+        match arguments.strip_prefix("edit ") {
+            Some(change) => command
+                .args(["edit", "sample.tif", "--in-place", "--everywhere"])
+                .args(change.split(' ')),
+            None => command.args(arguments.split(' ')),
+        };
+        let output = command.current_dir(&folder).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments}: {errors}");
+        let reason = errors.lines().next().unwrap_or_default();
+        assert!(reason.contains(option), "{arguments}: {errors}");
+    }
+    assert!(fs::read(&path).unwrap() == original);
+    assert!(!folder.path().join("new.tif").exists() && !folder.path().join("new.gpkg").exists());
+}
+
+#[test]
+fn one_file_is_not_given_for_two_results_whatever_it_is_called() {
+    let (folder, _path) = sample("sample.tif");
+    fs::create_dir(folder.path().join("sub")).unwrap();
+    let place = "501000,4982000";
+    let mut cases = vec![
+        "flow sample.tif --filled x.tif --drained sub/../x.tif".to_owned(),
+        format!("flow sample.tif --streams x.gpkg --path-from {place} --path x.gpkg"),
+        format!(
+            "flow sample.tif --path-from {place} --path x.gpkg --drains-to {place} --watershed ./x.gpkg"
+        ),
+        format!("viewshed sample.tif --at {place} --seen x.tif --heights-needed ./x.tif"),
+    ];
+    if cfg!(windows) {
+        cases.push("flow sample.tif --filled x.tif --drained X.TIF".to_owned());
+    }
+    for case in cases {
+        let output = (geotiffy().args(case.split(' ')).arg("--overwrite"))
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{case}: {errors}");
+        let says = ["is given for two of the files", "name the same file"];
+        assert!(
+            says.iter().any(|it| errors.contains(it)),
+            "{case}: {errors}"
+        );
+        let made = fs::read_dir(&folder).unwrap().count();
+        assert_eq!(made, 2, "{case}");
+    }
+}
+
+#[test]
+fn the_bands_that_an_index_took_are_no_failure_when_nobody_reads_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let photo = folder.path().join("photo.tif");
+    test_files::write_bytes(&photo, (30, 20, 3), (0.0, 0.0), 1.0, |x, _, band| {
+        (x + 50 * band) as u8
+    });
+    let result = folder.path().join("vari.tif");
+    let mut child = (geotiffy().args(["index", "vari"]).args([&photo, &result]))
+        .args(["--band", "red=1", "--band", "green=2", "--band", "blue=3"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(result.exists());
+}
+
+#[test]
 fn notes_that_nobody_reads_are_no_failure() {
     let folder = tempfile::tempdir().unwrap();
     let plain = folder.path().join("plain.tif");
@@ -8310,10 +8421,27 @@ fn heights_shows_what_a_surface_counts_from_and_counts_it_from_the_sea() {
     let back = heights(here, &["sea.tif", "back.tif", "--to", "ellipsoid"]);
     // Two that do not match are told apart by what compares them.
     std::fs::write(here.join("points.csv"), "name,x,y,h\na,500050,3999950,1\n").unwrap();
+    let line = "500100,3999000,501900,3999000";
     for (arguments, is_told) in [
         (&["change", "sea.tif", "back.tif"][..], true),
         (&["change", "sea.tif", "sea.tif"], false),
         (&["change", "sea.tif", "dsm.tif"], false),
+        (&["volume", "sea.tif", "--against", "back.tif"], true),
+        (&["volume", "sea.tif", "--against", "dsm.tif"], false),
+        (
+            &[
+                "sections", "sea.tif", "back.tif", "--line", line, "--every", "500", "--width",
+                "100",
+            ],
+            true,
+        ),
+        (
+            &[
+                "sections", "sea.tif", "dsm.tif", "--line", line, "--every", "500", "--width",
+                "100",
+            ],
+            false,
+        ),
         (&["sample", "sea.tif", "points.csv", "--crs", "4979"], true),
         (&["sample", "sea.tif", "points.csv"], false),
     ] {
@@ -8510,4 +8638,88 @@ fn a_folder_of_tiles_is_read_as_one_raster_and_what_is_left_out_is_named() {
     let errors = String::from_utf8_lossy(&output.stderr);
     let refusal = "a folder of tiles is only read: convert it to a GeoTIFF file, and edit that";
     assert!(errors.contains(refusal), "{errors}");
+}
+
+/// `--overwrite` is for the result of an earlier run. A file that the new one is made from is never replaced by it.
+#[test]
+fn overwrite_never_replaces_a_file_that_the_result_is_made_from() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (a, b) = (at("a.tif"), at("b.tif"));
+    for (file, height) in [(&a, 5.0), (&b, 1.0)] {
+        let corner = test_files::GROUND_CORNER;
+        let still = (0.0, 0.0);
+        test_files::write_ground(Path::new(file), corner, 1.0, (4, 4), still, |_, _| height);
+    }
+    let square = |name: &str, west: i32| {
+        let file = at(name);
+        let east = west + 2;
+        let text = format!(
+            r#"{{"type": "FeatureCollection", "features": [{{"type": "Feature", "properties": {{"name": "x"}}, "geometry":
+            {{"type": "Polygon", "coordinates": [[[{west}, 0], [{east}, 0], [{east}, 2], [{west}, 2], [{west}, 0]]]}}}}]}}"#
+        );
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    let (one, two) = (square("one.geojson", 0), square("two.geojson", 1));
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &["convert", &a, &b, "--like", &b, "--resampling", "nearest"],
+            &b,
+        ),
+        (&["rasterize", &one, &b, "--like", &b], &b),
+        (&["edit", &a, &b, "--copy-from", &b, "--everywhere"], &b),
+        (&["edit", &a, &b, "--marked-by", &b, "--value", "7"], &b),
+        (&["intersection", &one, &two, "--with", &two], &two),
+        (&["join-location", &one, &two, "--with", &two], &two),
+        (&["merge", &one, &two, &two], &two),
+        (
+            &[
+                "select",
+                &one,
+                &two,
+                "--location",
+                "intersects",
+                "--with",
+                &two,
+            ],
+            &two,
+        ),
+    ];
+    // The areas that are measured, in the coordinates of the surveys.
+    let site = at("site.geojson");
+    let (west, north) = test_files::GROUND_CORNER;
+    let ring = [(0.0, 0.0), (4.0, 0.0), (4.0, -4.0), (0.0, 0.0)]
+        .map(|(east, up)| format!("[{}, {}]", west + east, north + up));
+    std::fs::write(
+        &site,
+        format!(
+            r#"{{"type": "FeatureCollection", "crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::32631"}}}},
+            "features": [{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}}]}}"#,
+            ring.join(", ")
+        ),
+    )
+    .unwrap();
+    let mut cases = cases.to_vec();
+    let change = ["change", &a, &b, "--areas", &site, "--polygons", &site];
+    cases.push((&change, &site));
+    for (arguments, input) in cases {
+        let before = std::fs::read(input).unwrap();
+        let output = geotiffy()
+            .args(arguments)
+            .arg("--overwrite")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {errors}");
+        assert!(
+            errors.contains("the file being read") || errors.contains("is being read"),
+            "{arguments:?}: {errors}"
+        );
+        assert!(
+            std::fs::read(input).unwrap() == before,
+            "{arguments:?} replaced it"
+        );
+    }
 }

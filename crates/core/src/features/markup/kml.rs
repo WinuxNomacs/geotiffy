@@ -1,12 +1,13 @@
 //! The places of a KML file. Each folder that holds places is a layer, and so are the places outside of any folder.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 
 use quick_xml::events::BytesStart;
 
 use super::{
-    Collector, Handler, Place, Progress, Ring, Spot, Spots, Tags, attribute, corners, numeral, walk,
+    Collector, Handler, Names, Place, Progress, Ring, Spot, Spots, Tags, attribute, corners,
+    numeral, walk,
 };
 use crate::error::Result;
 use crate::features::{FileLook, MOST_LAYERS, ShapeKind};
@@ -301,7 +302,7 @@ impl Kml<'_> {
     /// The name of each layer: those of its folders from the top, or that of its document, or else that of the file. Two
     /// layers of the same name are told apart by a number.
     fn names(&self, stem: &str) -> Vec<String> {
-        let mut seen = HashSet::new();
+        let mut taken = Names::default();
         let names = self.layers.iter().map(|&container| {
             let it = &self.containers[container];
             let name = match it.is_folder {
@@ -320,13 +321,7 @@ impl Kml<'_> {
                 }
                 false => it.name.clone().unwrap_or_else(|| stem.to_owned()),
             };
-            let mut unique = name.clone();
-            let mut number = 1;
-            while !seen.insert(unique.clone()) {
-                number += 1;
-                unique = format!("{name} ({number})");
-            }
-            unique
+            taken.unique(name)
         });
         names.collect()
     }

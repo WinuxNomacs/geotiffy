@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use geotiffy_core::{
     Compression, ConvertOptions, Cut, Fit, Layout, Like, Numbers, Range, Resampling, Separator,
     Shape, XyzText,
@@ -9,7 +11,7 @@ use crate::crs::read;
 use crate::raster::{Corners, area_of};
 use crate::{PolygonFile, failed, read_polygons};
 
-type GridOf = (Option<String>, Option<[f64; 6]>, (usize, usize));
+type GridOf = (Option<String>, Option<[f64; 6]>, (usize, usize), PathBuf);
 
 /// What stands between the numbers of XYZ text, whether its first line names the columns, and what is written for no data.
 pub type Text = (String, bool, Option<f64>);
@@ -23,7 +25,7 @@ pub struct Options {
     polygons: Option<PolygonFile>,
     crs: Option<String>,
     pixel_size: Option<f64>,
-    /// The coordinate system, geotransform, and columns and rows of a raster whose pixels the result is to have.
+    /// The coordinate system, geotransform, columns and rows, and file of a raster whose pixels the result is to have.
     like: Option<GridOf>,
     resampling: Option<String>,
     /// Empty for all.
@@ -69,7 +71,10 @@ impl Stored {
 impl Options {
     /// Reads the file with polygons, if there is one.
     pub fn read(self) -> PyResult<ConvertOptions> {
-        let made_from = self.polygons.iter().map(|(file, _)| file.clone()).collect();
+        let made_from = (self.polygons.iter().map(|(file, _)| file))
+            .chain(self.like.iter().map(|(.., file)| file))
+            .cloned()
+            .collect();
         let cut = match (&self.polygons, self.area) {
             (Some(polygons), _) => Some(Cut::from(read_polygons(polygons, None)?)),
             (None, Some(corners)) => Some(Cut {
@@ -83,7 +88,7 @@ impl Options {
             crs: read(self.crs)?,
             pixel_size: self.pixel_size,
             like: match self.like {
-                Some((crs, transform, size)) => {
+                Some((crs, transform, size, _)) => {
                     Some(Like::new(read(crs)?, transform, size).map_err(failed)?)
                 }
                 None => None,

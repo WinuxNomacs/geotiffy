@@ -16,4 +16,4 @@ try {
   Press 'Close the panel Analyse'; Press 'Close the panel Export'
   Press 'Layer hills'; Press 'Edit of hills'; Choose 'Change:' 'The polygons of a layer'; Start-Sleep 2
   [Shot]::Save($h,"$Out\edit-layer.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

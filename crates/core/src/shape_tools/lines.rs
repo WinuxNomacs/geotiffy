@@ -11,7 +11,8 @@ use rstar::primitives::{GeomWithData, Rectangle};
 
 use super::noding::{along, bounds_of, envelope_of, lies_inside, meeting, polygonized};
 use super::pairing::{Other, lines_of};
-use super::{Parts, ShapesMade, each_row, polygon_shapes, rows_of};
+use super::{Parts, ShapesMade, each_row, placed, polygon_shapes, rows_of};
+use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::features::{
     FeatureCorner, Features, MadeFeature, PairedFeature, ShapeCorners, ShapeKind,
@@ -50,6 +51,7 @@ impl Features {
             on_progress(done * 0.2)
         })?;
         let segments = segments_of(&others);
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let made = each_row(
             &rows,
             &mut |done| on_progress(0.2 + done * 0.8),
@@ -57,8 +59,7 @@ impl Features {
             |(), row| {
                 let mut found: BTreeMap<usize, Vec<FeatureCorner>> = BTreeMap::new();
                 let mut seen: HashSet<(usize, u64, u64)> = HashSet::new();
-                for shape in self
-                    .shape_corners(row)
+                for shape in placed(self, row, in_degrees)
                     .iter()
                     .filter(|it| it.kind == ShapeKind::Line)
                 {
@@ -126,12 +127,13 @@ impl Features {
             on_progress(done * 0.2)
         })?;
         let segments = segments_of(&others);
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let made = each_row(
             &rows,
             &mut |done| on_progress(0.2 + done * 0.8),
             || Ok(()),
             |(), row| {
-                let shapes = self.shape_corners(row);
+                let shapes = placed(self, row, in_degrees);
                 let mut pieces: Vec<Vec<ShapeCorners>> = Vec::new();
                 let mut is_cut = false;
                 for shape in &shapes {
@@ -149,7 +151,7 @@ impl Features {
                                 }));
                             }
                         }
-                        ShapeKind::Polygon => match split_polygon(shape, &segments) {
+                        ShapeKind::Polygon => match split_polygon(shape, &segments)? {
                             Some(cut) => {
                                 is_cut = true;
                                 pieces.extend(cut.into_iter().map(|piece| vec![piece]));
@@ -162,7 +164,10 @@ impl Features {
                     true => (pieces.into_iter())
                         .map(|shapes| MadeFeature { from: row, shapes })
                         .collect(),
-                    false => vec![MadeFeature { from: row, shapes }],
+                    false => vec![MadeFeature {
+                        from: row,
+                        shapes: self.shape_corners(row),
+                    }],
                 })
             },
         )?;
@@ -177,7 +182,6 @@ impl Features {
     /// inside an area is a hole of it.
     pub fn enclosed(&self, among: Option<&[usize]>, on_progress: OnProgress) -> Result<ShapesMade> {
         let rows = rows_of(self, among)?;
-        report(on_progress, 0, 2)?;
         let mut segments = Vec::new();
         for &row in &rows {
             for shape in self
@@ -196,8 +200,10 @@ impl Features {
         if segments.is_empty() {
             return Err(Error::new("there are no lines to make polygons of"));
         }
-        let polygons = super::guarded(rows[0], || Ok(polygonized(&segments)))?;
-        report(on_progress, 1, 2)?;
+        let polygons = super::guarded(rows[0], || {
+            polygonized(&segments, &mut |done| on_progress(done * 0.9))
+        })?;
+        report(on_progress, 9, 10)?;
         let made: Vec<Vec<ShapeCorners>> = (polygons.into_iter())
             .map(|polygon| polygon_shapes(&geo::MultiPolygon(vec![polygon])))
             .collect();
@@ -294,9 +300,11 @@ fn split_line(line: &[FeatureCorner], segments: &Segments) -> Vec<Vec<FeatureCor
 }
 
 /// The pieces of a polygon that the segments cut it into, or `None` when they do not cut it.
-fn split_polygon(shape: &ShapeCorners, segments: &Segments) -> Option<Vec<ShapeCorners>> {
+fn split_polygon(shape: &ShapeCorners, segments: &Segments) -> Result<Option<Vec<ShapeCorners>>> {
     let polygons = Parts::of(slice::from_ref(shape)).polygons;
-    let bounds = polygons.bounding_rect()?;
+    let Some(bounds) = polygons.bounding_rect() else {
+        return Ok(None);
+    };
     let envelope = rstar::AABB::from_corners(
         [bounds.min().x, bounds.min().y],
         [bounds.max().x, bounds.max().y],
@@ -305,18 +313,16 @@ fn split_polygon(shape: &ShapeCorners, segments: &Segments) -> Option<Vec<ShapeC
         .map(|hit| hit.data.1)
         .collect();
     if cutting.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut all: Vec<Line> = (polygons.0.iter())
         .flat_map(|polygon| std::iter::once(polygon.exterior()).chain(polygon.interiors()))
         .flat_map(|ring| ring.lines())
         .collect();
     all.extend(cutting);
-    let pieces: Vec<geo::Polygon> = (polygonized(&all).into_iter())
-        .filter(|piece| lies_inside(piece, &polygons))
-        .collect();
-    match pieces.len() > 1 {
-        true => Some(polygon_shapes(&geo::MultiPolygon(pieces))),
-        false => None,
-    }
+    let pieces: Vec<geo::Polygon> =
+        (polygonized(&all, &mut |_| std::ops::ControlFlow::Continue(()))?.into_iter())
+            .filter(|piece| lies_inside(piece, &polygons))
+            .collect();
+    Ok((pieces.len() > 1).then(|| polygon_shapes(&geo::MultiPolygon(pieces))))
 }

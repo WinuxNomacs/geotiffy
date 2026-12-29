@@ -315,6 +315,11 @@ fn terrain_levels(
                 let along = |shift: i32, length: usize, scale: f64| {
                     let cut = f64::from(shift.unsigned_abs());
                     let kept = length as f64 - cut;
+                    // Beside the only row or column there is none: a source that lies past the end of the level, since one of
+                    // no size is refused.
+                    if kept < 1.0 {
+                        return (0.0, scale, length as f64, 1.0);
+                    }
                     let (from, to) = (f64::from(shift.max(0)), f64::from((-shift).max(0)));
                     (from * scale, kept * scale, to, kept)
                 };

@@ -9,6 +9,7 @@ use geotiffy_core::{
     VectorStyle,
 };
 
+use crate::convert::epsg;
 use crate::sources;
 use crate::table::HowToRead;
 
@@ -25,7 +26,7 @@ pub struct DrawnFile {
     other_computers: bool,
     /// The coordinate system of a table, or of a file of points, lines and polygons that names none, as an EPSG code. A
     /// basemap and map tiles need it
-    #[arg(long, value_name = "EPSG")]
+    #[arg(long, value_name = "EPSG", value_parser = epsg)]
     crs: Option<u32>,
     #[command(flatten)]
     table: HowToRead,

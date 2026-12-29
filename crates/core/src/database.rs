@@ -1,7 +1,7 @@
 //! A database of SQLite, read and written by its own functions: as little of it as files of map tiles need. It is the SQLite that
 //! GDAL and PROJ have inside.
 
-use std::ffi::{CStr, CString, c_int};
+use std::ffi::{CStr, CString, c_int, c_void};
 use std::path::Path;
 use std::ptr::{self, NonNull};
 
@@ -65,6 +65,17 @@ impl Database {
         Ok(database)
     }
 
+    /// From now on, a statement that takes more steps than this is given up: a view of a file can go on forever.
+    pub(crate) fn give_up_after(&self, steps: c_int) {
+        unsafe extern "C" fn give_up(_: *mut c_void) -> c_int {
+            1
+        }
+        // SAFETY: the database is open, and the function uses nothing of what it is given.
+        unsafe {
+            sqlite::sqlite3_progress_handler(self.0.as_ptr(), steps, Some(give_up), ptr::null_mut())
+        };
+    }
+
     /// Makes one in a new file, which only takes its place once it is complete: a write that is cut short leaves nothing that
     /// has to be repaired.
     pub(crate) fn create(path: &Path) -> Result<Database> {
@@ -121,6 +132,12 @@ impl Database {
     }
 
     fn error(&self) -> Error {
+        // SAFETY: the database is open.
+        if unsafe { sqlite::sqlite3_errcode(self.0.as_ptr()) } == sqlite::SQLITE_INTERRUPT {
+            return Error::new(
+                "looking through it takes too long: it may hold a view without an end",
+            );
+        }
         // SAFETY: the database is open. The text ends with a zero, and is copied before another call.
         let message = unsafe { CStr::from_ptr(sqlite::sqlite3_errmsg(self.0.as_ptr())) };
         Error::new(printable(&message.to_string_lossy()))

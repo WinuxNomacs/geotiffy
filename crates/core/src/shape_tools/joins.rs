@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use geo::bool_ops::FillRule;
 use geo::{
     Area, BooleanOps, BoundingRect, Distance, Euclidean, Geometry, Intersects, Length,
     PreparedGeometry, Rect, Relate,
@@ -10,7 +11,7 @@ use geo::{
 
 use super::location::Relation;
 use super::pairing::{Other, geometry, lines_of, points_of, polygons_of};
-use super::{Local, Parts, ShapesMade, each_row, rows_of};
+use super::{Local, Parts, ShapesMade, each_row, placed, rows_of};
 use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::features::{Added, Entry, Features, Holds, PairedFeature};
@@ -97,12 +98,13 @@ impl Features {
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.3)
         })?;
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let found = each_row(
             &rows,
             &mut |done| on_progress(0.3 + done * 0.7),
             || Ok(()),
             |(), row| {
-                let shape = geometry(Parts::of(&self.shape_corners(row)));
+                let shape = geometry(Parts::of(&placed(self, row, in_degrees)));
                 let Some(bounds) = shape.bounding_rect() else {
                     return Ok(Vec::new());
                 };
@@ -278,12 +280,13 @@ impl Features {
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.3)
         })?;
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let counted = each_row(
             &rows,
             &mut |done| on_progress(0.3 + done * 0.7),
             || Ok(()),
             |(), row| {
-                let polygons = Parts::of(&self.shape_corners(row)).polygons;
+                let polygons = Parts::of(&placed(self, row, in_degrees)).polygons;
                 let Some(bounds) = polygons.bounding_rect() else {
                     return Ok((None, None));
                 };
@@ -342,12 +345,13 @@ impl Features {
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.3)
         })?;
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let measured = each_row(
             &rows,
             &mut |done| on_progress(0.3 + done * 0.7),
             || Ruler::new(self.info().crs.as_ref()),
             |ruler, row| {
-                let polygons = Parts::of(&self.shape_corners(row)).polygons;
+                let polygons = Parts::of(&placed(self, row, in_degrees)).polygons;
                 let Some(bounds) = polygons.bounding_rect() else {
                     return Ok((None, None));
                 };
@@ -356,7 +360,7 @@ impl Features {
                     let Some(lines) = lines_of(others.shape(place)) else {
                         continue;
                     };
-                    let inside = polygons.clip(lines, false);
+                    let inside = polygons.clip_with_fill_rule(lines, false, FillRule::NonZero);
                     if Euclidean.length(&inside) == 0.0 {
                         continue;
                     }
@@ -560,9 +564,11 @@ fn summaries(other: &Features, matched: &[Vec<usize>]) -> Vec<(String, Added)> {
 }
 
 /// What a column holds, as a join by a column compares it: numbers by their value, whole or not, and texts as they are.
-/// Against a column of texts, a number is the text the table shows for it.
+/// Against a column of texts, a number is the text the table shows for it, a whole one with all its digits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
+    Whole(i64),
+    /// One with a fraction, or too large for a whole one.
     Number(u64),
     Text(String),
 }
@@ -571,13 +577,21 @@ fn key(entry: Option<Entry>, as_text: bool) -> Option<Key> {
     let number = match entry? {
         Entry::Text("") => return None,
         Entry::Text(text) => return Some(Key::Text(text.to_owned())),
-        Entry::Whole(whole) => whole as f64,
-        Entry::Number(number) => number,
+        Entry::Whole(whole) => Ok(whole),
+        // Each number below 2^63 without a fraction is a whole one, 0 and -0 the same.
+        Entry::Number(number) if number.fract() == 0.0 && number.abs() < 2f64.powi(63) => {
+            Ok(number as i64)
+        }
+        Entry::Number(number) => Err(number),
+    };
+    let number = match number {
+        Ok(whole) if as_text => return Some(Key::Text(whole.to_string())),
+        Ok(whole) => return Some(Key::Whole(whole)),
+        Err(number) => number,
     };
     match as_text {
         true => Some(Key::Text(crate::identify::number_text(number))),
-        // 0 and -0 are one value.
-        false => Some(Key::Number((number + 0.0).to_bits())),
+        false => Some(Key::Number(number.to_bits())),
     }
 }
 
@@ -585,13 +599,15 @@ fn key(entry: Option<Entry>, as_text: bool) -> Option<Key> {
 /// polygons of the other, else not at all.
 fn overlap(first: &Geometry, other: &Geometry) -> f64 {
     if let (Some(first), Some(other)) = (polygons_of(first), polygons_of(other)) {
-        return first.intersection(other).unsigned_area();
+        return first
+            .intersection_with_fill_rule(other, FillRule::NonZero)
+            .unsigned_area();
     }
     if let (Some(lines), Some(polygons)) = (lines_of(first), polygons_of(other)) {
-        return Euclidean.length(&polygons.clip(lines, false));
+        return Euclidean.length(&polygons.clip_with_fill_rule(lines, false, FillRule::NonZero));
     }
     if let (Some(polygons), Some(lines)) = (polygons_of(first), lines_of(other)) {
-        return Euclidean.length(&polygons.clip(lines, false));
+        return Euclidean.length(&polygons.clip_with_fill_rule(lines, false, FillRule::NonZero));
     }
     0.0
 }

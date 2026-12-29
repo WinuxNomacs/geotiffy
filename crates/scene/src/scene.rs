@@ -418,6 +418,11 @@ impl Scene {
         layer == self.layer || self.draped.iter().any(|draped| draped.layer == layer)
     }
 
+    /// What lies over the ground, from the bottom up.
+    pub fn draped(&self) -> &[Draped] {
+        &self.draped
+    }
+
     /// The source of the layer of the heights has changed, or the layers over it have. Pictures in an old style stay
     /// until new ones replace them; heights and pictures of an old file go at once.
     pub fn follow(&mut self, version: Version, draped: Vec<Draped>) {

@@ -13,4 +13,4 @@ try {
   Press 'Export'; Start-Sleep 1; [Shot]::Save($h,"$Out\layout-edits-export.png"); Press 'Cancel'
   Press 'Back to the map'; Start-Sleep 1; Press 'Save'; Start-Sleep -Seconds 3
   Press 'Layouts'; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\layout-edits-saved.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

@@ -225,7 +225,7 @@ fn a_shapefile_takes_one_kind_of_shape_and_says_what_it_cuts_short() {
     assert_eq!(
         features.not_kept(LineFile::Shapefile, None).unwrap(),
         [
-            "a Shapefile names columns with at most 10 letters: \"a_very_long_name\" are cut short",
+            "a Shapefile names columns with at most 10 letters: \"a_very_long_name\" becomes \"a_very_lon\"",
             "a Shapefile holds texts of at most 254 bytes: 1 are cut short",
         ]
     );
@@ -390,4 +390,131 @@ fn the_looks_of_a_kml_are_said_not_to_be_kept() {
         features.not_kept(LineFile::GeoPackage, None).unwrap(),
         ["the colours and widths that the file gives its features are not kept"]
     );
+}
+
+fn column_names(features: &Features) -> Vec<&str> {
+    (features.info().columns.iter())
+        .map(|column| column.name.as_str())
+        .collect()
+}
+
+const POINT: &str = r#"{"type": "Point", "coordinates": [3, 45]}"#;
+
+#[test]
+fn a_shapefile_keeps_letters_of_any_alphabet_and_numbers_of_any_size() {
+    let folder = tempfile::tempdir().unwrap();
+    let numbers = ["1e20", "0.00000000000000000012345", "-123456.789", "1.5"];
+    let rows = numbers.map(|number| {
+        feature(
+            POINT,
+            &format!(r#"{{"name": "Žluťoučký Ωκεανός 測量", "value": {number}, "whole": -1234567890123456789}}"#),
+        )
+    });
+    let features = write(folder.path(), "points.geojson", &collection(&rows));
+    assert!(
+        (features.not_kept(LineFile::Shapefile, None).unwrap()).is_empty(),
+        "{:?}",
+        features.not_kept(LineFile::Shapefile, None)
+    );
+    let result = folder.path().join("points.shp");
+
+    // The name of a layer is only for a GeoPackage: a Shapefile has that of the file.
+    (features.save(&result, Some("other"), None, false, &mut go_on())).unwrap();
+
+    let back = read(&result);
+    let all = [0, 1, 2, 3];
+    assert_eq!(entries(&back, &all), entries(&features, &all));
+}
+
+#[test]
+fn a_number_no_shapefile_can_hold_is_said_to_be_left_out() {
+    let folder = tempfile::tempdir().unwrap();
+    let rows = ["1e300", "2.5"].map(|it| feature(POINT, &format!(r#"{{"value": {it}}}"#)));
+    let features = write(folder.path(), "points.geojson", &collection(&rows));
+
+    let lost = features.not_kept(LineFile::Shapefile, None).unwrap();
+
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert!(lost[0].contains("limited length: 1 of them"), "{lost:?}");
+    let result = folder.path().join("points.shp");
+    (features.save(&result, None, None, false, &mut go_on())).unwrap();
+    assert_eq!(
+        entries(&read(&result), &[0, 1]),
+        [[None], [Some("2.5".to_owned())]]
+    );
+}
+
+#[test]
+fn columns_whose_names_clash_in_the_file_get_others_and_keep_their_values() {
+    let folder = tempfile::tempdir().unwrap();
+    let properties = r#"{"depth_of_water": 1, "depth_of_snow": 2, "Name": "a", "name": "b", "fid": 7, "geom": "g"}"#;
+    let one = collection(&[feature(POINT, properties)]);
+    let features = write(folder.path(), "points.geojson", &one);
+
+    let short = features.not_kept(LineFile::Shapefile, None).unwrap();
+    let package = features.not_kept(LineFile::GeoPackage, None).unwrap();
+    let shp = folder.path().join("points.shp");
+    let gpkg = folder.path().join("points.gpkg");
+    (features.save(&shp, None, None, false, &mut go_on())).unwrap();
+    (features.save(&gpkg, None, None, false, &mut go_on())).unwrap();
+
+    assert_eq!(
+        short,
+        [
+            "a Shapefile names columns with at most 10 letters: \"depth_of_water\" becomes \"depth_of_w\", \"depth_of_snow\" becomes \"depth_of_s\"",
+            "names of columns have to differ in more than their case there: \"name\" becomes \"name_2\"",
+        ]
+    );
+    assert_eq!(package, short[1..]);
+    let expected = entries(&features, &[0]);
+    let (shp, gpkg) = (read(&shp), read(&gpkg));
+    assert_eq!(entries(&shp, &[0]), expected);
+    assert_eq!(entries(&gpkg, &[0]), expected);
+    assert_eq!(
+        column_names(&gpkg),
+        [
+            "depth_of_water",
+            "depth_of_snow",
+            "Name",
+            "name_2",
+            "fid",
+            "geom"
+        ]
+    );
+}
+
+#[test]
+fn dates_truths_and_lists_of_a_file_are_said_to_become_texts_and_numbers() {
+    let folder = tempfile::tempdir().unwrap();
+    let properties = r#"{"flown": "2026-05-04", "is_wet": true, "tags": ["a", "b"], "name": "x"}"#;
+    let one = collection(&[feature(POINT, properties)]);
+    let features = write(folder.path(), "points.geojson", &one);
+
+    let lost = features.not_kept(LineFile::GeoPackage, None).unwrap();
+
+    assert_eq!(
+        lost,
+        [
+            "in \"flown\", dates and times become texts",
+            "in \"is_wet\", true and false become 1 and 0",
+            "in \"tags\", lists and other values become texts",
+        ]
+    );
+}
+
+/// Files that a result is made from beside the first one, which is all that `save` is told of.
+#[test]
+fn no_file_that_the_features_were_made_from_is_ever_replaced() {
+    let folder = tempfile::tempdir().unwrap();
+    let one = collection(&[feature(POINT, r#"{"name": "a"}"#)]);
+    let first = write(folder.path(), "first.geojson", &one);
+    let second = write(folder.path(), "second.geojson", &one);
+    let path = folder.path().join("second.geojson");
+    let layers = [("first".to_owned(), &first), ("second".to_owned(), &second)];
+    let merged = Features::merge(&layers, &mut go_on()).unwrap();
+
+    let refused = (merged.save(&path, None, None, true, &mut go_on())).unwrap_err();
+
+    assert!(refused.to_string().contains("read"), "{refused}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), one);
 }

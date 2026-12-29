@@ -223,7 +223,7 @@ enum Command {
     Picture(picture::Arguments),
     /// Make map tiles of a file or a project, for web maps and phones: a folder of them, or one MBTiles file
     Tiles(tiles::Arguments),
-    /// Print a layout of a project: its page as a PNG picture
+    /// Print a layout of a project: its page as a PDF or as a PNG picture
     Print(print::Arguments),
     /// Open a file or a project in the window
     View { file: PathBuf },

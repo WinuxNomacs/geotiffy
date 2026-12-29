@@ -12,7 +12,7 @@ use super::rows_of;
 use crate::convert::{ConvertOptions, Outlook, check_pixel_size};
 use crate::crs::Crs;
 use crate::cut::{Fill, Polygon};
-use crate::distance::{EARTH_RADIUS, Lengths, MadeDistance};
+use crate::distance::{EARTH_RADIUS, Lengths, MadeDistance, is_within};
 use crate::error::{Error, Result};
 use crate::features::{Features, ShapeKind};
 use crate::identify::number_text;
@@ -194,6 +194,7 @@ fn fill(prepared: &Prepared, lengths: &Lengths, within: Option<f64>, tile: Windo
     let inside = pixels.inside_of(tile);
     let in_polygons = prepared.polygons.as_ref().map(|it| it.inside(tile));
     let farthest = within.unwrap_or(f64::INFINITY);
+    let is_far = |distance: f64, best: f64| distance >= best || !is_within(distance, farthest);
     let mut values = Vec::with_capacity(tile.width * tile.height);
     for row in tile.y..tile.y + tile.height {
         let (across, up) = lengths.of_row(row);
@@ -216,7 +217,7 @@ fn fill(prepared: &Prepared, lengths: &Lengths, within: Option<f64>, tile: Windo
             let middle = [column as f64 + 0.5, row as f64 + 0.5];
             let mut best = f64::INFINITY;
             for (edge, squared) in prepared.edges.nearest_neighbor_iter_with_distance_2(middle) {
-                if squared.sqrt() * shortest >= best.min(farthest) {
+                if is_far(squared.sqrt() * shortest, best) {
                     break;
                 }
                 best = best.min(measured(edge.from, edge.to, middle));
@@ -225,12 +226,12 @@ fn fill(prepared: &Prepared, lengths: &Lengths, within: Option<f64>, tile: Windo
                 .points
                 .nearest_neighbor_iter_with_distance_2(middle)
             {
-                if squared.sqrt() * shortest >= best.min(farthest) {
+                if is_far(squared.sqrt() * shortest, best) {
                     break;
                 }
                 best = best.min(measured(*point, *point, middle));
             }
-            values.push(match best <= farthest {
+            values.push(match best.is_finite() && is_within(best, farthest) {
                 true => best as f32,
                 false => f32::NAN,
             });

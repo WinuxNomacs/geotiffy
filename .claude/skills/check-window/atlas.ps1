@@ -26,4 +26,4 @@ try {
   Start-Sleep -Milliseconds 300; [Shot]::Save($h,"$Out\atlas-exporting.png")
   Start-Sleep -Seconds 8; [Shot]::Save($h,"$Out\atlas-exported.png")
   "files: $((Get-ChildItem $Out -Filter '* ?.pdf' | Sort-Object Name | ForEach-Object Name) -join ', ')"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

@@ -3,7 +3,8 @@
 use geo::{BoundingRect, PreparedGeometry, Relate, relate::IntersectionMatrix};
 
 use super::pairing::{Other, geometry};
-use super::{Parts, each_row, rows_of};
+use super::{Parts, each_row, placed, rows_of};
+use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::features::Features;
 use crate::job::OnProgress;
@@ -78,6 +79,7 @@ impl Features {
         let other = Other::of(self, other, other_among, &mut |done| {
             on_progress(done / 2.0)
         })?;
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let is_apart = tests.contains(&Relation::Apart);
         let tests: Vec<Relation> = (tests.iter().copied())
             .filter(|&test| test != Relation::Apart)
@@ -87,7 +89,7 @@ impl Features {
             &mut |done| on_progress(0.5 + done / 2.0),
             || Ok(()),
             |(), row| {
-                let shape = geometry(Parts::of(&self.shape_corners(row)));
+                let shape = geometry(Parts::of(&placed(self, row, in_degrees)));
                 let Some(bounds) = shape.bounding_rect() else {
                     return Ok(is_apart);
                 };

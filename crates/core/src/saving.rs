@@ -107,7 +107,11 @@ impl Editing {
     ) -> Result<()> {
         let mut write = || {
             self.check_is_same()?;
-            write_new(&[&self.path], result, overwrite, |new| {
+            let sources: Vec<&Path> = std::iter::once(&self.path)
+                .chain(&self.taken_from)
+                .map(PathBuf::as_path)
+                .collect();
+            write_new(&sources, result, overwrite, |new| {
                 self.write(new, RasterFormat::of(result)?, record, on_progress)
             })
         };

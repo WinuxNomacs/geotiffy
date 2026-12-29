@@ -619,11 +619,14 @@ impl App {
                         })
                         .flatten();
                     let selected = self.vectors[&layer].selected.in_order();
+                    // With "Corners", a key held or pressed twice is not to take the features after the corner.
+                    let takes_features = tool == Some(Tool::Move);
                     let action = corner.or_else(|| {
                         let edit = VectorEdit::Remove {
                             features: selected.clone(),
                         };
-                        (!selected.is_empty()).then(|| shapes_step(layer, edit, Vec::new(), None))
+                        (takes_features && !selected.is_empty())
+                            .then(|| shapes_step(layer, edit, Vec::new(), None))
                     });
                     if let Some(action) = action {
                         self.act_on_shapes(action, &context);
@@ -716,7 +719,7 @@ impl App {
 
     /// Adds a feature of one shape with corners at places on the map, which gets selected. In a layer with heights above the
     /// sea, its corners take those of the ground; in one with heights above the ground, they lie on it.
-    fn add_feature(
+    pub(in crate::app) fn add_feature(
         &mut self,
         layer: LayerId,
         kind: ShapeKind,
@@ -726,7 +729,7 @@ impl App {
         let Some(shown) = self.vectors.get(&layer) else {
             return;
         };
-        if shown.edits.as_ref().is_none_or(|edits| edits.is_working()) {
+        if shown.edits.is_none() {
             return;
         }
         let Some(corners) = self.to_file(layer, &places) else {
@@ -755,7 +758,8 @@ impl App {
         let edit = VectorEdit::Add {
             features: vec![feature],
         };
-        let action = shapes_step(layer, edit, vec![shown.features.len()], ground);
+        // It is selected by the step itself, since others may come before it.
+        let action = shapes_step(layer, edit, Vec::new(), ground);
         self.act_on_shapes(action, context);
     }
 

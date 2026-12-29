@@ -111,8 +111,15 @@ fn a_heatmap_suggests_a_radius_and_counts_the_points_around_each_pixel_per_squar
     let counted = per_square_kilometre(&stored(&result), 10.0);
     assert!((counted - 5.0).abs() < 0.1, "{counted}");
 
-    // Weighed by a column, over a radius typed.
+    // Weighed by a column, for which another is suggested, over a radius typed.
+    let first = app(&mut window).analysing.pixeling.found_radius();
     choose(&mut window, "Weight:", "The column count");
+    wait(&mut window, "what will be made", is_quiet);
+    let second = app(&mut window).analysing.pixeling.found_radius();
+    let weighed = features.column_named("count");
+    assert_eq!(first, Some(suggested));
+    assert_eq!(second, features.suggested_radius(weighed, None).unwrap());
+    assert!(first != second);
     write_in(&mut window, "Radius:", "0");
     window.get_by_label("The distance has to be a number more than 0.");
     assert!(!is_enabled(&window, "Write to a file"));

@@ -879,3 +879,175 @@ fn a_small_ring_keeps_enough_corners_to_stay_a_polygon_and_a_tolerance_in_degree
     let narrow = read(&path).simplify(10.0, None, &mut go_on()).unwrap();
     assert_eq!(corners(&narrow.features, 0).len(), 3);
 }
+
+/// Two triangles of 25 each that meet at (5, 5), drawn as one ring that crosses itself there.
+const BOWTIE: &str =
+    r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 10], [10, 0], [0, 10], [0, 0]]]}"#;
+
+/// Two squares of 100 each as one feature, which share 25.
+const OVERLAPPING: &str = r#"{"type": "MultiPolygon", "coordinates": [[[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+    [[[5, 5], [15, 5], [15, 15], [5, 15], [5, 5]]]]}"#;
+
+#[test]
+fn polygons_of_a_feature_that_overlap_are_fixed_into_all_that_they_cover() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = layer(
+        folder.path(),
+        "wrong.geojson",
+        Some(32632),
+        &[(OVERLAPPING, "{}")],
+    );
+
+    let (fixed, left) = read(&path).fix_shapes(None, &mut go_on()).unwrap();
+
+    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(fixed.features.shape_corners(0).len(), 1);
+    let area = area(&fixed.features, 0);
+    assert!((area - 175.0).abs() < 1e-6, "{area}");
+}
+
+#[test]
+fn polygons_that_cross_themselves_or_overlap_lose_nothing_in_any_tool() {
+    use geotiffy_core::Overlay;
+    let folder = tempfile::tempdir().unwrap();
+    let around = r#"{"type": "Polygon", "coordinates": [[[-50, -50], [50, -50], [50, 50], [-50, 50], [-50, -50]]]}"#;
+    let left_half = r#"{"type": "Polygon", "coordinates": [[[-50, -50], [5, -50], [5, 50], [-50, 50], [-50, -50]]]}"#;
+    let one =
+        |name: &str, shape: &str| read(&layer(folder.path(), name, Some(32632), &[(shape, "{}")]));
+    let (around, left_half) = (
+        one("around.geojson", around),
+        one("half.geojson", left_half),
+    );
+    for (name, shape, covers, in_half) in [
+        ("bowtie.geojson", BOWTIE, 50.0, 25.0),
+        ("overlapping.geojson", OVERLAPPING, 175.0, 50.0),
+    ] {
+        let wrong = one(name, shape);
+        let is = |made: &ShapesMade, expected: f64, what: &str| {
+            let found: f64 = (0..made.features.len())
+                .map(|row| area(&made.features, row))
+                .sum();
+            assert!(
+                (found - expected).abs() < 1e-3,
+                "{what} of {name}: {found}, not {expected}"
+            );
+        };
+        let cut = |first: &Features, how: Overlay, other: &Features| {
+            first.overlay(how, other, None, None, &mut go_on()).unwrap()
+        };
+
+        is(
+            &wrong.dissolve(&[], None, &mut go_on()).unwrap(),
+            covers,
+            "dissolve",
+        );
+        is(&cut(&wrong, Overlay::Clip, &around), covers, "clip");
+        is(&cut(&around, Overlay::Clip, &wrong), covers, "clip by it");
+        is(
+            &cut(&wrong, Overlay::Intersection, &left_half),
+            in_half,
+            "intersection",
+        );
+        is(
+            &cut(&wrong, Overlay::Difference, &left_half),
+            covers - in_half,
+            "difference",
+        );
+        is(
+            &cut(&around, Overlay::Difference, &wrong),
+            10_000.0 - covers,
+            "difference with it",
+        );
+        // So narrow that it adds nearly nothing.
+        let narrow = buffering(1e-6, Ends::Round, Corners::Round);
+        is(
+            &wrong.buffer(&narrow, None, &mut go_on()).unwrap(),
+            covers,
+            "buffer",
+        );
+    }
+}
+
+#[test]
+fn shapes_across_the_180th_meridian_stay_whole_and_geojson_gets_them_cut_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let across = r#"{"type": "Polygon", "coordinates": [[[179, 0], [181, 0], [181, 1], [179, 1], [179, 0]]]}"#;
+    // GeoJSON of an older kind can go on past it.
+    let path = layer(
+        folder.path(),
+        "across.geojson",
+        None,
+        &[(across, r#"{"name": "a"}"#)],
+    );
+    let features = read(&path);
+    assert_eq!(features.info().extent.unwrap().east, 181.0);
+
+    let dense = features.densify(50_000.0, None, &mut go_on()).unwrap();
+    assert!(corners(&dense.features, 0).len() > 10);
+    assert!(
+        (area(&dense.features, 0) - 2.0).abs() < 1e-9,
+        "{:?}",
+        corners(&dense.features, 0)
+    );
+
+    let around = buffering(1000.0, Ends::Round, Corners::Round);
+    let wider = features.buffer(&around, None, &mut go_on()).unwrap();
+    let whole = area(&wider.features, 0);
+    assert!(whole > 2.0 && whole < 2.1, "{whole}");
+    for (made, whole, name) in [
+        (&wider.features, whole, "wider.geojson"),
+        // The same, from a projection around 150 degrees east.
+        (
+            &(features
+                .reproject(&Crs::from_epsg(3832).unwrap(), None, &mut go_on())
+                .unwrap())
+            .features,
+            2.0,
+            "projected.geojson",
+        ),
+    ] {
+        let saved = folder.path().join(name);
+        made.save(&saved, None, None, false, &mut go_on()).unwrap();
+        let back = read(&saved);
+        let extent = back.info().extent.unwrap();
+        assert_eq!((extent.west, extent.east), (-180.0, 180.0), "{name}");
+        assert_eq!(back.shape_corners(0).len(), 2, "{name}");
+        assert!(
+            (area(&back, 0) - whole).abs() < 1e-6,
+            "{name}: {}",
+            area(&back, 0)
+        );
+        assert_eq!(text(&back, 0, 0), Some("a".to_owned()));
+    }
+    // And from the projection into degrees, in one piece.
+    let projected = features
+        .reproject(&Crs::from_epsg(3832).unwrap(), None, &mut go_on())
+        .unwrap();
+    let back = (projected
+        .features
+        .reproject(&Crs::from_epsg(4326).unwrap(), None, &mut go_on()))
+    .unwrap();
+    assert!(
+        (area(&back.features, 0) - 2.0).abs() < 1e-6,
+        "{:?}",
+        corners(&back.features, 0)
+    );
+}
+
+#[test]
+fn a_polygon_around_the_world_is_not_taken_for_one_across_the_180th_meridian() {
+    let folder = tempfile::tempdir().unwrap();
+    let world = r#"{"type": "Polygon", "coordinates": [[[-179, -60], [179, -60], [179, 60], [-179, 60], [-179, -60]]]}"#;
+    let path = layer(folder.path(), "world.geojson", None, &[(world, "{}")]);
+    let web = Crs::from_epsg(3857).unwrap();
+    let projected = read(&path).reproject(&web, None, &mut go_on()).unwrap();
+
+    let saved = folder.path().join("back.geojson");
+    projected
+        .features
+        .save(&saved, None, None, false, &mut go_on())
+        .unwrap();
+
+    let area = area(&read(&saved), 0);
+    assert!((area - 358.0 * 120.0).abs() < 1e-3, "{area}");
+}

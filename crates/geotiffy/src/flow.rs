@@ -6,11 +6,12 @@ use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args};
 use geotiffy_core::{
-    Crs, Downhill, Flow, FlowFiles, LEAST_DEPTH, MOST_SNAP, Outlet, PlacedRaster, Raster, Watershed,
+    Crs, Downhill, Flow, FlowFiles, LEAST_DEPTH, MOST_SNAP, Outlet, PlacedRaster, Raster,
+    Watershed, given_twice,
 };
 use serde_json::{Value, json};
 
-use crate::convert::epsg;
+use crate::convert::{epsg, refuse_loose};
 use crate::output::{self, number};
 use crate::progress::Progress;
 use crate::sources;
@@ -96,10 +97,6 @@ struct Asked {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
-    let raster = sources::open(&arguments.file)?;
-    if arguments.snap > MOST_SNAP {
-        return Err(format!("a place is moved at most {MOST_SNAP} pixels onto a stream").into());
-    }
     let files = FlowFiles {
         filled: arguments.filled.clone(),
         directions: arguments.directions.clone(),
@@ -111,12 +108,41 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         most_streams: Some(arguments.most_streams),
         record: arguments.record,
     };
-    let makes_files = files.filled.is_some()
-        || files.directions.is_some()
-        || files.drained.is_some()
-        || files.streams.is_some()
-        || files.basins.is_some()
-        || files.basin_outlines.is_some();
+    let has_basins = files.basins.is_some() || files.basin_outlines.is_some();
+    refuse_loose(&[
+        (
+            files.stream_area.is_some(),
+            "--stream-area",
+            files.streams.is_some() || has_basins,
+            "--streams, --basins or --basin-outlines",
+        ),
+        (
+            arguments.most_streams != geotiffy_core::MOST_STREAMS,
+            "--most-streams",
+            files.streams.is_some(),
+            "--streams",
+        ),
+        (
+            arguments.at_crs.is_some(),
+            "--at-crs",
+            arguments.path_from.is_some() || arguments.drains_to.is_some(),
+            "--path-from or --drains-to",
+        ),
+    ]);
+    // Before anything is written, since the later one would take the place of the other.
+    let results = (files.all()).chain(
+        [&arguments.path, &arguments.watershed]
+            .into_iter()
+            .filter_map(|it| it.as_deref()),
+    );
+    if let Some(file) = given_twice(results) {
+        return Err(format!("{} is given for two of the files", file.display()).into());
+    }
+    let raster = sources::open(&arguments.file)?;
+    if arguments.snap > MOST_SNAP {
+        return Err(format!("a place is moved at most {MOST_SNAP} pixels onto a stream").into());
+    }
+    let makes_files = files.all().next().is_some();
     let flow = match makes_files {
         true => {
             let mut progress = Progress::new("Following the water");

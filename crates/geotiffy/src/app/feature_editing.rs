@@ -1,6 +1,7 @@
 //! Edits to the values and columns of the features of a vector layer, made in the panel "Table". They show in the table and on
 //! the map at once, and get into the file when the user saves them.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +21,8 @@ use super::{App, EDIT, TABLE};
 #[derive(Debug, Clone)]
 pub enum FeatureStep {
     Edit(VectorEdit),
-    /// An edit of shapes on the map, and the features selected once it is made, by their number then.
+    /// An edit of shapes on the map, and the features selected once it is made, by their number then. New ones are selected
+    /// whatever this says.
     Shapes {
         edit: VectorEdit,
         select: Vec<usize>,
@@ -122,6 +124,8 @@ pub struct FeatureEdits {
     /// Why the edits cannot get into the file, when they cannot.
     not_into_file: Option<String>,
     working: Option<Working>,
+    /// Steps to take after the one being taken.
+    waiting: VecDeque<FeatureStep>,
     /// What the last step did, or why it failed.
     pub said: Option<Result<String, String>>,
     /// What to say too once the step being taken has been taken.
@@ -206,6 +210,7 @@ impl FeatureEdits {
             editing: Some(Box::new(editing)),
             not_into_file,
             working: None,
+            waiting: VecDeque::new(),
             said: None,
             note: None,
         }
@@ -243,7 +248,9 @@ impl FeatureEdits {
 
     /// Whether edits would be lost with the layer.
     pub fn is_at_risk(&self) -> bool {
-        self.has_unsaved() || self.working.as_ref().is_some_and(|working| !working.saves)
+        self.has_unsaved()
+            || !self.waiting.is_empty()
+            || self.working.as_ref().is_some_and(|working| !working.saves)
     }
 
     /// What the panel with the layers says about the layer.
@@ -251,9 +258,22 @@ impl FeatureEdits {
         self.has_unsaved().then_some("Edited, and not saved yet.")
     }
 
-    /// Takes a step, unless another one is being taken.
+    /// Takes a step. While another one is being taken, it comes after it when it still means the same then: features have
+    /// their numbers after a save, and new features need none.
     pub fn start(&mut self, context: &egui::Context, step: FeatureStep) {
-        if self.working.is_some() {
+        if let Some(working) = &self.working {
+            let edit = match &step {
+                FeatureStep::Edit(edit) | FeatureStep::Shapes { edit, .. } => Some(edit),
+                _ => None,
+            };
+            match edit {
+                Some(VectorEdit::Add { .. }) => self.waiting.push_back(step),
+                Some(_) if working.saves && self.waiting.is_empty() => self.waiting.push_back(step),
+                Some(_) => {
+                    self.note = Some("An edit made meanwhile was not taken: make it again.".into())
+                }
+                None => {}
+            }
             return;
         }
         let Some(mut editing) = self.editing.take() else {
@@ -291,7 +311,7 @@ impl FeatureEdits {
             Some(Some(Worked { editing, outcome })) => {
                 self.known = Known::of(&editing);
                 self.editing = Some(editing);
-                match outcome {
+                let outcome = match outcome {
                     Ok(outcome) => {
                         let said = match (outcome.said.clone(), self.note.take()) {
                             (Some(said), Some(note)) => Some(format!("{said} {note}")),
@@ -305,10 +325,17 @@ impl FeatureEdits {
                         self.said = Some(Err(problem));
                         None
                     }
+                };
+                if let Some(step) = self.waiting.pop_front() {
+                    let said = self.said.take();
+                    self.start(context, step);
+                    self.said = said;
                 }
+                outcome
             }
             // The edits went with the thread. What the table shows is what they were.
             Some(None) => {
+                self.waiting.clear();
                 self.known = Known::default();
                 self.said = Some(Err(
                     "The edits stopped unexpectedly, and are lost. Choose \"Done\", then \"Edit\" to begin again.".into(),
@@ -348,7 +375,12 @@ fn take(
             // Without the ground, new corners have no heights, and a moved one keeps its own.
             let is_moved = ground.as_ref().is_some_and(|ground| ground.moved.is_some());
             let laid = ground.map(|ground| lay_on(&mut edit, &ground));
+            let before = editing.features().len();
             let edited = editing.edit(&edit).map_err(wrong)?;
+            let select = match &edit {
+                VectorEdit::Add { .. } => (before..editing.features().len()).collect(),
+                _ => select,
+            };
             let said = match laid {
                 Some(Err(problem)) => Some(format!(
                     "{}: the ground cannot be read: {}.",
@@ -487,7 +519,7 @@ impl App {
             };
             let was_saving = edits.is_saving();
             let outcome = edits.receive(context);
-            let is_done = !edits.is_working();
+            let is_done = !edits.is_saving();
             if was_saving && is_done && !outcome.as_ref().is_some_and(|it| it.is_saved) {
                 // The panel says why.
                 if self.after_saving.take().is_some() {

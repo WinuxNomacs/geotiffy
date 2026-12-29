@@ -206,6 +206,18 @@ pub struct Features {
     looks: Vec<FileLook>,
     /// For each feature, its look in `looks`, or [`NO_LOOK`]. Empty when the file gives none.
     look_of: Shared<Vec<u32>>,
+    /// The other files that they were made from, which saving them never replaces.
+    made_from: Shared<Vec<PathBuf>>,
+    /// The columns of the file that hold something else than a text or a number, by their names. A new file gets those.
+    foreign: Shared<Vec<(String, Foreign)>>,
+}
+
+/// What a column holds that is read as a text or as a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Foreign {
+    Date,
+    Truth,
+    Other,
 }
 
 /// A part of features that their copies share, until one of them changes it: then that one gets a copy of its own.
@@ -390,6 +402,13 @@ impl Features {
         }
     }
 
+    /// The same features, said to be made from this file too, such as the one they were selected or cut by. Saving them never
+    /// replaces it.
+    pub fn also_from(mut self, file: &Path) -> Features {
+        self.made_from.push(file.to_owned());
+        self
+    }
+
     /// The same features, said to be in another coordinate system: their corners are not moved.
     pub(crate) fn with_crs(mut self, crs: Option<Crs>) -> Features {
         self.info.crs = crs;
@@ -465,12 +484,12 @@ impl Features {
         })
     }
 
-    /// What a feature has in a column, both counted from 0. `None` when the file does not say.
+    /// What a feature has in a column, both counted from 0. `None` when the file does not say, or has no such feature or column.
     pub fn entry(&self, feature: usize, column: usize) -> Option<Entry<'_>> {
-        match &*self.entries[column] {
-            Entries::Text(all) => all[feature].as_deref().map(Entry::Text),
-            Entries::Whole(all) => all[feature].map(Entry::Whole),
-            Entries::Number(all) => all[feature].map(Entry::Number),
+        match &**self.entries.get(column)? {
+            Entries::Text(all) => all.get(feature)?.as_deref().map(Entry::Text),
+            Entries::Whole(all) => all.get(feature)?.map(Entry::Whole),
+            Entries::Number(all) => all.get(feature)?.map(Entry::Number),
         }
     }
 
@@ -787,6 +806,27 @@ fn open_with(
             },
         })
         .collect();
+    let foreign: Vec<(String, Foreign)> = (definitions.iter().zip(&columns).enumerate())
+        .filter_map(|(index, (field, column))| {
+            // SAFETY: the definitions belong to the layer, which outlives the calls, and it has a field of this number.
+            let is_truth = unsafe {
+                let field = gdal_sys::OGR_FD_GetFieldDefn(layer.defn().c_defn(), index as i32);
+                gdal_sys::OGR_Fld_GetSubType(field) == gdal_sys::OGRFieldSubType::OFSTBoolean
+            };
+            let foreign = match field.field_type() {
+                OGRFieldType::OFTInteger if is_truth => Foreign::Truth,
+                OGRFieldType::OFTString
+                | OGRFieldType::OFTInteger
+                | OGRFieldType::OFTInteger64
+                | OGRFieldType::OFTReal => return None,
+                OGRFieldType::OFTDate | OGRFieldType::OFTTime | OGRFieldType::OFTDateTime => {
+                    Foreign::Date
+                }
+                _ => Foreign::Other,
+            };
+            Some((column.name.clone(), foreign))
+        })
+        .collect();
     let mut reading = Reading {
         shared: vec![HashSet::new(); columns.len()],
         memory: 0,
@@ -829,6 +869,8 @@ fn open_with(
             feature_heights: OnceLock::new(),
             looks: Vec::new(),
             look_of: Shared::default(),
+            made_from: Shared::default(),
+            foreign: foreign.into(),
         },
     };
     let expected = layer.try_feature_count().unwrap_or(0) as usize;
@@ -1024,6 +1066,8 @@ impl Reading {
                 feature_heights: OnceLock::new(),
                 looks: Vec::new(),
                 look_of: Shared::default(),
+                made_from: Shared::default(),
+                foreign: Shared::default(),
             },
             shared: Vec::new(),
             memory: 0,

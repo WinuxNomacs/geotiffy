@@ -129,7 +129,7 @@ fn run(
     }
     more["raster"] = json!(opened.info().path.display().to_string());
     let made = ShapesMade {
-        features,
+        features: features.also_from(&raster.raster),
         left_out: 0,
     };
     shaping.save(&taken, &made, more)

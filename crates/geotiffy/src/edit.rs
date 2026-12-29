@@ -8,7 +8,7 @@ use geotiffy_core::{
     Spot,
 };
 
-use crate::convert::{Numeric, epsg, polygons, wrong};
+use crate::convert::{Numeric, epsg, polygons, refuse_loose, wrong};
 use crate::edit_features::{self, ColumnEdits};
 use crate::output::{note, print};
 use crate::progress::Progress;
@@ -42,6 +42,9 @@ pub struct Arguments {
     keep_old: bool,
 }
 
+/// How far around edges are kept, in pixels, and in how many rounds.
+const USUAL_KEEPING_EDGES: usize = 5;
+
 #[derive(Args)]
 struct Pixels {
     /// What the pixels get, with the scale and offset of the band counted in: one value for all bands, or one for each
@@ -61,20 +64,10 @@ struct Pixels {
     fill: bool,
     /// How far from the pixels that data may lie, from 1 to 1000 pixels. By default far enough to reach their middle, or 100 with
     /// --only-gaps
-    #[arg(
-        long,
-        value_name = "PIXELS",
-        requires = "fill",
-        conflicts_with_all = ["value", "no_data", "add", "multiply"]
-    )]
+    #[arg(long, value_name = "PIXELS", requires = "fill")]
     distance: Option<usize>,
     /// Fill only the pixels without data. With --everywhere it is always so
-    // With one of these others, clap would not miss "fill" any more, and every pixel would change.
-    #[arg(
-        long,
-        requires = "fill",
-        conflicts_with_all = ["value", "no_data", "add", "multiply"]
-    )]
+    #[arg(long, requires = "fill")]
     only_gaps: bool,
     /// Added to what the pixels mean: one value for all bands, or one for each. Values that the file cannot hold are cut off
     #[arg(
@@ -143,7 +136,7 @@ struct Pixels {
     #[arg(
         long,
         value_name = "PIXELS",
-        default_value_t = 5,
+        default_value_t = USUAL_KEEPING_EDGES,
         requires = "smooth_keeping_edges"
     )]
     keeping_edges_within: usize,
@@ -151,7 +144,7 @@ struct Pixels {
     #[arg(
         long,
         value_name = "COUNT",
-        default_value_t = 5,
+        default_value_t = USUAL_KEEPING_EDGES,
         requires = "smooth_keeping_edges"
     )]
     keeping_edges_rounds: usize,
@@ -307,7 +300,59 @@ impl Pixels {
             || !self.bands.is_empty()
     }
 
+    /// Refuses what goes with a change that is not the one given. Every pixel would change with `--only-gaps` otherwise.
+    fn refuse_loose(&self) {
+        let keeps_edges = self.smooth_keeping_edges.is_some();
+        refuse_loose(&[
+            (self.distance.is_some(), "--distance", self.fill, "--fill"),
+            (self.only_gaps, "--only-gaps", self.fill, "--fill"),
+            (
+                !self.copy_bands.is_empty(),
+                "--copy-bands",
+                self.copy_from.is_some(),
+                "--copy-from",
+            ),
+            (
+                self.meet_edge,
+                "--meet-edge",
+                self.copy_from.is_some(),
+                "--copy-from",
+            ),
+            (
+                self.spikes_within.is_some(),
+                "--spikes-within",
+                self.spikes.is_some(),
+                "--spikes",
+            ),
+            (
+                self.keeping_edges_within != USUAL_KEEPING_EDGES,
+                "--keeping-edges-within",
+                keeps_edges,
+                "--smooth-keeping-edges",
+            ),
+            (
+                self.keeping_edges_rounds != USUAL_KEEPING_EDGES,
+                "--keeping-edges-rounds",
+                keeps_edges,
+                "--smooth-keeping-edges",
+            ),
+            (
+                self.keeping_edges_at_most.is_some(),
+                "--keeping-edges-at-most",
+                keeps_edges,
+                "--smooth-keeping-edges",
+            ),
+            (
+                self.polygons_layer.is_some(),
+                "--polygons-layer",
+                self.polygons.is_some(),
+                "--polygons",
+            ),
+        ]);
+    }
+
     fn edit(&self) -> Result<Option<Edit>, Box<dyn Error>> {
+        self.refuse_loose();
         let change = if !self.value.is_empty() {
             Some(Change::Values(self.value.clone()))
         } else if self.no_data {
@@ -452,6 +497,11 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             result,
             arguments.overwrite,
             &arguments.columns,
+        );
+    }
+    if arguments.columns.say_how_to_read() {
+        wrong(
+            "--layer, --columns, --separator and --decimal are for features, and go with a change to them such as --set",
         );
     }
     let edit = arguments.pixels.edit()?;

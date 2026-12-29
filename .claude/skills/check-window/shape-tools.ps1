@@ -26,4 +26,4 @@ try {
   Make-File 'clipped'; [Shot]::Save($h,"$Out\shapes-clipped.png")
   Choose 'Make:' 'Join by location'; Start-Sleep 1; [Shot]::Save($h,"$Out\shapes-join.png")
   Press 'Layer fields'; Press 'Table of fields'; Start-Sleep 1; Press 'Select by location'; Start-Sleep 2; [Shot]::Save($h,"$Out\shapes-located.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

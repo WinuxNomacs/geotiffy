@@ -224,6 +224,20 @@ impl Sections {
         Ok(all)
     }
 
+    /// What to multiply the heights of each surface with: into metres, or, where no coordinate system says how long a unit of
+    /// the map is, into the unit of the first.
+    fn units(&self, found: &[&ProfileValues]) -> Result<Vec<f64>> {
+        let unit = |it: &&ProfileValues| metres_of(it.height_unit.as_deref());
+        if self.in_metres {
+            return found.iter().map(unit).collect();
+        }
+        if (found.iter()).all(|it| it.height_unit == found[0].height_unit) {
+            return Ok(vec![1.0; found.len()]);
+        }
+        let first = unit(&found[0])?;
+        found.iter().map(|it| Ok(unit(it)? / first)).collect()
+    }
+
     /// The cut and fill of the surface `later` against `earlier` in each section and between them, both by their place in
     /// each list of `values`, as [`Sections::values`] gives them.
     pub fn compare(
@@ -240,11 +254,8 @@ impl Sections {
             let (Some(before), Some(after)) = (found.get(earlier), found.get(later)) else {
                 return Err(Error::new("there is no such surface"));
             };
-            let [before_unit, after_unit] = match self.in_metres {
-                true => [before, after].map(|it| metres_of(it.height_unit.as_deref())),
-                false => [Ok(1.0), Ok(1.0)],
-            };
-            let (before_unit, after_unit) = (before_unit?, after_unit?);
+            let units = self.units(&[after, before])?;
+            let (after_unit, before_unit) = (units[0], units[1]);
             let difference: Vec<Option<f64>> = (before.values.iter().zip(&after.values))
                 .map(|(one, other)| {
                     Some(other.as_ref()? * after_unit - one.as_ref()? * before_unit)
@@ -373,12 +384,7 @@ impl Sections {
         write_drawing(new.path(), self.in_metres, &all, |draw| {
             let mut top = 0.0;
             for (number, (section, found)) in self.list.iter().zip(values).enumerate() {
-                let units: Vec<f64> = match self.in_metres {
-                    true => (found.iter())
-                        .map(|it| metres_of(it.height_unit.as_deref()))
-                        .collect::<Result<_>>()?,
-                    false => vec![1.0; found.len()],
-                };
+                let units = self.units(&found.iter().collect::<Vec<_>>())?;
                 let heights = found.iter().zip(&units).flat_map(|(it, unit)| {
                     it.values.iter().flatten().map(move |value| value * unit)
                 });

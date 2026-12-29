@@ -726,6 +726,7 @@ impl Analysing {
             && self.clearing.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
+            && self.pixeling.is_idle()
             && self.shaping.is_idle()
     }
 

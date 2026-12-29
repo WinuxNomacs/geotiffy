@@ -9,6 +9,8 @@ use super::units::{Failure, Outcome};
 const TILE: usize = 512;
 /// The most tiles of one level, whose places are listed.
 const MOST_TILES: usize = 2_000_000;
+/// The most bytes of one tile, enough for 1000 bands of 16 bits. A small file can say that it has thousands of bands.
+const MOST_TILE_BYTES: u64 = 512 * 1024 * 1024;
 
 /// An area in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,7 +174,11 @@ pub(super) fn as_tiff(picture: &Picture) -> Option<(Vec<u8>, Vec<Tiles>)> {
     let counts: Vec<usize> = (sizes.iter())
         .map(|size| (size.0.div_ceil(TILE as u64) * size.1.div_ceil(TILE as u64)) as usize)
         .collect();
-    if counts[0] > MOST_TILES || sizes[0].0 > i32::MAX as u64 || sizes[0].1 > i32::MAX as u64 {
+    if bytes > MOST_TILE_BYTES
+        || counts[0] > MOST_TILES
+        || sizes[0].0 > i32::MAX as u64
+        || sizes[0].1 > i32::MAX as u64
+    {
         return None;
     }
     let images = |start: u64| {

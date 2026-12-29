@@ -21,6 +21,10 @@ const STEPS: [u32; 12] = [10, 15, 20, 30, 45, 72, 100, 150, 200, 300, 450, 600];
 /// The most pixels of a preview, and of its longer side.
 const MOST_PIXELS: usize = 16 * 1024 * 1024;
 const LONGEST_SIDE: usize = 8192;
+/// The most pixels of the pictures kept that no item on the page shows, which are 256 MiB of the graphics card.
+const MOST_KEPT: usize = 64 * 1024 * 1024;
+/// The most of them, for each item of the page: those of its other pages and zooms.
+const KEPT_PER_ITEM: usize = 4;
 /// The most items printed at once.
 const AT_ONCE: usize = 3;
 
@@ -58,11 +62,13 @@ pub struct Printer {
 #[derive(Default)]
 pub struct Previews {
     kept: HashMap<u64, Preview>,
+    /// When each was last shown, by the number of the frame.
+    shown: HashMap<u64, u64>,
+    frame: u64,
     /// The jobs, by the place of their item, with what they print.
     jobs: HashMap<usize, (u64, Job<Printed>)>,
     /// What each item showed last, by its place, which stands in while it is printed again.
     last: HashMap<usize, u64>,
-    used: HashSet<u64>,
 }
 
 /// The resolution of the previews at this many pixels of the screen to a millimetre of the page.
@@ -94,16 +100,18 @@ impl Previews {
     /// Forgets every picture: the layout or the map is another one.
     pub fn forget(&mut self) {
         self.kept.clear();
+        self.shown.clear();
         self.last.clear();
     }
 
     /// The preview of each item of `layout`, printed from `project` at `dots` per inch, or what stands in for it while it is
-    /// printed. `map` tells the map apart from another: what it shows, and how. Of an atlas, of the page `page` says.
+    /// printed. `map` tells the map apart from another: what it shows, and how. Of an atlas, of the page `page` says, with a
+    /// number `made` that tells its pages from any made before.
     pub fn of(
         &mut self,
         context: &egui::Context,
         (project, map): (&Arc<Project>, u64),
-        (layout, page): (&ProjectLayout, &OnPage),
+        (layout, page, made): (&ProjectLayout, &OnPage, u64),
         dots: u32,
         printer: &Printer,
     ) -> Vec<Option<&Preview>> {
@@ -119,8 +127,8 @@ impl Previews {
             let mut hasher = DefaultHasher::new();
             (map, dots).hash(&mut hasher);
             // Each page of an atlas is printed apart, and so are pages made anew.
-            if let Some((pages, page)) = page {
-                (Arc::as_ptr(pages) as usize, page).hash(&mut hasher);
+            if let Some((_, page)) = page {
+                (made, page).hash(&mut hasher);
             }
             // Where it lies only matters where the page cuts it.
             let is_cut = item.x < 0.0
@@ -156,7 +164,6 @@ impl Previews {
             }
             let key = hasher.finish();
             keys.push(key);
-            self.used.insert(key);
             if self.kept.contains_key(&key) {
                 self.last.insert(place, key);
                 continue;
@@ -172,17 +179,41 @@ impl Previews {
             });
             self.jobs.insert(place, (key, job));
         }
-        // Those of items no layout has any more go.
-        if self.kept.len() > 4 * keys.len().max(16) {
-            let used = std::mem::take(&mut self.used);
-            self.kept.retain(|key, _| used.contains(key));
-        }
+        self.let_go(&keys);
         (keys.iter().enumerate())
             .map(|(place, key)| {
                 (self.kept.get(key))
                     .or_else(|| self.last.get(&place).and_then(|last| self.kept.get(last)))
             })
             .collect()
+    }
+
+    /// Lets go of the pictures shown the longest ago, once there are too many of them or they are too large together. Those
+    /// of the page stay, as do those that stand in for one that is being printed.
+    fn let_go(&mut self, keys: &[u64]) {
+        self.frame += 1;
+        let mut on_page: HashSet<u64> = keys.iter().copied().collect();
+        on_page.extend((0..keys.len()).filter_map(|place| self.last.get(&place)));
+        for &key in &on_page {
+            self.shown.insert(key, self.frame);
+        }
+        let others = (self.kept.iter())
+            .filter(|(key, _)| !on_page.contains(key))
+            .map(|(key, preview)| {
+                let size =
+                    (preview.texture.as_ref()).map_or([0, 0], egui::TextureHandle::resolution);
+                let shown = self.shown.get(key).copied().unwrap_or(0);
+                (*key, shown, size[0] * size[1])
+            });
+        for key in too_many(
+            others.collect(),
+            KEPT_PER_ITEM * keys.len().max(16),
+            MOST_KEPT,
+        ) {
+            self.kept.remove(&key);
+        }
+        self.shown
+            .retain(|key, _| self.kept.contains_key(key) || on_page.contains(key));
     }
 
     /// What the item at `place` showed last.
@@ -250,6 +281,19 @@ impl Previews {
     }
 }
 
+/// Which pictures go, of these with when each was last shown and how many pixels it has: the ones shown the longest ago, until
+/// there are at most so many, of at most so many pixels together.
+fn too_many(mut kept: Vec<(u64, u64, usize)>, most: usize, most_pixels: usize) -> Vec<u64> {
+    kept.sort_unstable_by_key(|&(key, shown, _)| (std::cmp::Reverse(shown), key));
+    let mut pixels = 0;
+    let stay = kept.iter().take(most).take_while(|(_, _, size)| {
+        pixels += size;
+        pixels <= most_pixels
+    });
+    let stay = stay.count();
+    kept[stay..].iter().map(|&(key, ..)| key).collect()
+}
+
 /// What the engine printed, with the resolution and the place of its item in millimetres.
 struct PrintedAt {
     picture: geotiffy_core::MapPicture,
@@ -313,4 +357,18 @@ fn print(
         item: (item.x, item.y),
         size: (item.width, item.height),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pictures_shown_the_longest_ago_go_when_they_are_too_many_or_too_large_together() {
+        let kept = vec![(1, 5, 10), (2, 9, 10), (3, 7, 10), (4, 8, 10)];
+        assert!(too_many(kept.clone(), 4, 40).is_empty());
+        assert_eq!(too_many(kept.clone(), 3, 40), [1]);
+        assert_eq!(too_many(kept.clone(), 4, 25), [3, 1]);
+        assert_eq!(too_many(kept, 4, 5), [2, 4, 3, 1]);
+    }
 }

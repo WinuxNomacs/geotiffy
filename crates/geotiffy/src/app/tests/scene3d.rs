@@ -849,6 +849,9 @@ fn a_basemap_lies_over_the_ground_and_is_drawn_again_as_its_tiles_arrive() {
     window.run_steps(10);
     assert_eq!(server.requests().len(), asked);
     assert_eq!(middle(&mut window), covered);
+    // Then the window rests: nothing asks for another frame.
+    let output = &window.output().viewport_output[&egui::ViewportId::ROOT];
+    assert_eq!(output.repaint_delay, std::time::Duration::MAX);
     // A picture of the view credits the service.
     let (_, _, credits, message) = save_3d(&mut window, &_folder.path().join("view.png"));
     assert!(message.contains("credit"), "{message}");

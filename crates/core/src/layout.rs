@@ -646,6 +646,8 @@ impl<L> PrintLayout<L> {
                 ItemContent::NorthArrow(arrow) => arrow.map = printable(&arrow.map),
                 ItemContent::Text(text) => {
                     let lines = text.text.split('\n').map(|line| {
+                        // A tab keeps the words beside it apart.
+                        let line = line.replace('\t', " ");
                         let line: String = line.chars().filter(|it| !it.is_control()).collect();
                         line
                     });

@@ -5,8 +5,13 @@ use std::collections::HashMap;
 use geo::algorithm::validation::{
     InvalidLineString, InvalidMultiLineString, InvalidMultiPolygon, InvalidPolygon, RingRole,
 };
-use geo::{BooleanOps, MultiPolygon, Validation};
+use geo::line_intersection::{LineIntersection, line_intersection};
+use geo::orient::Direction;
+use geo::{BooleanOps, Line, MultiPolygon, Orient, Polygon, Validation, unary_union};
+use rstar::RTree;
+use rstar::primitives::GeomWithData;
 
+use super::noding::{bounds_of, envelope_of};
 use super::{Parts, ShapesMade, each_row, polygon_shapes, rows_of};
 use crate::error::Result;
 use crate::features::{Features, MadeFeature, ShapeCorners, ShapeKind};
@@ -92,9 +97,52 @@ fn of_lines(problem: &InvalidMultiLineString) -> String {
     }
 }
 
+/// Whether a ring of the polygon meets itself anywhere but at the ends of edges that follow each other, or crosses another. Rings
+/// that touch at a place do not cross.
+pub(super) fn crosses_itself(polygon: &Polygon) -> bool {
+    // Each edge with its ring, its place in the ring, and how many the ring has.
+    let edges: Vec<_> = (std::iter::once(polygon.exterior()).chain(polygon.interiors()))
+        .enumerate()
+        .flat_map(|(ring, line)| {
+            let edges: Vec<Line> = line.lines().filter(|it| it.start != it.end).collect();
+            let count = edges.len();
+            (edges.into_iter().enumerate())
+                .map(move |(at, edge)| GeomWithData::new(bounds_of(&edge), (edge, ring, at, count)))
+        })
+        .collect();
+    let index = RTree::bulk_load(edges);
+    index.iter().any(|one| {
+        let (edge, ring, at, count) = one.data;
+        index
+            .locate_in_envelope_intersecting(envelope_of(&edge))
+            .any(|found| {
+                let (other, other_ring, other_at, _) = found.data;
+                if (ring, at) >= (other_ring, other_at) {
+                    return false;
+                }
+                match line_intersection(edge, other) {
+                    None => false,
+                    Some(LineIntersection::Collinear { intersection }) => {
+                        intersection.start != intersection.end
+                    }
+                    Some(LineIntersection::SinglePoint { is_proper, .. }) => {
+                        let follow = || other_at - at == 1 || (at == 0 && other_at + 1 == count);
+                        is_proper || (ring == other_ring && !follow())
+                    }
+                }
+            })
+    })
+}
+
+/// The polygons that a polygon covers, whose rings neither cross themselves nor each other: what its rings go around an odd
+/// number of times together, as GEOS's MakeValid by linework has it.
+pub(super) fn mended(polygon: &Polygon) -> MultiPolygon {
+    (polygon.union(&MultiPolygon(Vec::new()))).orient(Direction::Default)
+}
+
 /// What is wrong with the shapes of a feature.
 pub(super) fn problems(shapes: &[ShapeCorners]) -> Vec<String> {
-    let parts = Parts::of(shapes);
+    let parts = Parts::as_they_are(shapes);
     let polygons = parts.polygons.validation_errors();
     let lines = parts.lines.validation_errors();
     (polygons.iter().map(of_polygons))
@@ -125,9 +173,10 @@ impl Features {
             .collect())
     }
 
-    /// The features with their polygons fixed, each by joining it with itself: a ring that crosses itself becomes polygons
-    /// that do not, overlapping polygons become one. Corners that stay where they were keep their heights. A feature whose
-    /// polygons were right is kept as it is, and so is one that this cannot fix: what is still wrong with it is returned.
+    /// The features with their polygons fixed: a ring that crosses itself becomes polygons that do not, and polygons that
+    /// overlap or share an edge become one, of all that they cover. Corners that stay where they were keep their heights. A
+    /// feature whose polygons were right is kept as it is, and so is one that this cannot fix: what is still wrong with it is
+    /// returned.
     pub fn fix_shapes(
         &self,
         among: Option<&[usize]>,
@@ -148,9 +197,10 @@ impl Features {
                     .iter()
                     .cloned()
                     .partition(|shape| shape.kind == ShapeKind::Polygon);
-                let joined = Parts::of(&polygons)
-                    .polygons
-                    .union(&MultiPolygon(Vec::new()));
+                let each: Vec<MultiPolygon> = (Parts::as_they_are(&polygons).polygons.0.iter())
+                    .map(mended)
+                    .collect();
+                let joined = unary_union(&each);
                 let mut fixed = polygon_shapes(&joined);
                 let heights: HashMap<(u64, u64), (f64, f64)> = (polygons.iter())
                     .flat_map(|shape| shape.rings.iter().flatten())

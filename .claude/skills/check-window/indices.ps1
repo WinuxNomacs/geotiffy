@@ -12,6 +12,6 @@ try {
   "live layer: $(& $has 'More for NDVI')"
   Press "Layer $name"; Press "Analyse of $name"; Start-Sleep 1; Choose 'Index:' 'EVI'; Start-Sleep 1; [Shot]::Save($h,"$Out\index-evi.png")
   Enter-Number 'Reflectance is the value times:' '0.0001'; Start-Sleep 1; [Shot]::Save($h,"$Out\index-factor.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if($p.HasExited){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  Stop-It
 }

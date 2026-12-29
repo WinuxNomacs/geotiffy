@@ -86,7 +86,7 @@ pub struct Measuring {
         value_name = "BAND",
         default_value_t = 1,
         requires = "against",
-        conflicts_with_all = ["level", "base"]
+        conflicts_with_all = ["level", "base", "between"]
     )]
     against_band: usize,
     /// The area between two heights, what lies above the lower one and what is missing below the upper one, in the whole file
@@ -368,8 +368,16 @@ pub fn volume(arguments: &Measuring) -> Result<(), Box<dyn Error>> {
         })?
     };
     output::note_heights(&raster, arguments.band);
-    if let Some(raster) = &other {
-        output::note_heights(raster, arguments.against_band);
+    if let (Some(other), Some(file)) = (&other, &arguments.against) {
+        output::note_heights(other, arguments.against_band);
+        output::note_height_systems(
+            (
+                &arguments.file.display().to_string(),
+                raster.info().crs.as_ref(),
+            ),
+            (&file.display().to_string(), other.info().crs.as_ref()),
+            raster.info().middle(),
+        );
     }
     if arguments.density.is_some() && !found.in_metres {
         return Err("--density needs a surface in metres, since the density is in tonnes for each cubic metre".into());

@@ -572,3 +572,28 @@ fn on_a_map_in_another_coordinate_system_the_place_and_the_places_found_are_on_t
     assert!(near(water.spill.place, to_map(in_file.spill.place), 1e-9));
     assert_eq!(water.area, in_file.area);
 }
+
+/// 16.3 is a little less as a 32-bit number, which is what the file holds and what the spill says.
+#[test]
+fn a_level_at_the_height_of_flat_ground_leaves_the_ground_dry_as_the_spill_does() {
+    assert!(f64::from(16.3_f32) < 16.3);
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("flat.tif");
+    write(&file, |x, y| 16.3_f64.min(10.0 + distance((x, y), A)));
+    let raster = Raster::open(&file).unwrap();
+    let spilling = fill(&raster, A, Filling::default());
+    assert_eq!(spilling.spill.height, f64::from(16.3_f32));
+    let filling = Filling {
+        level: Some(16.3),
+        ..Filling::default()
+    };
+    let water = fill(&raster, A, filling);
+    assert_eq!((water.level, water.area), (16.3, spilling.area));
+    assert!((water.volume - spilling.volume).abs() < 1e-3);
+    // A little higher, it spreads over all of it.
+    let filling = Filling {
+        level: Some(16.31),
+        ..Filling::default()
+    };
+    assert!(fill(&raster, A, filling).area > 5.0 * water.area);
+}

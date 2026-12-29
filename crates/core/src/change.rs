@@ -3,7 +3,7 @@
 use std::cell::{self, RefCell};
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use gdal::DriverManager;
 use gdal::raster::{Buffer, RasterBand, RasterCreationOptions};
@@ -164,7 +164,7 @@ pub fn height_ratio(
 }
 
 /// How the areas of cut and fill are found.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Changing {
     /// Changes of the height by less than this are ignored, in the unit of the heights of the later survey.
     pub ignore_below: f64,
@@ -172,6 +172,8 @@ pub struct Changing {
     pub smallest: usize,
     /// More numbered areas than this are refused before any is drawn.
     pub most: usize,
+    /// Other files that the user takes the areas together with, which the result never replaces.
+    pub made_from: Vec<PathBuf>,
 }
 
 impl Default for Changing {
@@ -180,6 +182,7 @@ impl Default for Changing {
             ignore_below: 0.0,
             smallest: 1,
             most: MOST_POLYGONS,
+            made_from: Vec::new(),
         }
     }
 }
@@ -276,7 +279,11 @@ pub fn write_change_areas(
             ));
         }
         let summing = Summing::new(after, band, before, before_band, how.ignore_below, None)?;
-        let sources = [after.info().path.as_path(), before.info().path.as_path()];
+        let sources: Vec<&Path> = [&after.info().path, &before.info().path]
+            .into_iter()
+            .chain(&how.made_from)
+            .map(PathBuf::as_path)
+            .collect();
         let new = NewFile::create_with(result, file.others(), &sources, overwrite)?;
         if file == LineFile::GeoPackage {
             refuse_unwritten_changes(result)?;

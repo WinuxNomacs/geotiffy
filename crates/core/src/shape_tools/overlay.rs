@@ -3,10 +3,12 @@
 
 use std::collections::HashMap;
 
+use geo::bool_ops::FillRule;
 use geo::{BooleanOps, BoundingRect, Intersects, LineString, MultiLineString, MultiPolygon, Point};
 
 use super::pairing::{Other, polygons_of};
-use super::{Parts, ShapesMade, each_row, finished, polygon_shapes, rows_of};
+use super::{Parts, ShapesMade, each_row, finished, placed, polygon_shapes, rows_of};
+use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::features::{
     FeatureCorner, Features, MadeFeature, PairedFeature, ShapeCorners, ShapeKind,
@@ -43,6 +45,7 @@ impl Features {
         on_progress: OnProgress,
     ) -> Result<ShapesMade> {
         let rows = rows_of(self, among)?;
+        let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let both_polygons = matches!(how, Overlay::SymmetricalDifference | Overlay::Union);
         if both_polygons && (self.info().points > 0 || self.info().lines > 0) {
             return Err(Error::new(format!(
@@ -72,12 +75,12 @@ impl Features {
                     &mut on_first,
                     || Ok(()),
                     |(), row| {
-                        let shapes = self.shape_corners(row);
-                        let near = polygons_near(&others, &shapes);
+                        let placed = placed(self, row, in_degrees);
+                        let near = polygons_near(&others, &placed);
                         let shapes = match (near.is_empty(), inside) {
                             (true, true) => Vec::new(),
-                            (true, false) => shapes,
-                            (false, _) => cut(&shapes, &MultiPolygon(near).unioned(), inside),
+                            (true, false) => self.shape_corners(row),
+                            (false, _) => cut(&placed, &MultiPolygon(near).unioned(), inside),
                         };
                         Ok(MadeFeature { from: row, shapes })
                     },
@@ -90,7 +93,7 @@ impl Features {
                     &mut on_first,
                     || Ok(()),
                     |(), row| {
-                        let shapes = self.shape_corners(row);
+                        let shapes = placed(self, row, in_degrees);
                         let mut pieces = Vec::new();
                         if how != Overlay::SymmetricalDifference {
                             for place in places_near(&others, &shapes) {
@@ -136,7 +139,7 @@ impl Features {
                         &mut |done| on_progress(0.6 + done * 0.4),
                         || Ok(()),
                         |(), place| {
-                            let shapes = others.features.shape_corners(others.row(place));
+                            let shapes = placed(&others.features, others.row(place), in_degrees);
                             let near = polygons_near(&firsts, &shapes);
                             let outside = match near.is_empty() {
                                 true => shapes,
@@ -198,6 +201,52 @@ fn polygons_near(others: &Other, shapes: &[ShapeCorners]) -> Vec<geo::Polygon> {
         .collect()
 }
 
+/// The shapes with every longitude from -180 to 180. Those that go on past the 180th meridian, as shapes across it are held, are cut
+/// there, and what lies beyond it comes in on the other side.
+pub(super) fn in_the_world(shapes: Vec<ShapeCorners>) -> Vec<ShapeCorners> {
+    let corners = || shapes.iter().flat_map(|shape| shape.rings.iter().flatten());
+    let (mut west, mut east) = (f64::MAX, f64::MIN);
+    let (mut south, mut north) = (f64::MAX, f64::MIN);
+    for corner in corners() {
+        (west, east) = (west.min(corner.x), east.max(corner.x));
+        (south, north) = (south.min(corner.y), north.max(corner.y));
+    }
+    // What lies further out is no longitude.
+    if (west >= -180.0 && east <= 180.0) || west < -540.0 || east > 540.0 {
+        return shapes;
+    }
+    let (points, others): (Vec<ShapeCorners>, Vec<ShapeCorners>) =
+        (shapes.into_iter()).partition(|shape| shape.kind == ShapeKind::Points);
+    let mut made = Vec::new();
+    for turn in [0.0, -360.0, 360.0] {
+        let window = geo::Rect::new(
+            geo::Coord {
+                x: turn - 180.0,
+                y: south - 1.0,
+            },
+            geo::Coord {
+                x: turn + 180.0,
+                y: north + 1.0,
+            },
+        );
+        for mut shape in cut(&others, &MultiPolygon(vec![window.to_polygon()]), true) {
+            for corner in shape.rings.iter_mut().flatten() {
+                corner.x = (corner.x - turn).clamp(-180.0, 180.0);
+            }
+            made.push(shape);
+        }
+    }
+    for mut shape in points {
+        for corner in shape.rings.iter_mut().flatten() {
+            if corner.x.abs() > 180.0 {
+                corner.x = super::wrapped(corner.x);
+            }
+        }
+        made.push(shape);
+    }
+    made
+}
+
 /// The parts of the shapes inside the polygons or on their outlines, or else outside them.
 fn cut(shapes: &[ShapeCorners], polygons: &MultiPolygon, inside: bool) -> Vec<ShapeCorners> {
     let mut made = Vec::new();
@@ -221,7 +270,8 @@ fn cut(shapes: &[ShapeCorners], polygons: &MultiPolygon, inside: bool) -> Vec<Sh
                             })
                             .collect(),
                     );
-                    let pieces = polygons.clip(&MultiLineString(vec![flat]), !inside);
+                    let lines = MultiLineString(vec![flat]);
+                    let pieces = polygons.clip_with_fill_rule(&lines, !inside, FillRule::NonZero);
                     made.extend((pieces.0.iter()).filter(|piece| piece.0.len() >= 2).map(
                         |piece| ShapeCorners {
                             kind: ShapeKind::Line,
@@ -235,9 +285,11 @@ fn cut(shapes: &[ShapeCorners], polygons: &MultiPolygon, inside: bool) -> Vec<Sh
     }
     let polygons_of_shapes = Parts::of(shapes).polygons;
     if !polygons_of_shapes.0.is_empty() {
+        // By this rule, a place that two polygons of a feature cover is inside, not outside again.
+        let rule = FillRule::NonZero;
         let cut = match inside {
-            true => polygons_of_shapes.intersection(polygons),
-            false => polygons_of_shapes.difference(polygons),
+            true => polygons_of_shapes.intersection_with_fill_rule(polygons, rule),
+            false => polygons_of_shapes.difference_with_fill_rule(polygons, rule),
         };
         made.extend(polygon_shapes(&cut));
     }

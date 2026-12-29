@@ -87,7 +87,7 @@ try {
   Remove-Item "$Out\shade.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'shade'))){ throw 'no dialog to write the terrain with' }
   Start-Sleep -Seconds 3; "shade.tif exists: $(Test-Path "$Out\shade.tif")"; [Shot]::Save($h,"$Out\shade.png")
-  Choose 'Tool:' 'Around each pixel'; Choose 'Find:' 'Median'; Enter-Number 'Within:' '30'; Start-Sleep 1; [Shot]::Save($h,"$Out\around.png")
+  Choose 'Tool:' 'Around each pixel'; Choose 'Find:' 'Median'; Enter-Number 'Within:' '40'; Start-Sleep 1; [Shot]::Save($h,"$Out\around.png")
   Remove-Item "$Out\median.tif" -ErrorAction SilentlyContinue; Press 'Write to a file'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Write to a file', (Join-Path (Resolve-Path $Out) 'median'))){ throw 'no dialog to write the median with' }
   Start-Sleep -Seconds 3; "median.tif exists: $(Test-Path "$Out\median.tif")"; [Shot]::Save($h,"$Out\median.png")
@@ -147,7 +147,7 @@ try {
   $d=$w.FindFirst($T::Descendants,$c); if(-not $d){$d=$A::RootElement.FindFirst($T::Children,$c)}
   if($d){ "dialog: $($d.Current.Name), process is ours: $($d.Current.ProcessId -eq $p.Id)"; $d.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep 1; 'dialog closed' } else {'no dialog found'}
   [Shot]::Save($h,"$Out\after.png")
-} catch { "FAILED: $_" } finally {
+} catch { $failed=$true; "FAILED: $_" } finally {
   if($d){ try { $d.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close(); Start-Sleep 1 } catch {} }
   Stop-It
 }

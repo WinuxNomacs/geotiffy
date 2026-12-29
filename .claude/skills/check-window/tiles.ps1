@@ -16,4 +16,4 @@ try {
   if(-not [Shot]::SaveAs('Name a new folder for the map tiles', "$(Resolve-Path $Out)\pieces")){ throw 'no dialog to name a folder with' }
   for($i = 0; $i -lt 30 -and -not (Test-Path "$Out\pieces"); $i++){ Start-Sleep 1 }
   Start-Sleep 1; "tiles.json exists: $(Test-Path "$Out\pieces\tiles.json")"; [Shot]::Save($h,"$Out\tiles-folder-saved.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

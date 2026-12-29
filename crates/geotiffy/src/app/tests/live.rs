@@ -407,3 +407,18 @@ fn a_live_layer_of_a_project_whose_source_is_missing_keeps_its_place_until_the_f
     assert!(same(&values_of(&mut window, 2), &slopes));
     window.get_by_label("Worked out from Slope of map");
 }
+
+#[test]
+fn a_live_layer_still_being_worked_out_does_not_come_into_the_next_project() {
+    let (_folder, path) = hills();
+    let mut window = open(&[&path]);
+    look_into(&mut window, "map");
+    choose(&mut window, "Tool:", "Terrain");
+    choose(&mut window, "Result:", "A layer on the map");
+    let context = window.ctx.clone();
+    click(&mut window, "Add to the map");
+    app(&mut window).new_map(&context);
+    wait(&mut window, "the empty map", is_quiet);
+    window.run_steps(20);
+    assert_eq!(layers(&mut window), [""; 0]);
+}

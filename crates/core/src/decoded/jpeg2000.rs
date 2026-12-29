@@ -24,6 +24,8 @@ const MOST_TILE_PARTS: usize = 1_000_000;
 /// Of a tile, each with its own small parts: the decoder sets all of them up before it looks at the pixels.
 const MOST_PACKETS: u64 = 4_000_000;
 const MOST_CODE_BLOCKS: u64 = 4_000_000;
+/// Of the whole file, each counted before anything is decoded: the components of every tile.
+const MOST_PARTS: u64 = 10_000_000;
 /// Numbers with more bits are not held exactly by the fractions the decoder works with.
 const MOST_BITS: u8 = 24;
 
@@ -311,6 +313,9 @@ impl Jpeg2000 {
         let down = (area.bottom - u64::from(origin.1)).div_ceil(tile.1.into());
         if across * down > 65_535 {
             return Err(damaged());
+        }
+        if across * down * count as u64 > MOST_PARTS {
+            return Err(Error::new("its tiles are cut into too many pieces"));
         }
 
         let mut all = vec![coding; count];

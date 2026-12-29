@@ -133,6 +133,10 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 output::note(note);
             }
         }
+        let features = match &arguments.with {
+            Some(with) => features.clone().also_from(with),
+            None => features.clone(),
+        };
         let mut progress = Progress::new("Saving");
         let layer = arguments.as_layer.as_deref();
         let on_progress = &mut |done| progress.update(done);

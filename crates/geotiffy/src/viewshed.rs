@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args};
-use geotiffy_core::{Crs, EYE_HEIGHT, PlacedRaster, Seeing, Sighting, Viewshed};
+use geotiffy_core::{Crs, EYE_HEIGHT, PlacedRaster, Seeing, Sighting, Viewshed, given_twice};
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
@@ -62,6 +62,10 @@ pub struct Arguments {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    let results = [&arguments.seen, &arguments.heights_needed];
+    if given_twice(results.into_iter().filter_map(|it| it.as_deref())).is_some() {
+        return Err("--seen and --heights-needed name the same file".into());
+    }
     let raster = sources::open(&arguments.file)?;
     let map = match arguments.at_crs {
         Some(_) if raster.info().crs.is_none() => {
@@ -73,11 +77,6 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         Some(code) => Some(Crs::from_epsg(code)?),
         None => raster.info().crs.clone(),
     };
-    if let (Some(seen), Some(needed)) = (&arguments.seen, &arguments.heights_needed)
-        && seen == needed
-    {
-        return Err("--seen and --heights-needed name the same file".into());
-    }
     let path = raster.info().path.clone();
     output::note_heights(&raster, arguments.band);
     let placed = PlacedRaster::new(raster, map.as_ref())?;

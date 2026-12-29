@@ -717,6 +717,8 @@ impl PointTable {
                 feature_heights: OnceLock::new(),
                 looks: Vec::new(),
                 look_of: Shared::default(),
+                made_from: Shared::default(),
+                foreign: Shared::default(),
             },
         };
         let (mut left_out, mut first_left_out) = (0, None);

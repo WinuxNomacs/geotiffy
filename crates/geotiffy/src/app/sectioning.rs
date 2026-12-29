@@ -10,6 +10,7 @@ use geotiffy_core::{
 
 use super::chart::{self, Line};
 use super::files::InUse;
+use super::heights::Matching;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::sizes::{self, length_text, plain_text, volume_text};
@@ -200,10 +201,11 @@ struct Running {
 
 /// The tool, and what it has found.
 pub struct Sectioning {
-    every: Option<f64>,
+    pub every: Option<f64>,
     width: Option<f64>,
     /// The layer compared against the other, of two.
     earlier: Option<LayerId>,
+    matching: Matching,
     running: Option<Running>,
     found: Option<Arc<Found>>,
     problem: Option<String>,
@@ -211,6 +213,9 @@ pub struct Sectioning {
     failed: Option<Asked>,
     /// The section that the chart shows, from 0.
     pub chosen: usize,
+    /// The work waits, so that a test can stop it.
+    #[cfg(test)]
+    pub is_held: bool,
 }
 
 impl Sectioning {
@@ -219,11 +224,14 @@ impl Sectioning {
             every: None,
             width: None,
             earlier: None,
+            matching: Matching::default(),
             running: None,
             found: None,
             problem: None,
             failed: None,
             chosen: 0,
+            #[cfg(test)]
+            is_held: false,
         }
     }
 
@@ -270,7 +278,10 @@ impl Sectioning {
                 self.problem = Some(problem);
                 self.found = None;
             }
-            Some(None) => self.problem = Some("This stopped unexpectedly".into()),
+            Some(None) => {
+                self.failed = Some(running.asked);
+                self.problem = Some("This stopped unexpectedly".into());
+            }
         }
     }
 
@@ -330,6 +341,8 @@ impl Sectioning {
                     Some(layer) if layer == upper.layer() => 0,
                     _ => 1,
                 };
+                self.matching
+                    .warn(ui, surfaces[1 - earlier], surfaces[earlier]);
                 let name = surfaces[earlier].name;
                 choice(ui, "Earlier:", name, |ui| {
                     for surface in surfaces {
@@ -363,12 +376,22 @@ impl Sectioning {
             },
             compare,
         });
+        let is_stopped = wanted.is_some() && self.failed == wanted && self.problem.is_none();
         self.want(ui.ctx(), wanted, names(surfaces));
         if let Some(running) = &self.running {
             ui.horizontal(|ui| {
                 ui.add(egui::ProgressBar::new(running.progress.done()).desired_width(160.0));
                 if ui.button("Stop").clicked() {
                     running.progress.stop();
+                    // Not again until something else is asked for.
+                    self.failed = Some(running.asked.clone());
+                }
+            });
+        } else if is_stopped {
+            ui.horizontal(|ui| {
+                ui.weak("Stopped.");
+                if ui.button("Cut again").clicked() {
+                    self.failed = None;
                 }
             });
         }
@@ -426,6 +449,10 @@ impl Sectioning {
             return;
         }
         let progress = Progress::default();
+        #[cfg(test)]
+        if self.is_held {
+            progress.hold();
+        }
         let reported = progress.clone();
         let asked = wanted.clone();
         self.running = Some(Running {

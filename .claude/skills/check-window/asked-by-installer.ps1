@@ -29,7 +29,7 @@ try {
   "window stays open: $(-not $p.HasExited)"; Start-Sleep 1; [Shot]::Save($h,"$Out\asked.png")
   # It no longer drew anything when winit's invisible window was gone.
   Press 'Close without saving'; "closes when told so: $($p.WaitForExit(6000))"
-} catch { "FAILED: $_" } finally {
+} catch { $failed=$true; "FAILED: $_" } finally {
   Pop-Location
-  if($p.HasExited){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+  Stop-It
 }

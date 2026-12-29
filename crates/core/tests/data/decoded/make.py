@@ -77,3 +77,13 @@ tifffile.imwrite(
 tifffile.imwrite(
     folder / "apart.tif", level(3), tile=(128, 128), planarconfig="separate", photometric="rgb", metadata=None, **exact
 )
+# The last strip of each band is shorter than the others.
+tifffile.imwrite(
+    folder / "apart-strips.tif",
+    level(3),
+    rowsperstrip=64,
+    planarconfig="separate",
+    photometric="rgb",
+    metadata=None,
+    **exact,
+)

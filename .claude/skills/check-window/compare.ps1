@@ -21,4 +21,4 @@ try {
   foreach($n in 1,2){ [Shot]::Key($h,0x20); Start-Sleep -Milliseconds 700; [Shot]::Save($h,"$Out\compare-space-$n.png") }
   Press 'End comparing'; [Shot]::Save($h,"$Out\compare-ended.png")
   Press 'Layer old'; Press 'Analyse of old'; Choose 'Tool:' 'Compare'; Press 'Compare them'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\compare-panel.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

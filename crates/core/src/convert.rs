@@ -1,5 +1,6 @@
 //! Making a new file from others: stored in another way, or with other pixels, bands or numbers.
 
+use std::borrow::Cow;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::{fmt, ptr};
@@ -23,7 +24,7 @@ use crate::new_file::NewFile;
 use crate::numbers::Numbers;
 use crate::parts::Parts;
 use crate::placed::{Affine, Area};
-use crate::raster::{BandInfo, Raster, Window, check_block_size, read_raw, value_bytes};
+use crate::raster::{BandInfo, Raster, Window, check_block_size, foot_of, read_raw, value_bytes};
 use crate::sheets::{Grid, Joining, Sheet, Target, arrange, cover, same_pixels};
 use crate::smooth::check_smoothing;
 use crate::style::Range;
@@ -702,7 +703,18 @@ impl<'a> Plan<'a> {
 
         // Where the pixels lie.
         options.check_like()?;
-        let new_crs = match (&info.crs, options.wanted_crs()) {
+        // The heights stay as they are, so the result does not say that they count from what the new system names.
+        let wanted = match options.wanted_crs() {
+            Some(wanted) if wanted.heights().is_some() => {
+                let own = info.crs.as_ref().and_then(Crs::heights);
+                match own == wanted.heights() {
+                    true => Some(Cow::Borrowed(wanted)),
+                    false => Some(Cow::Owned(wanted.without_heights()?)),
+                }
+            }
+            wanted => wanted.map(Cow::Borrowed),
+        };
+        let new_crs = match (&info.crs, wanted.as_deref()) {
             (Some(own), Some(new)) => Conversion::between(own, new)?.map(|_| new),
             (None, Some(_)) => {
                 return Err(Error::new(
@@ -1000,12 +1012,26 @@ impl<'a> Plan<'a> {
             Some(crs) => Some(crs.reference()?),
             None => source.dataset().spatial_ref().ok(),
         };
+        // One band of numbers may be heights, which count in the unit of the system where nothing else is said.
+        let unit = match (&crs, new_crs) {
+            (Some(crs), Some(_))
+                if colours.len() == 1
+                    && !has_classes
+                    && numbers != Numbers::UInt8
+                    && first.unit.is_none()
+                    && first.unit_of_crs != foot_of(crs) =>
+            {
+                Some(first.unit_of_crs.unwrap_or("m"))
+            }
+            _ => None,
+        };
         Ok(Plan {
             source,
             window,
             transform,
             pixel_bytes,
             computed: Some(Computed {
+                unit,
                 sheets,
                 bands,
                 names,

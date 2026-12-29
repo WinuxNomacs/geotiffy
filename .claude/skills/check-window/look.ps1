@@ -17,4 +17,4 @@ try {
   $p=Start-Process (Join-Path $PWD 'target\release\geotiffy.exe') -ArgumentList "`"$File`"" -PassThru; $null=$p.Handle; [Shot]::Program=$p.Id
   for($i=0;$i -lt 200 -and $p.MainWindowTitle -ne 'Geotiffy';$i++){ Start-Sleep -Milliseconds 50; $p.Refresh() }
   $h=$p.MainWindowHandle; $w=$A::FromHandle($h); Start-Sleep 3; [Shot]::Save($h,"$Out\look-again.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

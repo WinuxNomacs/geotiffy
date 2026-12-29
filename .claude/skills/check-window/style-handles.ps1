@@ -30,4 +30,4 @@ try {
   Start-Sleep 3
   [Shot]::Save($h,"$Out\only-moved.png")
   "limit moved"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

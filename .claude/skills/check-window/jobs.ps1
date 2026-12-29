@@ -54,7 +54,7 @@ try {
     default { throw "no job $Job" } }
   [Shot]::Save($h,"$Out\end.png")
   "$Job`: $clicks clicks, $fields fields, $named files named; result: $((Get-ChildItem $Out -Filter 'result*').Name -join ', ')"
-} catch { "FAILED $Job after $clicks clicks: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+} catch { $failed=$true; "FAILED $Job after $clicks clicks: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
   $p.CloseMainWindow()|Out-Null; Start-Sleep 1
   if(-not $p.HasExited){ foreach($n in 'Close without saving','Don''t save'){ $e=$w.FindFirst($T::Descendants,(New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n))); if($e){ $null=Press $n } } }
-  if($p.WaitForExit(4000)){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It } }
+  $null=$p.WaitForExit(4000); Stop-It }

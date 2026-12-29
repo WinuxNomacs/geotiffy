@@ -433,9 +433,9 @@ def to_place(tool: str, where: Where) -> tuple[dict[str, Any], Progress | None]:
     return place, given.get("progress")
 
 
-def to_amount(amount: float, what: str) -> float:
+def to_amount(amount: float, what: str, kind: str = "a number") -> float:
     if isinstance(amount, bool) or not isinstance(amount, (int, float, np.integer, np.floating)):
-        raise TypeError(f"{what} is a number, and not {amount!r}")
+        raise TypeError(f"{what} is {kind}, and not {amount!r}")
     return float(amount)
 
 

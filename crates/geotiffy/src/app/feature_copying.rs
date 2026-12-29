@@ -136,10 +136,7 @@ impl App {
         let Some(shown) = self.vectors.get(&layer) else {
             return;
         };
-        let Some(edits) = &shown.edits else {
-            return;
-        };
-        if edits.is_working() {
+        if shown.edits.is_none() {
             return;
         }
         let columns = &shown.features.info().columns;

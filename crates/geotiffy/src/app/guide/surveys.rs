@@ -409,6 +409,9 @@ impl TwoSurveys {
             }
             Some((_, Err(problem))) => {
                 warning(ui, &format!("It is not known: {problem}"));
+                if ui.button("Look again").clicked() {
+                    self.found = None;
+                }
                 false
             }
             Some((_, Ok(shift))) if !shift.matters() => {

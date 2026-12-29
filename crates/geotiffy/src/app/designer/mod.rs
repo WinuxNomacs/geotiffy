@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use eframe::egui::{self, Id, Key, Modifiers, Rect, RichText, Ui, UiBuilder, vec2};
 use geotiffy_core::{
-    ItemContent, LegendItem, MOST_ITEMS, MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem, Page,
-    PageItem, Paper, PictureItem, PrintLayout, ScaleBarItem, TextItem, Units,
+    ItemContent, LayerId, LegendItem, MOST_ITEMS, MOST_LAYOUTS, MapItem, MapPlace, NorthArrowItem,
+    Page, PageItem, Paper, PictureItem, PrintLayout, ScaleBarItem, TextItem, Units,
 };
 
 use super::jobs::Job;
@@ -159,6 +159,13 @@ impl Designer {
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.previews.is_idle() && self.picking.is_none() && self.atlas.is_idle()
+    }
+
+    /// Another layer has taken the place of one: in the steps that can be undone, as in the layouts themselves.
+    pub fn replace_layer(&mut self, replace: impl Fn(LayerId) -> Option<LayerId> + Copy) {
+        for history in &mut self.histories {
+            history.replace_layer(replace);
+        }
     }
 
     /// Forgets what it knew of the layouts: the map has others.

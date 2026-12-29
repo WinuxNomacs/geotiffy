@@ -1,5 +1,5 @@
 # Saves what the window of the program shows, from inside Linux: capture-x11.py <picture.png>. Needs only libX11.
-import ctypes as c, struct, sys, zlib
+import ctypes as c, struct, sys, time, zlib
 X=c.CDLL("libX11.so.6"); V=c.c_void_p; L=c.c_ulong
 X.XOpenDisplay.restype=V; X.XDefaultRootWindow.argtypes=[V]; X.XDefaultRootWindow.restype=L
 d=X.XOpenDisplay(None); root=X.XDefaultRootWindow(d)
@@ -18,6 +18,8 @@ def walk(w):
         if f: return f
 w=walk(root)
 if not w: sys.exit("no window")
+# A window that lies partly off the screen cannot be captured, and WSL puts it anywhere.
+X.XMoveWindow.argtypes=[V,L,c.c_int,c.c_int]; X.XMoveWindow(d,w,0,0); X.XSync.argtypes=[V,c.c_int]; X.XSync(d,0); time.sleep(1)
 r=L(); x,y=c.c_int(),c.c_int(); W,H,b,D=[c.c_uint() for _ in range(4)]
 X.XGetGeometry(d,w,c.byref(r),c.byref(x),c.byref(y),c.byref(W),c.byref(H),c.byref(b),c.byref(D))
 i=X.XGetImage(d,w,0,0,W.value,H.value,0xffffffff,2).contents

@@ -25,4 +25,4 @@ try {
   Press 'Save'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-saved.png")
   $saved=Get-Content $File -Raw
   "saved half: $($saved -match '"half"')"; "saved meadow: $($saved -match '"meadow"')"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

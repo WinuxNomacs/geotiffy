@@ -31,6 +31,8 @@ const WRITING: usize = 3;
 #[derive(Clone, PartialEq)]
 struct Asked {
     surface: LayerId,
+    /// That of its file, which changes when edits are saved.
+    version: u64,
     band: usize,
     filter: GroundFilter,
 }
@@ -212,6 +214,7 @@ impl CleanGround {
             let chosen = chosen.as_ref()?;
             Some(Asked {
                 surface: chosen.raster.layer(),
+                version: chosen.raster.source.version,
                 band: chosen.band,
                 filter: *filter,
             })

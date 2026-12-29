@@ -257,6 +257,22 @@ impl Neighbourhood {
     }
 }
 
+/// The least share of the sum of a row that a part of it is taken from: below it, too few of the digits are the part's own.
+const LEAST_SHARE: f64 = 1e-9;
+
+/// The middle one of up to a thousand or so values spread over a window, those without data left out. 0 without any.
+fn usual(values: &[f64]) -> f64 {
+    let mut some: Vec<f64> = (values.iter().copied())
+        .filter(|value| value.is_finite())
+        .step_by((values.len() / 1000).max(1))
+        .collect();
+    let middle = some.len() / 2;
+    match some.is_empty() {
+        true => 0.0,
+        false => *some.select_nth_unstable_by(middle, f64::total_cmp).1,
+    }
+}
+
 /// Works out `statistic` for each pixel of `columns` in each row of `rows`, from `values`, those of a window `width` pixels wide,
 /// row by row, in which a pixel without data is not a number. Gives what it finds to `found`.
 pub(crate) fn around_rows(
@@ -286,13 +302,10 @@ pub(crate) fn around_rows(
     };
     match statistic {
         Statistic::Mean | Statistic::Spread => {
-            // Sums along each row, from a value of the window, which keeps the squares small. They start where the window does, so
-            // a part read alone can differ from the whole in the last digits: summing each span in turn would cost its width.
-            let shift = values
-                .iter()
-                .copied()
-                .find(|value| !value.is_nan())
-                .unwrap_or(0.0);
+            // Sums along each row, from a usual value of the window, which keeps the squares small. They start where the window
+            // does, so a part read alone can differ from the whole in the last digits: summing each span in turn would cost
+            // its width.
+            let shift = usual(values);
             let source =
                 rows.start.saturating_sub(circle.down)..(rows.end + circle.down).min(height);
             let mut sums = vec![[0.0; 3]; source.len() * (width + 1)];
@@ -321,8 +334,20 @@ pub(crate) fn around_rows(
                         let sums = &sums[(line - source.start) * (width + 1)..];
                         let (before, after) = (sums[first], sums[last + 1]);
                         count += after[0] - before[0];
-                        sum += after[1] - before[1];
-                        squares += after[2] - before[2];
+                        let of_span = after[2] - before[2];
+                        // After a huge value in the row, little or nothing of a span is left in the difference: it is
+                        // summed on its own. So it is after one that is not finite.
+                        if of_span >= after[2] * LEAST_SHARE {
+                            sum += after[1] - before[1];
+                            squares += of_span;
+                            continue;
+                        }
+                        for &value in &values[line * width + first..=line * width + last] {
+                            if !value.is_nan() {
+                                sum += value - shift;
+                                squares += (value - shift).powi(2);
+                            }
+                        }
                     }
                     let mean = sum / count;
                     found(

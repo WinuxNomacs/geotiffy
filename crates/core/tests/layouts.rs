@@ -1434,3 +1434,135 @@ fn a_map_item_renamed_or_removed_takes_the_items_that_name_it_along() {
     layout.remove_item(5);
     assert_eq!(layout.items.len(), 2);
 }
+
+/// The part of a scale's view that `scale` asks for does not depend on how much the map showed before.
+#[test]
+fn a_map_at_a_scale_covers_the_same_ground_from_a_view_as_wide_as_the_earth_as_from_a_near_one() {
+    let (_folder, _file, mut project) = hills();
+    // Web Mercator, whose scale changes from place to place, at about 45 degrees north.
+    project.crs = Some(Crs::from_epsg(3857).unwrap());
+    let web = geotiffy_core::Web::new(None);
+    let (x, y) = (334_111.0, 5_621_521.0);
+    let shown = |half: f64, scale: f64| {
+        let place = MapPlace::Area {
+            west: x - half,
+            east: x + half,
+            south: y - half / 2.0,
+            north: y + half / 2.0,
+        };
+        let mut content = map_item("Map 1", place);
+        if let ItemContent::Map(map) = &mut content {
+            map.scale = Some(scale);
+        }
+        let layout = page(vec![whole_page(content)]);
+        let printed = project.print_item(&layout, 0, &printing(&web, 72), &mut go_on);
+        printed.unwrap().area.unwrap().width()
+    };
+    for scale in [5_000.0, 1_000_000.0] {
+        let near = shown(100.0 * scale / 5_000.0, scale);
+        for half in [20_000.0, 2_000_000.0, 20_000_000.0, 60_000_000.0] {
+            let width = shown(half, scale);
+            assert!((width / near - 1.0).abs() < 1e-6, "{half}: {width}, {near}");
+        }
+    }
+    // 254 mm at 1:5000 are 1270 m, and a metre there is 1 / cos(45) long on the map, give or take the flattening.
+    let expected = 1270.0 / 45f64.to_radians().cos();
+    assert!((shown(20_000_000.0, 5_000.0) / expected - 1.0).abs() < 0.01);
+}
+
+#[test]
+fn the_north_arrow_of_a_map_in_3d_points_north_as_its_camera_looks() {
+    let (_folder, _file, mut project) = hills();
+    let arrow = ItemContent::NorthArrow(NorthArrowItem {
+        map: "Map 1".into(),
+        north: North::True,
+    });
+    let layout = page(vec![
+        item(0.0, 0.0, 100.0, 100.0, map_item("Map 1", MapPlace::View(1))),
+        item(150.0, 30.0, 60.0, 60.0, arrow),
+    ]);
+    let web = geotiffy_core::Web::new(None);
+    // A stand-in for the 3D view, all white.
+    let in_3d = |_: &Project,
+                 _: &geotiffy_core::ProjectScene,
+                 (width, height): (usize, usize),
+                 _: geotiffy_core::OnProgress| {
+        Ok(geotiffy_core::MapPicture {
+            drawing: geotiffy_core::Drawing {
+                picture: geotiffy_core::Picture {
+                    width,
+                    height,
+                    rgba: vec![255; width * height * 4],
+                },
+                is_rough: false,
+            },
+            credits: Vec::new(),
+            notes: Vec::new(),
+        })
+    };
+    let printing = geotiffy_core::Printing {
+        in_3d: Some(&in_3d),
+        ..printing(&web, 72)
+    };
+    let mut seen = |heading: f64| {
+        project.scene = Some(geotiffy_core::ProjectScene {
+            heights: 0,
+            camera: geotiffy_core::Camera {
+                target: (501_500.0, 4_982_000.0),
+                height: 0.0,
+                heading,
+                tilt: 0.5,
+                distance: 2000.0,
+            },
+            exaggeration: 1.0,
+            is_lit: false,
+        });
+        let printed = project.print_layout(&layout, &printing, &mut go_on);
+        let picture = printed.unwrap().drawing.picture;
+        // Where the arrow is marked, from the left and from the top.
+        let mut around = [usize::MAX, usize::MAX, 0, 0];
+        for row in 0..picture.height {
+            for column in 300..picture.width {
+                if pixel(&picture, column, row) != [255; 4] {
+                    around[0] = around[0].min(column);
+                    around[1] = around[1].min(row);
+                    around[2] = around[2].max(column);
+                    around[3] = around[3].max(row);
+                }
+            }
+        }
+        (around[2] - around[0], around[3] - around[1])
+    };
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let (ahead, aside) = (seen(0.0), seen(quarter));
+    // Upright when the camera looks north, and lying when it looks east.
+    assert!(ahead.1 > ahead.0 + 5, "{ahead:?}");
+    assert!(aside.0 > aside.1 + 5, "{aside:?}");
+}
+
+#[test]
+fn a_tab_in_a_text_of_a_page_keeps_the_words_beside_it_apart() {
+    let (folder, file, mut project) = hills();
+    let with = |text: &str| {
+        let mut layout = every_kind(folder.path());
+        let ItemContent::Text(item) = &mut layout.items[4].content else {
+            panic!()
+        };
+        item.text = text.into();
+        layout
+    };
+    project.arranged.layouts = vec![with("Hills\tprinted")];
+    project.save(&file, false).unwrap();
+    let opened = Project::load(&file).unwrap();
+    assert_eq!(opened.arranged.layouts, [with("Hills printed")]);
+    let only = |text| {
+        let mut layout = with(text);
+        layout.items = vec![layout.items.swap_remove(4)];
+        if let ItemContent::Text(text) = &mut layout.items[0].content {
+            text.map = None;
+        }
+        print(&project, &layout, 72).unwrap().drawing.picture
+    };
+    assert!(only("Hills\tprinted") == only("Hills printed"));
+    assert!(only("Hillsprinted") != only("Hills printed"));
+}

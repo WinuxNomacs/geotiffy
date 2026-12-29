@@ -1162,6 +1162,21 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
     inside_a_layer.arranged.rows[3].depth = 3;
     let mut in_no_row = project.clone();
     in_no_row.arranged.rows.clear();
+    // As deep as a file may have them, which opens again, and one deeper.
+    let nested = |count: usize| {
+        let mut nested = project.clone();
+        nested.arranged = Arranged {
+            groups: (0..count).map(|_| group("g")).collect(),
+            rows: (0..count)
+                .map(|place| row(true, place, place))
+                .chain([row(false, 0, count), row(false, 1, 0)])
+                .collect(),
+            ..Default::default()
+        };
+        nested
+    };
+    nested(32).save(&file, true).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), nested(32));
     for (wrong, message) in [
         (
             out_of_order,
@@ -1172,6 +1187,10 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
             "its list of layers has a row inside something that is not a group",
         ),
         (in_no_row, "its groups are in no row of its list of layers"),
+        (
+            nested(33),
+            "its groups lie more than 32 deep inside each other",
+        ),
     ] {
         let error = wrong.save(&hostile, true).unwrap_err().to_string();
         assert!(error.ends_with(message), "{error}");
@@ -2289,6 +2308,17 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
     let error = chain(17).save(&file, true).unwrap_err().to_string();
     assert!(
         error.ends_with("layer 1 is worked out through more than 16 live layers"),
+        "{error}"
+    );
+    // Nor one that reads each layer below several times, which takes four times as long with each.
+    let mut again = chain(5);
+    for (place, layer) in again.layers.iter_mut().take(5).enumerate() {
+        let sources = ["a", "b", "c", "d"].map(|name| (name, place + 1));
+        *layer = live_layer("Sum", formula("A + B + C + D"), &sources);
+    }
+    let error = again.save(&file, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with("layer 1 reads its files more than 1000 times, through other live layers"),
         "{error}"
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), before);

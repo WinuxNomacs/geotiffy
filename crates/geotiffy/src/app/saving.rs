@@ -111,7 +111,10 @@ pub fn lines_name(chosen: PathBuf, kind: LineFile) -> (PathBuf, bool) {
         .flat_map(|it| it.endings())
         .copied()
         .collect();
-    with_ending(chosen, &known, &format!(".{}", kind.endings()[0]))
+    let (file, overwrite) = with_ending(chosen, &known, &format!(".{}", kind.endings()[0]));
+    // The dialog asked about the `.shp`. Without one, a `.dbf` or `.prj` of this name belongs to something else.
+    let is_there = file.exists();
+    (file, overwrite && is_there)
 }
 
 /// The same for map tiles in one file.
@@ -490,7 +493,13 @@ mod tests {
             lines_name("a/hills.v2".into(), LineFile::Dxf),
             ("a/hills.v2.dxf".into(), false)
         );
-        assert!(lines_name("a/hills.SHP".into(), LineFile::Dxf).1);
+        // The dialog asked about this file only when it is there: the others of a Shapefile may be another's.
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("hills.SHP");
+        let asked = |file: &Path| lines_name(file.to_owned(), LineFile::Dxf);
+        assert_eq!(asked(&file), (file.clone(), false));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(asked(&file), (file.clone(), true));
         assert_eq!(possible_name("a/b: 1\n.csv"), "a-b- 1-.csv");
     }
 

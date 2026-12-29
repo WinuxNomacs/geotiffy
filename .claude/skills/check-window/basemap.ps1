@@ -20,7 +20,7 @@ try {
   Press 'File'; Press 'New'; Start-Sleep 1
   Press 'More for the panel Layers'; Press 'Add a basemap'; Press 'Sentinel-2 cloudless 2025, non-commercial use only (CC BY-NC-SA 4.0)'
   Start-Sleep -Seconds 8; [Shot]::Save($h,"$Out\basemap-world.png"); "kept tiles: $(Tiles)"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 
 $File=$project
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
@@ -28,4 +28,4 @@ try {
   Start-Sleep -Seconds 4; [Shot]::Save($h,"$Out\basemap-question.png")
   Press 'Leave it out'; Start-Sleep 1; [Shot]::Save($h,"$Out\basemap-left-out.png")
   Press 'Show it'; Start-Sleep -Seconds 4; [Shot]::Save($h,"$Out\basemap-shown.png"); "kept tiles: $(Tiles)"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

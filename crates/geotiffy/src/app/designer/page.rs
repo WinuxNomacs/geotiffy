@@ -188,11 +188,11 @@ impl App {
             };
             let atlas = &mut self.designer.atlas;
             atlas.follow(&context, &project, (place, &layout), atlas_key);
-            let page = atlas.page();
+            let (page, made) = (atlas.page(), atlas.number());
             let previews = self.designer.previews.of(
                 &context,
                 (&project, map),
-                (&layout, &page),
+                (&layout, &page, made),
                 dots,
                 &printer,
             );

@@ -925,6 +925,28 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
     assert not (tmp_path / "no.tif").exists()
 
 
+def test_distances_are_numbers_of_numpy_too(hills, tmp_path):
+    raster = geotiffy.open(hills)
+    raster.around("mean", tmp_path / "plain.tif", within=30)
+    raster.terrain("slope", tmp_path / "over.tif", over=30)
+    for number in (np.float32(30), np.int64(30)):
+        raster.around("mean", tmp_path / "mean.tif", within=number, overwrite=True)
+        raster.terrain("slope", tmp_path / "slope.tif", over=number, overwrite=True)
+        assert same(tmp_path / "mean.tif", geotiffy.open(tmp_path / "plain.tif").read())
+        assert same(tmp_path / "slope.tif", geotiffy.open(tmp_path / "over.tif").read())
+    for wrong in (True, "30"):
+        with pytest.raises(TypeError, match="within is a distance in metres, and not"):
+            raster.around("mean", tmp_path / "no.tif", within=wrong)  # type: ignore[arg-type]
+
+
+def test_what_is_seen_and_the_heights_needed_are_two_files(hills, tmp_path):
+    (tmp_path / "sub").mkdir()
+    with pytest.raises(ValueError, match="seen and heights_needed name the same file"):
+        geotiffy.open(hills).viewshed(
+            (501000, 4982500), seen=tmp_path / "x.tif", heights_needed=tmp_path / "sub" / ".." / "x.tif"
+        )
+
+
 def test_a_statistic_around_each_pixel_is_the_same_in_a_file_live_and_in_a_project(hills, heights, tmp_path):
     raster = geotiffy.open(hills)
     # On pixels 10 m wide and 5 m high, 12 m take one column on each side and two rows above and below, but not both.

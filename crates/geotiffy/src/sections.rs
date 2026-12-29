@@ -95,6 +95,17 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             let (before, after) = (placed[0].raster(), placed[1].raster());
             output::note_heights(before, arguments.band);
             output::note_heights(after, arguments.band);
+            output::note_height_systems(
+                (
+                    &arguments.files[0].display().to_string(),
+                    before.info().crs.as_ref(),
+                ),
+                (
+                    &arguments.files[1].display().to_string(),
+                    after.info().crs.as_ref(),
+                ),
+                after.info().middle(),
+            );
             let grid = sections.volumes_in_strip(
                 (before, arguments.band),
                 (after, arguments.band),

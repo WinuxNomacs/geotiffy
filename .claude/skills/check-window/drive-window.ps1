@@ -90,14 +90,16 @@ function Choose($list,$entry){ $type=New-Object Windows.Automation.PropertyCondi
   # A long list scrolls.
   $scroll=$null; if($e.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){ $scroll.ScrollIntoView(); Start-Sleep -Milliseconds 300 }
   ClickOn (Find $entry); "chose $entry" }
-# Types numbers into a field, with their digits, point and minus.
+# Types numbers into a field, with their digits, point and minus. Sizes are in metres or feet, by the region of the system: type one that works as both.
 function Enter-Number($field,$text){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::Edit)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$field); $both=New-Object Windows.Automation.AndCondition($type,$name)
   $e=$w.FindFirst($T::Descendants,$both); if(-not $e){throw "no field: $field"}; ClickOn $e
   foreach($c in $text.ToCharArray()){ [Shot]::Key($h, $(switch($c){ '.' {0xBE} '-' {0xBD} default {[int]$c} })) }; Start-Sleep -Milliseconds 500; "typed $text" }
 function Click($x,$y){ [Shot]::Click($h,$x,$y); Start-Sleep -Milliseconds 700 }
 function Stop-It {
-  $p.CloseMainWindow()|Out-Null
+  if(-not $p.HasExited){ $p.CloseMainWindow()|Out-Null }
   if(-not $p.WaitForExit(6000)){'had to be stopped';Stop-Process -Id $p.Id;$p.WaitForExit()}
   'exit code 0x{0:X}' -f $p.ExitCode
+  # A step that failed, or a program that crashed, fails the script too.
+  if($failed -or $p.ExitCode -ne 0){ exit 1 }
 }

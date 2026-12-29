@@ -101,6 +101,12 @@ struct Splitting {
 
 impl Splitting {
     fn tiling(&self) -> Option<Tiling> {
+        refuse_loose(&[(
+            self.tile_name.is_some(),
+            "--tile-name",
+            self.split.is_some(),
+            "--split",
+        )]);
         self.split.map(|side| Tiling {
             side,
             name: self.tile_name.clone(),
@@ -317,7 +323,33 @@ pub fn wrong(message: &str) -> ! {
         .exit()
 }
 
+/// Ends the program when an option is given without the one that it belongs to: each with whether it is given, its name, and the
+/// same of the other. `clap` lets that pass once an option is given that the other one could not stand beside.
+pub fn refuse_loose(options: &[(bool, &str, bool, &str)]) {
+    for &(is_given, name, has_other, other) in options {
+        if is_given && !has_other {
+            wrong(&format!("{name} goes with {other}"));
+        }
+    }
+}
+
 impl Storing {
+    /// The first option given that is for rasters alone, by its name. `--overwrite` works for features too.
+    pub fn raster_only(&self) -> Option<&'static str> {
+        [
+            (self.compression != Compress::Deflate, "--compression"),
+            (self.quality.is_some(), "--quality"),
+            (self.tolerance.is_some(), "--tolerance"),
+            (self.layout != Arrange::Tiles, "--layout"),
+            (self.xyz_separator.is_some(), "--xyz-separator"),
+            (self.xyz_header, "--xyz-header"),
+            (self.xyz_missing.is_some(), "--xyz-missing"),
+            (self.record, "--record"),
+        ]
+        .into_iter()
+        .find_map(|(given, name)| given.then_some(name))
+    }
+
     /// A file that ends in .jpg or .webp needs no compression to be named.
     fn compression(&self, result: &Path) -> Compression {
         if let (Some(quality), Compress::Deflate) = (self.quality, self.compression) {
@@ -405,25 +437,19 @@ impl Place {
 impl Changes {
     /// The first option given that is for rasters alone, by its name. `--crs` and `--overwrite` work for features too.
     fn raster_only(&self) -> Option<&'static str> {
-        let storing = &self.storing;
-        (self.place.raster_only(false)).or_else(|| {
+        let of_pixels = || {
             [
                 (self.like.is_some(), "--like"),
                 (self.numbers.is_some(), "--numbers"),
                 (self.fit != Fitting::Refuse, "--fit"),
                 (self.range.is_some(), "--range"),
-                (storing.compression != Compress::Deflate, "--compression"),
-                (storing.quality.is_some(), "--quality"),
-                (storing.tolerance.is_some(), "--tolerance"),
-                (storing.layout != Arrange::Tiles, "--layout"),
-                (storing.xyz_separator.is_some(), "--xyz-separator"),
-                (storing.xyz_header, "--xyz-header"),
-                (storing.xyz_missing.is_some(), "--xyz-missing"),
-                (storing.record, "--record"),
             ]
             .into_iter()
             .find_map(|(given, name)| given.then_some(name))
-        })
+        };
+        (self.place.raster_only(false))
+            .or_else(of_pixels)
+            .or_else(|| self.storing.raster_only())
     }
 
     /// Refuses the options for rasters alone, for a file of features.
@@ -481,6 +507,7 @@ impl Changes {
             overwrite: stored.overwrite,
             record: stored.record,
             like: self.like.as_deref().map(like).transpose()?,
+            made_from: (self.place.polygons.iter().chain(&self.like).cloned()).collect(),
             ..self.place.options()?
         })
     }

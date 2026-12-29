@@ -336,3 +336,31 @@ fn a_drawing_shows_each_section_flat_one_under_the_other_with_a_layer_for_each_s
     );
     assert!(error.unwrap_err().to_string().contains(".dxf"));
 }
+
+#[test]
+fn surfaces_without_a_system_are_compared_in_the_unit_of_the_later_one() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, height: f32, unit: &str| {
+        let path = folder.path().join(name);
+        test_files::write_numbers(&path, (100, 100), &[height; 100 * 100]);
+        test_files::measure_in(&path, unit);
+        PlacedRaster::new(Raster::open(&path).unwrap(), None).unwrap()
+    };
+    let (before, after) = (
+        write("before.tif", 10.0, "m"),
+        write("after.tif", 40.0, "ft"),
+    );
+    let ruler = Ruler::new(None).unwrap();
+    let line = [(20.0, -50.0), (80.0, -50.0)];
+    let sections = Sections::across(&line, &ruler, 30.0, 10.0, 1.0).unwrap();
+    let values = sections
+        .values(&[(&before, 1), (&after, 1)], &mut go_on)
+        .unwrap();
+    let compared = sections.compare(&values, 0, 1).unwrap();
+    assert!(!compared.in_metres);
+    for area in &compared.areas {
+        let higher = 40.0 - 10.0 / 0.3048;
+        assert!(close(area.fill, higher * 10.0, 1e-3), "{area:?}");
+        assert_eq!(area.cut, 0.0);
+    }
+}

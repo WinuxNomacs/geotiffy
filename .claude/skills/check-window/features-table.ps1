@@ -24,4 +24,4 @@ try {
   Remove-Item "$Out\woods.gpkg" -ErrorAction SilentlyContinue; Press 'Save them as'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save features', (Join-Path (Resolve-Path $Out) 'woods'))){ throw 'no dialog to save features with' }
   Start-Sleep -Seconds 3; "woods.gpkg exists: $(Test-Path "$Out\woods.gpkg")"; [Shot]::Save($h,"$Out\table-saved.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

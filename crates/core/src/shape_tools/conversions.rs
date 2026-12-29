@@ -191,8 +191,9 @@ impl Features {
                                     "an edge of feature {row} would get more than {MOST_PIECES} corners"
                                 )));
                             }
-                            // Across the 180th meridian, the shorter way round.
-                            let east = match in_degrees {
+                            // Across the 180th meridian, the shorter way round. A shape that goes on past it stays in one.
+                            let jumps = in_degrees && (to.x - from.x).abs() > 180.0;
+                            let east = match jumps {
                                 true => super::wrapped(to.x - from.x),
                                 false => to.x - from.x,
                             };
@@ -201,7 +202,7 @@ impl Features {
                                 let between = |from: f64, to: f64| from + along * (to - from);
                                 let x = from.x + along * east;
                                 denser.push(FeatureCorner {
-                                    x: match in_degrees {
+                                    x: match jumps {
                                         true => super::wrapped(x),
                                         false => x,
                                     },
@@ -257,7 +258,8 @@ impl Features {
         Features::merged(&named)
     }
 
-    /// The features in another coordinate system, with their heights. Fails when a corner cannot be placed in it.
+    /// The features in another coordinate system, with their heights. In degrees, a shape across the 180th meridian goes on
+    /// past it, as the tools here take it. Fails when a corner cannot be placed in it.
     pub fn reproject(
         &self,
         to: &Crs,
@@ -270,16 +272,13 @@ impl Features {
             ));
         };
         let rows = rows_of(self, among)?;
+        let (from_degrees, to_degrees) = (from.is_geographic(), to.is_geographic());
         let start = || Conversion::between(from, to);
         let made = each_row(&rows, on_progress, start, |conversion, row| {
             let mut shapes = self.shape_corners(row);
             if let Some(conversion) = conversion {
-                let mut places: Vec<(f64, f64)> = (shapes.iter())
-                    .flat_map(|shape| shape.rings.iter().flatten())
-                    .map(|corner| (corner.x, corner.y))
-                    .collect();
-                conversion.convert(&mut places);
-                if !super::put_back(&mut shapes, &places) {
+                let how = (conversion as &Conversion, from_degrees, to_degrees);
+                if !converted(&mut shapes, how) {
                     return Err(Error::new(format!(
                         "feature {row} has a corner that {} cannot hold",
                         to.name
@@ -291,5 +290,142 @@ impl Features {
         let mut made = finished(self, made, rows.len())?;
         made.features = made.features.with_crs(Some(to.clone()));
         Ok(made)
+    }
+
+    /// The features `among`, or all, for a file whose longitudes are from -180 to 180, as GeoJSON's are: with lines and polygons
+    /// across the 180th meridian cut there, in longitudes and latitudes. `None` when none can lie across it.
+    pub(crate) fn cut_at_180(&self, among: Option<&[usize]>) -> Result<Option<Features>> {
+        let (Some(from), Some(extent)) = (&self.info().crs, &self.info().extent) else {
+            return Ok(None);
+        };
+        let from_degrees = from.is_geographic();
+        let world = Crs::from_epsg(4326)?;
+        let start = || match from_degrees {
+            true => Ok(None),
+            false => Conversion::between(from, &world),
+        };
+        let is_across = match start()? {
+            None => from_degrees && (extent.west < -180.0 || extent.east > 180.0),
+            // The meridian goes through the extent when longitudes in it are on both sides of the world.
+            Some(conversion) => {
+                let steps = |from: f64, to: f64| {
+                    (0..=8).map(move |step| from + (to - from) * f64::from(step) / 8.0)
+                };
+                let mut places: Vec<(f64, f64)> = steps(extent.west, extent.east)
+                    .flat_map(|x| steps(extent.south, extent.north).map(move |y| (x, y)))
+                    .collect();
+                conversion.convert(&mut places);
+                let longitudes = || places.iter().map(|it| it.0).filter(|it| it.is_finite());
+                longitudes().fold(f64::MIN, f64::max) - longitudes().fold(f64::MAX, f64::min)
+                    > 180.0
+            }
+        };
+        if !is_across {
+            return Ok(None);
+        }
+        let rows = rows_of(self, among)?;
+        let go_on = &mut |_| std::ops::ControlFlow::Continue(());
+        let made = each_row(&rows, go_on, start, |conversion, row| {
+            let mut shapes = self.shape_corners(row);
+            if let Some(conversion) = conversion
+                && !converted(&mut shapes, (conversion as &Conversion, false, true))
+            {
+                return Err(Error::new(
+                    "some features have no longitude and latitude: choose a GeoPackage or a Shapefile",
+                ));
+            }
+            Ok(MadeFeature {
+                from: row,
+                shapes: super::overlay::in_the_world(shapes),
+            })
+        })?;
+        let features = self.layer_of(made, true)?;
+        Ok(Some(match from_degrees {
+            true => features,
+            false => features.with_crs(Some(world)),
+        }))
+    }
+}
+
+/// Takes the shapes into another coordinate system, and says whether it can hold all of their corners. With the conversion
+/// comes whether each of the two systems is in degrees.
+fn converted(
+    shapes: &mut [ShapeCorners],
+    (conversion, from_degrees, to_degrees): (&Conversion, bool, bool),
+) -> bool {
+    let before: Vec<(f64, f64)> = super::places_of(shapes);
+    let mut places = before.clone();
+    conversion.convert(&mut places);
+    match (from_degrees, to_degrees) {
+        // Not brought back to where the longitudes start again: they stay in one with their neighbours.
+        (true, true) => {
+            for ((x, _), (old, _)) in places.iter_mut().zip(&before) {
+                if (*x - old).abs() > 300.0 {
+                    *x -= 360.0 * ((*x - old) / 360.0).round();
+                }
+            }
+        }
+        (false, true) => go_on_past_180(shapes, &before, &mut places, conversion),
+        (_, false) => {}
+    }
+    super::put_back(shapes, &places)
+}
+
+/// Lets the lines and polygons that cross the 180th meridian go on past it, where the conversion of `before` into the longitudes
+/// and latitudes of `places` jumps to the other side of the world. Whether an edge crosses it or goes around the world
+/// is seen from its middle. A ring around a pole cannot go on, and stays as it was converted.
+fn go_on_past_180(
+    shapes: &[ShapeCorners],
+    before: &[(f64, f64)],
+    places: &mut [(f64, f64)],
+    conversion: &Conversion,
+) {
+    // How many times 360 degrees are added to what follows this edge.
+    let turn = |from: usize, to: usize, places: &[(f64, f64)]| {
+        let east = places[to].0 - places[from].0;
+        if !east.is_finite() || east.abs() <= 180.0 {
+            return 0.0;
+        }
+        let mut middle = [(
+            (before[from].0 + before[to].0) / 2.0,
+            (before[from].1 + before[to].1) / 2.0,
+        )];
+        conversion.convert(&mut middle);
+        let expected = places[from].0 + super::wrapped(east) / 2.0;
+        match super::wrapped(middle[0].0 - expected).abs() < 90.0 {
+            true => -360.0 * east.signum(),
+            false => 0.0,
+        }
+    };
+    let mut first = 0;
+    for shape in shapes {
+        let outline = first;
+        for ring in &shape.rings {
+            let corners = first..first + ring.len();
+            first = corners.end;
+            if shape.kind == ShapeKind::Points || corners.is_empty() {
+                continue;
+            }
+            let mut shift = match shape.kind == ShapeKind::Polygon && corners.start > outline {
+                // A hole lies on the side of its outline that is nearer to its first corner.
+                true => {
+                    let gap = places[outline].0 - places[corners.start].0;
+                    360.0 * (gap / 360.0).round()
+                }
+                false => 0.0,
+            };
+            let start = shift;
+            let mut shifts = vec![shift];
+            for corner in corners.clone().skip(1) {
+                shift += turn(corner - 1, corner, places);
+                shifts.push(shift);
+            }
+            if shape.kind == ShapeKind::Polygon && shift != start {
+                continue;
+            }
+            for (corner, shift) in corners.zip(shifts) {
+                places[corner].0 += shift;
+            }
+        }
     }
 }

@@ -357,7 +357,10 @@ impl Viewing {
                 }
                 self.looked.take_if(|looked| !looked.is_fixed());
             }
-            Some(None) => self.problem = Some("This stopped unexpectedly".into()),
+            Some(None) => {
+                self.failed = Some(running.asked);
+                self.problem = Some("This stopped unexpectedly".into());
+            }
         }
     }
 
@@ -444,6 +447,8 @@ impl Viewing {
                 ui.add(egui::ProgressBar::new(running.progress.done()).desired_width(160.0));
                 if running.asked.scale.is_none() && ui.button("Stop").clicked() {
                     running.progress.stop();
+                    // The eye follows the pointer again, or the same would start anew.
+                    self.fixed = None;
                 }
             });
         }

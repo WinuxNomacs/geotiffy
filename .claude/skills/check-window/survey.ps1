@@ -14,4 +14,4 @@ try {
   ClickOn (Find 'S13'); Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\survey-point.png")
   Press '3D'; Start-Sleep -Seconds 4; [Shot]::Save($h,"$Out\survey-3d.png")
   Press '3D'; Start-Sleep 1
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

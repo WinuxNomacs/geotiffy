@@ -80,6 +80,8 @@ pub(crate) struct Computed<'a> {
     pub(crate) crs: Option<SpatialRef>,
     /// Where the top left pixel of the result lies, unless nothing says so.
     pub(crate) transform: Option<[f64; 6]>,
+    /// What the heights count in, when their file does not say so and the new coordinate system would make it another unit.
+    pub(crate) unit: Option<&'static str>,
     /// The size of the grid that the sheets lie on.
     pub(crate) grid: (usize, usize),
     /// The pixels of that grid to write.
@@ -491,6 +493,13 @@ impl Computed<'_> {
                 band.set_description(name)?;
             }
             self.describe(&old, &band, stretch)?;
+            if let Some(unit) = self.unit {
+                let unit = CString::new(unit).expect("no unit has a null in its name");
+                // SAFETY: the handle belongs to `band`, and GDAL copies the text.
+                succeeded(unsafe {
+                    gdal_sys::GDALSetRasterUnitType(band.c_rasterband(), unit.as_ptr())
+                })?;
+            }
         }
         if self.marking == Marking::Mask {
             // SAFETY: the handle belongs to `new`, which outlives the call.

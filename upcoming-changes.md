@@ -40,7 +40,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
-11. In progress (2026-12-28): the review before the release, and 0.2.0. Everything since 0.1.0 is read in eight areas; what is found is corrected on its own branches.
+11. In progress (2026-12-28): the review before the release, and 0.2.0. The review is done: everything since 0.1.0 was read in eight areas, and what was found is corrected and
+   merged ([results](#the-review-before-020-what-it-found)). Next: the tests on the user's Mac, then the branch `release/0.2.0` with the rehearsal of the upgrade from 0.1.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -4098,6 +4099,21 @@ file and the feature list.
   ([below](#later-vector-layers-editing-and-analysis)).
 - **Decided by the user, 2026-12-20**: the order in "Up next"; the asynchronous SDK after the release, with an assessment of where the engine
   would gain from working asynchronously; performance improvements as phases throughout.
+
+### The review before 0.2.0: what it found
+
+Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected, tested and merged (branch `review-fixes`, a commit for each group).
+
+**Window**, **Units and heights**, **Saving**, **Vector tools**, **Map, projects, printing, 3D**, **Raster tools**, **Commands, Python and documents** and **Reading files**:
+what each correction does is in its commit, and what users notice is in the changelog.
+
+- **Checked on 2026-12-28:** on Windows all 2033 Rust tests and 281 Python tests pass, in the el9 container 2029 and 293. `clip`, `dissolve` and `around` are as
+  fast as before, within 5%. The real window works on Windows and in WSL (Wayland and X11).
+- **Not tested:** that the previews of pages are not known by an address, and an MBTiles file whose view never ends was not run on the old code, where it hangs.
+- **The scripts of `check-window`** fail with an exit code now when a step fails. `press-buttons.ps1` had stopped halfway without one: it typed 30, which is feet
+  since the units of the United States, and less than a pixel.
+
+- For the release itself: the README still says "the first release" and names files with 0.1.0.
 
 ## Done: see it while you change it
 

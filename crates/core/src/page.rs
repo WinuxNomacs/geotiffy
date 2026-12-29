@@ -1174,7 +1174,7 @@ fn draw_map(
             area: None,
             crs: drawn.crs.clone(),
             scale: None,
-            heading: scene.camera.heading.to_radians(),
+            heading: scene.camera.heading,
             project: drawn,
             keys,
             picture,
@@ -1220,7 +1220,7 @@ fn draw_map(
             None => fitted,
             Some(scale) => {
                 let ruler = Ruler::new(crs)?;
-                let Some(measured) = paper_scale(&ruler, middle, fitted) else {
+                let Some(per_point) = units_at_scale(&ruler, middle, fitted, scale) else {
                     return Err(Error::new(match crs {
                         None => {
                             "it has a scale, and the map has no coordinate system to measure it by"
@@ -1228,7 +1228,7 @@ fn draw_map(
                         Some(_) => "it has a scale, and its middle is nowhere on the earth",
                     }));
                 };
-                fitted * scale / measured
+                per_point
             }
         };
         let whole = Area {
@@ -1359,6 +1359,24 @@ fn draw_map(
 fn paper_scale(ruler: &Ruler, place: (f64, f64), units_per_point: f64) -> Option<f64> {
     let in_window = ruler.scale(place, units_per_point)?;
     Some(in_window * PAPER_POINTS_PER_METRE / POINTS_PER_METRE)
+}
+
+/// How long a point of paper is in units of the map where the map is so many times smaller than the earth, sought from a
+/// length to begin with. That may be of a view as wide as the earth, whose scale says little of the scale nearer by, so it
+/// is measured again at what each measure gives. `None` without a known place on the earth.
+fn units_at_scale(ruler: &Ruler, place: (f64, f64), from: f64, scale: f64) -> Option<f64> {
+    // A wide map reaches beyond where its coordinate system places anything, and a narrower one does not.
+    let mut units = (std::iter::successors(Some(from), |units| Some(units / 2.0)).take(64))
+        .find(|&units| paper_scale(ruler, place, units).is_some())?;
+    for _ in 0..32 {
+        let next = units * scale / paper_scale(ruler, place, units)?;
+        let is_there = (next / units - 1.0).abs() < 1e-9;
+        units = next;
+        if is_there {
+            break;
+        }
+    }
+    Some(units)
 }
 
 /// The part of a picture that begins at a pixel, at most so large.
@@ -1741,7 +1759,9 @@ fn text_marks(
     let mut marks = Vec::new();
     let (number, count) = page.map_or((1, 1), |page| (page.page + 1, page.pages.len()));
     for (row, line) in text.text.split('\n').enumerate() {
+        // A tab has no letter in the font.
         let line = line
+            .replace('\t', " ")
             .replace("{date}", &printing.date)
             .replace("{project}", &printing.project)
             .replace("{scale}", &scale)
