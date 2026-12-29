@@ -40,14 +40,11 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
-11. Next: the review before the release, and 0.2.0.
+11. In progress (2026-12-28): the review before the release, and 0.2.0. Everything since 0.1.0 is read in eight areas; what is found is corrected on its own branches.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
-- RUSTSEC-2026-0724 in `zbus` 5.19.0: on Linux, a message from another program of the same user can cut the window off from D-Bus, and so from screen readers. No version that
-  AccessKit accepts corrects it yet, so `deny.toml` ignores it (the user's decision, 2026-12-27). Look again before 0.2.0, and take the exception out once there is a zbus 5.19.1
-  ([asked for](https://github.com/z-galaxy/zbus/issues/2264)), or `atspi` ([open](https://github.com/odilia-app/atspi/pull/391)) and then AccessKit
-  ([asked for](https://github.com/AccessKit/accesskit/issues/881)) have moved to zbus 6.9. Updating `Cargo.lock` may then be enough, without a new eframe.
+- Done 2026-12-28: `zbus` 5.19.1 corrects RUSTSEC-2026-0724, so `Cargo.lock` has it and `deny.toml` has no exception any more.
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
   not wait for 0.2.0. Starts once they accept.
 - Everything in "Up next".
