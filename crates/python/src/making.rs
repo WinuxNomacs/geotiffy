@@ -660,6 +660,7 @@ pub fn change_areas(
             ignore_below,
             smallest,
             most,
+            ..Default::default()
         };
         let made = job::run(progress, |on_progress| {
             geotiffy_core::write_change_areas(

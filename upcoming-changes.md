@@ -4104,18 +4104,9 @@ file and the feature list.
 Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
 reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
 
-**Window** and **Units and heights**: corrected and tested on the branch, each new test seen failing on the old code, but for one:
+**Window**, **Units and heights** and **Saving**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
+(not yet the window tests in `table.rs` and `live.rs`). Open:
 - The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
-
-**Saving**
-- Seen: a new Shapefile turns letters outside Western Europe into "?" (`writing.rs:330`, `ENCODING=UTF-8`), and cuts numbers that do not fit (`:372`).
-- Seen: `--overwrite` replaces an input that is not the first: `--with`, `--like`, `--copy-from`, `--marked-by`, the second of `merge`, `--areas` over `--polygons`, and in Python.
-- Seen: a named layer cannot be saved as a Shapefile unless the file has the layer's name (`writing.rs:218`).
-- Seen: a column "fid" or "geom" is lost or stops the save of a GeoPackage, and so do names that differ only in case (`writing.rs:345`, `shaping.rs:158`, `:261`).
-- Seen: two layers of one file saved at once lose the edits of one (`updating.rs:160`), and after one is saved the other cannot be.
-- Seen: save, undo of a removed column, save is refused (`updating.rs:337`). In-place saves are refused for "1.50" as text and the like, without naming the value (`:218`, `:260`, `:524`).
-- Seen: dates and true/false become text and numbers in a new file, without a note (`features.rs:786`).
-- Seen: KML with a prefix (`<kml:Placemark>`) gets new elements without it (`rewriting.rs:687`). "Save as" a Shapefile replaces another file's `.dbf` or `.prj` without asking.
 
 **Vector tools**
 - Seen: `fix` cuts the overlap out of overlapping polygons (`checking.rs:153`), and self-crossing polygons lose area in dissolve, clip, difference, intersection and buffer.

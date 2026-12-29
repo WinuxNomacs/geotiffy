@@ -99,6 +99,7 @@ pub fn run(arguments: &Comparing) -> Result<(), Box<dyn Error>> {
                 ignore_below,
                 smallest: arguments.smallest,
                 most: arguments.most,
+                made_from: arguments.polygons.iter().cloned().collect(),
             };
             let made = write_change_areas(
                 &after,

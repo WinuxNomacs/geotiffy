@@ -221,11 +221,11 @@ def wanted(
     return request, given.get("progress")
 
 
-def grid_of(raster: Raster | Path) -> tuple[str | None, tuple[float, ...] | None, tuple[int, int]]:
-    """The coordinate system, geotransform, and columns and rows of a raster or of the file at a path."""
+def grid_of(raster: Raster | Path) -> tuple[str | None, tuple[float, ...] | None, tuple[int, int], str]:
+    """The coordinate system, geotransform, columns and rows, and file of a raster or of the file at a path."""
     from ._raster import Raster, open
 
     if not isinstance(raster, Raster):
         with open(raster) as opened:
             return grid_of(opened)
-    return definition(raster.crs), raster.geotransform, (raster.width, raster.height)
+    return definition(raster.crs), raster.geotransform, (raster.width, raster.height), raster.path

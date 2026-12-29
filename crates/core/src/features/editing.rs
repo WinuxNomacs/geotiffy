@@ -203,8 +203,15 @@ impl VectorEditing {
     /// From now on the file holds the features as they are.
     pub(super) fn saved(&mut self) {
         self.saved_at = Some(self.at);
+        let places = places(&self.origins());
         self.first = self.now.clone();
         self.first_ids = self.ids.clone();
+        // In the order that the file has them in, which is another when a column came back that the file had lost.
+        for (column, &place) in places.iter().enumerate() {
+            self.first.info.columns[place] = self.now.info.columns[column].clone();
+            self.first.entries[place] = self.now.entries[column].clone();
+            self.first_ids[place] = self.ids[column];
+        }
         self.first_features = self.features.clone();
         self.modified = modified(&self.now.info.path);
         let file_size = super::size_with_others(&self.now.info.path);
@@ -553,6 +560,18 @@ impl VectorEditing {
         self.next_id = self.next_id.max(last);
         self.ids = layout.ids;
     }
+}
+
+/// Where a file that the edits are saved into has each column, by the column that each was in the file: those that it had
+/// stay in their order, and new ones come after them.
+pub(super) fn places(origins: &[Option<usize>]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..origins.len()).collect();
+    order.sort_by_key(|&column| origins[column].unwrap_or(usize::MAX));
+    let mut places = vec![0; origins.len()];
+    for (place, column) in order.into_iter().enumerate() {
+        places[column] = place;
+    }
+    places
 }
 
 /// When a file was last changed, if the system says.

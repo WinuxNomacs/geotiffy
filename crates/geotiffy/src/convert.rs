@@ -481,6 +481,7 @@ impl Changes {
             overwrite: stored.overwrite,
             record: stored.record,
             like: self.like.as_deref().map(like).transpose()?,
+            made_from: (self.place.polygons.iter().chain(&self.like).cloned()).collect(),
             ..self.place.options()?
         })
     }

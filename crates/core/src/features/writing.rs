@@ -7,7 +7,7 @@ use gdal::vector::{
     Feature, FieldDefn, Geometry, LayerAccess, LayerOptions, OGRFieldType, OGRwkbGeometryType,
 };
 
-use super::{Entries, Features, Holds, ShapeKind, between, refuse_unwritten_changes};
+use super::{Entries, Features, Foreign, Holds, ShapeKind, between, refuse_unwritten_changes};
 use crate::crs::Crs;
 use crate::engine;
 use crate::error::{Error, Result, printable};
@@ -20,6 +20,86 @@ pub(super) const SHAPEFILE_NAME: usize = 10;
 
 /// How long a text of a Shapefile can be, in bytes.
 pub(super) const SHAPEFILE_TEXT: usize = 254;
+
+/// How a Shapefile stores numbers unless one needs more: as text of so many letters, so many of them after the point.
+const SHAPEFILE_NUMBER: (usize, usize) = (24, 15);
+
+/// How long the text of a number in a Shapefile can be, and how many digits it is given after the point at most.
+const LONGEST_NUMBER: (usize, usize) = (254, 30);
+
+/// How a kind of file names columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Naming {
+    /// Any names, as long as they differ.
+    Any,
+    /// Names that differ in more than their case.
+    AnyCase,
+    /// The same, and with so few bytes.
+    Short(usize),
+}
+
+impl Naming {
+    pub(super) fn of(file: LineFile) -> Naming {
+        match file {
+            LineFile::Shapefile => Naming::Short(SHAPEFILE_NAME),
+            LineFile::GeoPackage => Naming::AnyCase,
+            LineFile::GeoJson | LineFile::Dxf => Naming::Any,
+        }
+    }
+}
+
+/// What a file calls columns of these names: as they are, or else cut short, or with a number after them, so that no two are
+/// called the same. Those that are `kept` come first.
+pub(super) fn written_names(naming: Naming, names: &[&str], kept: &[bool]) -> Vec<String> {
+    let key = |name: &str| match naming {
+        Naming::Any => name.to_owned(),
+        Naming::AnyCase | Naming::Short(_) => name.to_lowercase(),
+    };
+    let cut = |name: &str, less: usize| match naming {
+        Naming::Short(most) => name[..name.floor_char_boundary(most - less)].to_owned(),
+        Naming::Any | Naming::AnyCase => name.to_owned(),
+    };
+    let mut taken = std::collections::HashSet::new();
+    let mut written = vec![String::new(); names.len()];
+    let first = (0..names.len()).filter(|&it| kept[it]);
+    for index in first.chain((0..names.len()).filter(|&it| !kept[it])) {
+        let numbered = (2..).map(|number| {
+            let end = format!("_{number}");
+            cut(names[index], end.len()) + &end
+        });
+        written[index] = (std::iter::once(cut(names[index], 0)).chain(numbered))
+            .find(|name| taken.insert(key(name)))
+            .expect("there are endless names");
+    }
+    written
+}
+
+/// How many digits a number has before the point, with its sign, and after it.
+fn digits(value: f64) -> (usize, usize) {
+    let text = value.to_string();
+    let (whole, part) = text.split_once('.').unwrap_or((&text, ""));
+    (whole.len(), part.len())
+}
+
+/// How a column of numbers is stored in a Shapefile, which holds them as text: how long it is and how many digits are after
+/// the point, and how many of the numbers it does not hold as they are.
+fn number_field(values: impl Iterator<Item = f64> + Clone) -> ((usize, usize), usize) {
+    let fits = |(whole, part): (usize, usize), (width, after): (usize, usize)| {
+        part <= after && whole + 1 + after <= width
+    };
+    let all = values.map(digits);
+    if all.clone().all(|it| fits(it, SHAPEFILE_NUMBER)) {
+        return (SHAPEFILE_NUMBER, 0);
+    }
+    let (longest, most) = LONGEST_NUMBER;
+    let after = (all.clone().map(|it| it.1).max()).map_or(1, |it| it.clamp(1, most));
+    let before = (all.clone().map(|it| it.0))
+        .filter(|before| before + 1 + after <= longest)
+        .max();
+    let width = (before.unwrap_or(1) + 1 + after).max(SHAPEFILE_NUMBER.0);
+    let lost = all.filter(|&it| !fits(it, (width, after))).count();
+    ((width, after), lost)
+}
 
 /// How many features are written between two reports of progress.
 const BETWEEN_REPORTS: usize = 4096;
@@ -95,14 +175,22 @@ impl Features {
                         "a Shapefile holds one kind of shape, and these features have points, lines or polygons together: save each kind on its own, or choose a GeoPackage",
                     ));
                 }
-                let long: Vec<String> = (self.info.columns.iter())
-                    .filter(|column| column.name.len() > SHAPEFILE_NAME)
-                    .map(|column| format!("\"{}\"", printable(&column.name)))
-                    .collect();
+                let long = self.renamed(file, |name| name.len() > SHAPEFILE_NAME);
                 if !long.is_empty() {
                     lost.push(format!(
-                        "a Shapefile names columns with at most {SHAPEFILE_NAME} letters: {} are cut short",
+                        "a Shapefile names columns with at most {SHAPEFILE_NAME} letters: {}",
                         long.join(", ")
+                    ));
+                }
+                let mut unfit = 0;
+                for entries in &self.entries {
+                    if let Entries::Number(all) = &**entries {
+                        unfit += number_field(numbers(all, among)).1;
+                    }
+                }
+                if unfit > 0 {
+                    lost.push(format!(
+                        "a Shapefile holds numbers as text of limited length: {unfit} of them, very large or very small, are rounded or left out"
                     ));
                 }
                 let mut cut = 0;
@@ -124,6 +212,28 @@ impl Features {
                 }
             }
             LineFile::GeoPackage => {}
+        }
+        let alike = self.renamed(file, |name| {
+            file != LineFile::Shapefile || name.len() <= SHAPEFILE_NAME
+        });
+        if !alike.is_empty() {
+            lost.push(format!(
+                "names of columns have to differ in more than their case there: {}",
+                alike.join(", ")
+            ));
+        }
+        for (what, change) in [
+            (Foreign::Date, "dates and times become texts"),
+            (Foreign::Truth, "true and false become 1 and 0"),
+            (Foreign::Other, "lists and other values become texts"),
+        ] {
+            let named: Vec<String> = (self.foreign.iter())
+                .filter(|(name, foreign)| *foreign == what && self.column_named(name).is_some())
+                .map(|(name, _)| format!("\"{}\"", printable(name)))
+                .collect();
+            if !named.is_empty() {
+                lost.push(format!("in {}, {change}", named.join(", ")));
+            }
         }
         if !self.heights.is_empty() {
             let missing = rows()
@@ -176,6 +286,28 @@ impl Features {
         Ok(lost)
     }
 
+    /// The columns that a file of this kind calls something else, of those whose names are such.
+    fn renamed(&self, file: LineFile, is_such: impl Fn(&str) -> bool) -> Vec<String> {
+        (self.info.columns.iter().zip(self.names_in(file)))
+            .filter(|(column, written)| column.name != *written && is_such(&column.name))
+            .map(|(column, written)| {
+                format!(
+                    "\"{}\" becomes \"{}\"",
+                    printable(&column.name),
+                    printable(&written)
+                )
+            })
+            .collect()
+    }
+
+    /// What a new file of this kind calls the columns.
+    fn names_in(&self, file: LineFile) -> Vec<String> {
+        let names: Vec<&str> = (self.info.columns.iter())
+            .map(|column| column.name.as_str())
+            .collect();
+        written_names(Naming::of(file), &names, &vec![false; names.len()])
+    }
+
     /// Writes the features, `among` or all in that order, as a new file of the kind its name ends in, with all columns and
     /// heights, as a layer of this name or of the features' own, and reads it back. Returns how many there are. What the
     /// file does not keep is as [`Features::not_kept`] says.
@@ -187,56 +319,59 @@ impl Features {
         overwrite: bool,
         on_progress: OnProgress,
     ) -> Result<usize> {
-        let mut save = || {
-            if let Some(&beyond) =
-                among.and_then(|among| among.iter().find(|&&row| row >= self.len()))
-            {
-                return Err(Error::new(format!(
-                    "there is no feature {beyond}: there are {}",
-                    self.len()
-                )));
-            }
-            let file = LineFile::named(result)?;
-            self.not_kept(file, among)?;
-            let source = self.info.path.as_path();
-            let sources: &[&Path] = match source.as_os_str().is_empty() {
-                true => &[],
-                false => &[source],
+        let mut save =
+            || {
+                if let Some(&beyond) =
+                    among.and_then(|among| among.iter().find(|&&row| row >= self.len()))
+                {
+                    return Err(Error::new(format!(
+                        "there is no feature {beyond}: there are {}",
+                        self.len()
+                    )));
+                }
+                let file = LineFile::named(result)?;
+                self.not_kept(file, among)?;
+                let sources: Vec<&Path> = (std::iter::once(&self.info.path)
+                    .chain(self.made_from.iter()))
+                .map(|source| source.as_path())
+                .filter(|source| !source.as_os_str().is_empty())
+                .collect();
+                let new = NewFile::create_with(result, file.others(), &sources, overwrite)?;
+                if file == LineFile::GeoPackage {
+                    refuse_unwritten_changes(result)?;
+                }
+                let name = match (layer, self.info.layer.as_deref()) {
+                    (Some(name), _) | (None, Some(name)) => name.to_owned(),
+                    (None, None) => (result.file_stem()).map_or("features".to_owned(), |stem| {
+                        stem.to_string_lossy().into_owned()
+                    }),
+                };
+                let written = file.written(new.path());
+                let count = self.write(file, &written, &name, among, &mut *on_progress)?;
+                // The layer of a Shapefile has the name of the file, whatever it was to be called.
+                let named = (file != LineFile::Shapefile).then_some(name.as_str());
+                let back = Features::open_layer(&written, named, &mut |_| {
+                    std::ops::ControlFlow::Continue(())
+                })
+                .map_err(|error| error.context("the new file cannot be read back"))?;
+                let corners = |features: &Features| features.corners.len();
+                let wanted: usize = rows(self, among)
+                    .map(|feature| self.corners_of(feature))
+                    .map(|(first, end)| end - first)
+                    .sum();
+                if back.len() != count || corners(&back) != wanted {
+                    return Err(Error::new(
+                        "the new file does not hold all of the features: it is not kept",
+                    ));
+                }
+                drop(back);
+                if written != new.path() {
+                    std::fs::rename(&written, new.path())
+                        .map_err(|error| Error::new(error.to_string()))?;
+                }
+                new.finish()?;
+                Ok(count)
             };
-            let new = NewFile::create_with(result, file.others(), sources, overwrite)?;
-            if file == LineFile::GeoPackage {
-                refuse_unwritten_changes(result)?;
-            }
-            let name = match (layer, self.info.layer.as_deref()) {
-                (Some(name), _) | (None, Some(name)) => name.to_owned(),
-                (None, None) => (result.file_stem()).map_or("features".to_owned(), |stem| {
-                    stem.to_string_lossy().into_owned()
-                }),
-            };
-            let written = file.written(new.path());
-            let count = self.write(file, &written, &name, among, &mut *on_progress)?;
-            let back = Features::open_layer(&written, Some(&name), &mut |_| {
-                std::ops::ControlFlow::Continue(())
-            })
-            .map_err(|error| error.context("the new file cannot be read back"))?;
-            let corners = |features: &Features| features.corners.len();
-            let wanted: usize = rows(self, among)
-                .map(|feature| self.corners_of(feature))
-                .map(|(first, end)| end - first)
-                .sum();
-            if back.len() != count || corners(&back) != wanted {
-                return Err(Error::new(
-                    "the new file does not hold all of the features: it is not kept",
-                ));
-            }
-            drop(back);
-            if written != new.path() {
-                std::fs::rename(&written, new.path())
-                    .map_err(|error| Error::new(error.to_string()))?;
-            }
-            new.finish()?;
-            Ok(count)
-        };
         save().map_err(|error| error.context(format_args!("cannot save {}", result.display())))
     }
 
@@ -328,21 +463,56 @@ impl Features {
         // The corners are already turned into longitudes and latitudes. Without GEOS, GDAL's cutting at the date line drops
         // several points among shapes of other kinds, and splits lines but not polygons.
         let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9", "WRAPDATELINE=NO"];
+        let names = self.names_in(file);
+        // What the file calls the columns of its own.
+        let free = |own: &str| {
+            let is_free = |name: &String| names.iter().all(|it| !it.eq_ignore_ascii_case(name));
+            (std::iter::once(own.to_owned()).chain((2..).map(|number| format!("{own}_{number}"))))
+                .find(is_free)
+                .expect("there are endless names")
+        };
+        let own = [
+            format!("FID={}", free("fid")),
+            format!("GEOMETRY_NAME={}", free("geom")),
+        ];
+        let own = own.each_ref().map(String::as_str);
+        let options: &[&str] = match file {
+            LineFile::GeoJson => &precise,
+            LineFile::Shapefile => &["ENCODING=UTF-8"],
+            LineFile::GeoPackage => &own,
+            LineFile::Dxf => &[],
+        };
         let has_heights = rows(self, among).any(|feature| self.has_height(feature));
         let kind = self.layer_kind(among);
         let layer = dataset.create_layer(LayerOptions {
             name,
             srs: reference.as_ref(),
             ty: ogr_kind(kind, has_heights),
-            options: (file == LineFile::GeoJson).then_some(&precise),
+            options: Some(options),
         })?;
-        for column in &self.info.columns {
+        // The most digits before the point that a column of numbers holds.
+        let mut most_digits = vec![usize::MAX; names.len()];
+        for (at, ((column, entries), name)) in self
+            .info
+            .columns
+            .iter()
+            .zip(&self.entries)
+            .zip(&names)
+            .enumerate()
+        {
             let kind = match column.holds {
                 Holds::Text => OGRFieldType::OFTString,
                 Holds::Whole => OGRFieldType::OFTInteger64,
                 Holds::Number => OGRFieldType::OFTReal,
             };
-            FieldDefn::new(&column.name, kind)?.add_to_layer(&layer)?;
+            let field = FieldDefn::new(name, kind)?;
+            if let (LineFile::Shapefile, Entries::Number(all)) = (file, &**entries) {
+                let ((width, after), _) = number_field(numbers(all, among));
+                most_digits[at] = width - 1 - after;
+                field.set_width(width as i32);
+                field.set_precision(after as i32);
+            }
+            field.add_to_layer(&layer)?;
         }
         let is_package = file == LineFile::GeoPackage;
         // Otherwise each feature is a transaction of its own.
@@ -370,7 +540,14 @@ impl Features {
                         }
                     }
                     Entries::Number(all) => {
-                        if let Some(value) = all[feature].filter(|value| value.is_finite()) {
+                        if let Some(value) =
+                            all[feature]
+                                .filter(|value| value.is_finite())
+                                .filter(|value| {
+                                    most_digits[column] == usize::MAX
+                                        || digits(*value).0 <= most_digits[column]
+                                })
+                        {
                             written.set_field_double(column, value)?;
                         }
                     }
@@ -563,6 +740,17 @@ impl Features {
         }
         Ok(Some(all))
     }
+}
+
+/// The numbers that are written of those `among`, or of all.
+fn numbers<'a>(
+    all: &'a [Option<f64>],
+    among: Option<&'a [usize]>,
+) -> impl Iterator<Item = f64> + Clone + 'a {
+    let count = among.map_or(all.len(), <[usize]>::len);
+    (0..count)
+        .filter_map(move |index| all[among.map_or(index, |among| among[index])])
+        .filter(|value| value.is_finite())
 }
 
 /// The features `among`, or all.

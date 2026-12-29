@@ -664,6 +664,10 @@ pub fn pair_shapes(
                 )?,
             };
             let ShapesMade { features, left_out } = made;
+            let features = match &other {
+                Some(other) => features.also_from(&other.info().path),
+                None => features,
+            };
             let notes = features.not_kept(LineFile::named(&file)?, None)?;
             let saved = features.save(&file, layer.as_deref(), None, overwrite, on_progress)?;
             Ok((saved, left_out, Vec::new(), notes))
@@ -789,6 +793,7 @@ pub fn from_raster(
                     (made.features, (made.kept, made.between))
                 }
             };
+            let made = made.also_from(&raster.info().path);
             let notes = made.not_kept(LineFile::named(&file)?, None)?;
             let saved = made.save(&file, layer.as_deref(), None, overwrite, on_progress)?;
             Ok((saved, counts, notes))

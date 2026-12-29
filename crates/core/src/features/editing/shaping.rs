@@ -154,9 +154,13 @@ pub(crate) enum Added {
     Number(Vec<Option<f64>>),
 }
 
-/// The name, or else the name with `_2`, or the next number, that none of the columns has.
+/// The name, or else the name with `_2`, or the next number, that none of the columns has, whatever its case: files compare
+/// them so.
 pub(crate) fn free_name(columns: &[crate::features::Column], name: &str) -> String {
-    let is_free = |name: &str| columns.iter().all(|it| it.name != name);
+    let is_free = |name: &str| {
+        let name = name.to_lowercase();
+        columns.iter().all(|it| it.name.to_lowercase() != name)
+    };
     match is_free(name) {
         true => name.to_owned(),
         false => ((2..).map(|number| format!("{name}_{number}")))
@@ -316,6 +320,9 @@ impl Features {
         }
         let (mut new, _) = rebuilt(&first.blank(columns), &[], &[], &put);
         new.memory = memory;
+        for (_, layer) in &layers[1..] {
+            new.take_sources(layer);
+        }
         Ok(new)
     }
 
@@ -397,6 +404,7 @@ impl Features {
         }
         let (mut new, _) = rebuilt(&self.blank(columns), &[], &[], &put);
         new.memory = memory;
+        new.take_sources(other);
         Ok(new)
     }
 
@@ -456,6 +464,13 @@ impl Features {
             })
             .collect();
         none.paired(&none, made)
+    }
+
+    /// They are made from these features too.
+    fn take_sources(&mut self, other: &Features) {
+        let files = std::iter::once(&other.info.path).chain(other.made_from.iter());
+        let files: Vec<_> = files.filter(|it| !it.as_os_str().is_empty()).collect();
+        self.made_from.extend(files.into_iter().cloned());
     }
 
     /// A layer like this one, in its coordinate system, with these columns and no features.

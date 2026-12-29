@@ -3,18 +3,20 @@
 
 use std::ffi::{CString, c_int};
 use std::ops::ControlFlow;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::SystemTime;
 
 use gdal::vector::{Feature, FieldDefn, LayerAccess, OGRFieldType, geometry_type_has_z};
 use gdal::{Dataset, DatasetOptions, GdalOpenFlags};
 
-use super::editing::modified;
+use super::editing::{modified, places};
 use super::markup::Measured;
 use super::mission;
-use super::writing::{SHAPEFILE_NAME, SHAPEFILE_TEXT, layer_kind_of};
+use super::writing::{Naming, SHAPEFILE_NAME, SHAPEFILE_TEXT, layer_kind_of, written_names};
 use super::{
-    Entry, Features, GeometryKind, Holds, Markup, PointTable, TableLayout, VectorEditing, markup,
-    refuse_unwritten_changes, size_with_others, table_writing,
+    DecimalMark, Entry, Features, GeometryKind, Holds, Markup, PointTable, TableLayout,
+    VectorEditing, markup, refuse_unwritten_changes, size_with_others, table_writing,
 };
 use crate::engine;
 use crate::error::{Error, Result, printable};
@@ -31,6 +33,28 @@ const BETWEEN_REPORTS: usize = 1024;
 /// How far a number or a corner read back may be from what was written, as a part of it. Files of text write numbers with
 /// fewer digits than they have.
 const CLOSE: f64 = 1e-9;
+
+/// The size of a file and when it was last changed.
+type Stamp = (u64, Option<SystemTime>);
+
+/// That a layer of a file was saved, and what the file was like before and after. The other layers of it are still as they
+/// were read, so their edits can be saved too.
+struct LayerSaved {
+    path: PathBuf,
+    layer: String,
+    before: Stamp,
+    after: Stamp,
+}
+
+/// The layers saved while the program runs, the last ones only. It is held while a saved file takes its place, so that two
+/// that are saved at once do not lose the edits of one.
+static SAVED: Mutex<Vec<LayerSaved>> = Mutex::new(Vec::new());
+
+const MOST_SAVED: usize = 1000;
+
+fn stamp(path: &Path) -> Stamp {
+    (size_with_others(path), modified(path))
+}
 
 /// What saving changed beside the file.
 struct Written {
@@ -76,14 +100,20 @@ impl VectorEditing {
         let now = self.features();
         let mut lost = Vec::new();
         if file == LineFile::Shapefile {
-            let long: Vec<String> = (now.info.columns.iter())
-                .filter(|column| column.name.len() > SHAPEFILE_NAME)
-                .map(|column| format!("\"{}\"", printable(&column.name)))
+            let others: Vec<String> = (now.info.columns.iter().zip(self.names_in(file)))
+                .filter(|(column, written)| column.name != *written)
+                .map(|(column, written)| {
+                    format!(
+                        "\"{}\" becomes \"{}\"",
+                        printable(&column.name),
+                        printable(&written)
+                    )
+                })
                 .collect();
-            if !long.is_empty() {
+            if !others.is_empty() {
                 lost.push(format!(
-                    "a Shapefile names columns with at most {SHAPEFILE_NAME} letters: {} are cut short",
-                    long.join(", ")
+                    "a Shapefile names columns with at most {SHAPEFILE_NAME} letters, which differ in more than their case: {}",
+                    others.join(", ")
                 ));
             }
             let columns = 0..now.info.columns.len();
@@ -135,6 +165,17 @@ impl VectorEditing {
             "GeoPackage" => Ok(Saving::Gdal(LineFile::GeoPackage)),
             "GeoJSON" => Ok(Saving::Gdal(LineFile::GeoJson)),
             "Shapefile" => Ok(Saving::Gdal(LineFile::Shapefile)),
+            // Such a file with nothing in it is not one that can be read.
+            "KML" | "KMZ" | "GPX" | "CSV" if self.features().is_empty() => {
+                Err(Error::new(format!(
+                    "{} holds no layer without features, so not all can be removed from it: {instead}",
+                    match first.info.format {
+                        "CSV" => "a table of points",
+                        "GPX" => "a GPX file",
+                        _ => "a KML file",
+                    }
+                )))
+            }
             "KML" | "KMZ" | "GPX" => (Markup::of(&first.info.path))
                 .map(Saving::Markup)
                 .ok_or_else(|| Error::new("its name does not end in .kml, .kmz or .gpx")),
@@ -157,11 +198,7 @@ impl VectorEditing {
         let saving = self.saved_as()?;
         let first = self.first();
         let path = first.info.path.as_path();
-        if size_with_others(path) != first.info.file_size || modified(path) != self.modified {
-            return Err(Error::new(
-                "something else changed it since it was read: open it again, and edit that",
-            ));
-        }
+        let before = self.check_unchanged(&SAVED.lock().unwrap_or_else(PoisonError::into_inner))?;
         let file = match saving {
             Saving::Gdal(file) => file,
             Saving::Markup(_) => {
@@ -173,7 +210,7 @@ impl VectorEditing {
                 markup::rewrite(first, self.features(), &origins, &rows, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_by_name(new.path())?;
-                new.finish()?;
+                self.finish(new, before)?;
                 return Ok(Written {
                     table: None,
                     numbers: None,
@@ -189,7 +226,7 @@ impl VectorEditing {
                     table_writing::rewrite(first, self.features(), &origins, &rows, new.path())?;
                 report(on_progress, 1, 2)?;
                 self.compare_table(new.path(), &table)?;
-                new.finish()?;
+                self.finish(new, before)?;
                 return Ok(Written {
                     table: Some(table),
                     numbers: None,
@@ -206,11 +243,55 @@ impl VectorEditing {
         let mut order: Vec<usize> = (0..numbers.len()).collect();
         order.sort_by_key(|&row| numbers[row]);
         let fids = self.compare(file, new.path(), &order)?;
-        new.finish()?;
+        self.finish(new, before)?;
         Ok(Written {
             table: None,
             numbers: Some(fids),
         })
+    }
+
+    /// Fails when the file is not as it was when the features were read, but for other layers of it that were saved here since.
+    /// Returns what it is like.
+    fn check_unchanged(&self, saved: &[LayerSaved]) -> Result<Stamp> {
+        let info = &self.first().info;
+        let now = stamp(&info.path);
+        let mut known = (info.file_size, self.modified);
+        for one in saved {
+            let is_other = info.layer.as_ref().is_some_and(|own| *own != one.layer);
+            if known != now && is_other && one.path == info.path && one.before == known {
+                known = one.after;
+            }
+        }
+        match known == now {
+            true => Ok(now),
+            false => Err(Error::new(
+                "something else changed it since it was read: open it again, and edit that",
+            )),
+        }
+    }
+
+    /// Puts the new file in the place of the old one, unless that is no longer as it was `before`.
+    fn finish(&self, new: NewFile, before: Stamp) -> Result<()> {
+        let info = &self.first().info;
+        let mut saved = SAVED.lock().unwrap_or_else(PoisonError::into_inner);
+        if stamp(&info.path) != before {
+            return Err(Error::new(
+                "something else changed it while it was saved: save it again",
+            ));
+        }
+        new.finish()?;
+        if let Some(layer) = &info.layer {
+            if saved.len() >= MOST_SAVED {
+                saved.remove(0);
+            }
+            saved.push(LayerSaved {
+                path: info.path.clone(),
+                layer: layer.clone(),
+                before,
+                after: stamp(&info.path),
+            });
+        }
+        Ok(())
     }
 
     /// Reads the copy of a table back as it is read now, and checks that it holds the features as they are, with their
@@ -220,20 +301,27 @@ impl VectorEditing {
         let back = PointTable::read(copy)
             .and_then(|table| table.features(layout, &mut |_| ControlFlow::Continue(())))
             .map_err(|error| error.context("the saved file cannot be read back"))?;
-        let columns = 0..now.info.columns.len();
+        let places = places(&self.origins());
+        let named = |column: usize| &back.info.columns[places[column]].name;
         let same_columns = back.info.columns.len() == now.info.columns.len()
             && (!layout.has_header
-                || (back.info.columns.iter().zip(&now.info.columns))
-                    .all(|(one, other)| one.name == other.name));
+                || (now.info.columns.iter().enumerate())
+                    .all(|(column, about)| *named(column) == about.name));
         let same_count = back.len() == now.len();
-        let same_values = same_count
-            && same_columns
-            && (0..now.len()).all(|row| {
-                columns.clone().all(|column| {
-                    back.entry(row, column).map(markup_text)
-                        == now.entry(row, column).map(markup_text)
-                })
-            });
+        if same_count && same_columns {
+            for row in 0..now.len() {
+                for (column, &place) in places.iter().enumerate() {
+                    let held = |features: &Features, column: usize| {
+                        let entry = features.entry(row, column).map(markup_text);
+                        entry.filter(|text| !text.is_empty())
+                    };
+                    let (ours, theirs) = (held(now, column), held(&back, place));
+                    if !same_text(ours.as_deref(), theirs.as_deref(), layout.decimal) {
+                        return Err(not_the_same(now, (row, column), ours, theirs));
+                    }
+                }
+            }
+        }
         let height = |features: &Features, corner: usize| {
             features.heights.get(corner).copied().unwrap_or(f64::NAN)
         };
@@ -246,11 +334,9 @@ impl VectorEditing {
             // A table without a column of heights keeps none.
             && (layout.height.is_none() || same_heights)
             && back.info.left_out == now.info.left_out;
-        match same_places && same_values {
+        match same_places && same_columns {
             true => Ok(()),
-            false => Err(Error::new(
-                "the saved file does not hold the features as they are: it is not kept",
-            )),
+            false => Err(Error::new(NOT_AS_THEY_ARE)),
         }
     }
 
@@ -301,15 +387,24 @@ impl VectorEditing {
             all.sort();
             all
         };
-        let same_values = with_values(now, true) == with_values(&back, false);
         let same_corners = back.len() == now.len()
             && (0..now.len()).all(|row| back.shape_corners(row) == now.shape_corners(row));
-        match same_corners && same_values {
-            true => Ok(()),
-            false => Err(Error::new(
-                "the saved file does not hold the features as they are: it is not kept",
-            )),
+        let (ours, theirs) = (with_values(now, true), with_values(&back, false));
+        let same_names = ours
+            .iter()
+            .map(|it| &it.0)
+            .eq(theirs.iter().map(|it| &it.0));
+        if !(same_corners && same_names) {
+            return Err(Error::new(NOT_AS_THEY_ARE));
         }
+        for ((name, ours), (_, theirs)) in ours.iter().zip(&theirs) {
+            for (row, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
+                if !same_text(ours.as_deref(), theirs.as_deref(), DecimalMark::Point) {
+                    return Err(not_held(name, row, ours.clone(), theirs.clone()));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Changes the columns and the features of a copy of the file. Returns the number GDAL gives each feature in it.
@@ -343,14 +438,20 @@ impl VectorEditing {
                 succeeded(done)?;
             }
         }
+        let places = places(origins);
+        let names = self.names_in(file);
         for (index, (column, origin)) in now.info.columns.iter().zip(origins).enumerate() {
+            let is_renamed = |original: &usize| first.info.columns[*original].name != column.name;
+            if is_package && origin.as_ref().is_none_or(is_renamed) {
+                refuse_own_name(&layer, &column.name)?;
+            }
             match origin {
-                Some(original) if first.info.columns[*original].name != column.name => {
-                    rename(&layer, index, &column.name, column.holds)?;
+                Some(original) if is_renamed(original) => {
+                    rename(&layer, places[index], &names[index], column.holds)?;
                 }
                 Some(_) => {}
                 None => {
-                    FieldDefn::new(&column.name, field_type(column.holds))?.add_to_layer(&layer)?
+                    FieldDefn::new(&names[index], field_type(column.holds))?.add_to_layer(&layer)?
                 }
             }
         }
@@ -415,7 +516,8 @@ impl VectorEditing {
             let Some(origin) = rows[row] else {
                 let mut feature = Feature::new(layer.defn())?;
                 for column in columns.clone() {
-                    set_entry(&mut feature, column, now.entry(row, column), is_geojson)?;
+                    let entry = now.entry(row, column);
+                    set_entry(&mut feature, places[column], entry, is_geojson)?;
                 }
                 if let Some(geometry) = shape_of(row)? {
                     feature.set_geometry(geometry)?;
@@ -435,7 +537,7 @@ impl VectorEditing {
                 .clone()
                 .filter(|&column| writes(row, origin, column))
             {
-                set_entry(&mut feature, column, now.entry(row, column), true)?;
+                set_entry(&mut feature, places[column], now.entry(row, column), true)?;
             }
             if is_reshaped(row, origin) {
                 match shape_of(row)? {
@@ -462,6 +564,17 @@ impl VectorEditing {
         dataset.close().map_err(failed)?;
         // Not every driver reports that the disk is full.
         engine::failure().map_or(Ok(numbers), Err)
+    }
+
+    /// What the file calls each column, as they are now.
+    fn names_in(&self, file: LineFile) -> Vec<String> {
+        let (first, now) = (self.first(), self.features());
+        let is_kept = |(name, origin): (&str, &Option<usize>)| {
+            origin.is_some_and(|original| first.info.columns[original].name == name)
+        };
+        let names = now.info.columns.iter().map(|it| it.name.as_str());
+        let kept: Vec<bool> = names.clone().zip(&self.origins()).map(is_kept).collect();
+        written_names(Naming::of(file), &names.collect::<Vec<_>>(), &kept)
     }
 
     /// Whether a feature has other values now than when it was read (as the feature `origin` of the file), in one column or
@@ -492,10 +605,8 @@ impl VectorEditing {
             ControlFlow::Continue(())
         })
         .map_err(|error| error.context("the saved file cannot be read back"))?;
-        let not_kept =
-            || Error::new("the saved file does not hold the features as they are: it is not kept");
         if back.len() != order.len() {
-            return Err(not_kept());
+            return Err(Error::new(NOT_AS_THEY_ARE));
         }
         let is_shapefile = file == LineFile::Shapefile;
         let close = |one: f64, other: f64| (one - other).abs() <= CLOSE * one.abs().max(1.0);
@@ -519,38 +630,117 @@ impl VectorEditing {
                         })
                 })
         });
-        let same_columns = back.info.columns.len() == now.info.columns.len()
-            && (back.info.columns.iter().zip(&now.info.columns)).all(|(back, now)| {
-                back.name == now.name || (is_shapefile && now.name.starts_with(&back.name))
-            });
-        let columns = 0..now.info.columns.len();
-        let same_values = same_columns
-            && (order.iter().enumerate()).all(|(at, &row)| {
-                columns.clone().all(|column| {
-                    match (back.entry(at, column), now.entry(row, column)) {
-                        (None, None) => true,
-                        (Some(Entry::Text(back)), Some(Entry::Text(now))) => {
-                            back == now
-                                || (is_shapefile
-                                    && now.len() > SHAPEFILE_TEXT
-                                    && now.starts_with(back))
-                        }
-                        (Some(back), Some(now)) => match (number(back), number(now)) {
-                            (Some(back), Some(now)) => close(back, now),
-                            _ => false,
-                        },
-                        _ => false,
+        let (origins, names) = (self.origins(), self.names_in(file));
+        let places = places(&origins);
+        // One that the file had already may have been cut short when it was made.
+        let is_named = |column: usize| {
+            let name = &back.info.columns[places[column]].name;
+            *name == names[column] || (is_shapefile && origins[column].is_some())
+        };
+        let same_columns =
+            back.info.columns.len() == now.info.columns.len() && (0..names.len()).all(is_named);
+        if !(same_corners && same_columns) {
+            return Err(Error::new(NOT_AS_THEY_ARE));
+        }
+        for (at, &row) in order.iter().enumerate() {
+            for (column, &place) in places.iter().enumerate() {
+                let (theirs, ours) = (back.entry(at, place), now.entry(row, column));
+                let is_same = match (theirs, ours) {
+                    (None, None) => true,
+                    // A Shapefile fills its texts up with spaces.
+                    (Some(Entry::Text(back)), Some(Entry::Text(now))) if is_shapefile => {
+                        let now = now.trim_end();
+                        back.trim_end() == now
+                            || (now.len() > SHAPEFILE_TEXT && now.starts_with(back))
                     }
-                })
-            });
-        if !(same_corners && same_values) {
-            return Err(not_kept());
+                    (None, Some(Entry::Text(now))) => is_shapefile && now.trim_end().is_empty(),
+                    (Some(Entry::Text(back)), Some(Entry::Text(now))) => back == now,
+                    (Some(back), Some(now)) => match (number(back), number(now)) {
+                        (Some(back), Some(now)) => close(back, now),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                if !is_same {
+                    let (ours, theirs) = (ours.map(markup_text), theirs.map(markup_text));
+                    return Err(not_the_same(now, (row, column), ours, theirs));
+                }
+            }
         }
         let mut fids = vec![-1; now.len()];
         for (at, &row) in order.iter().enumerate() {
             fids[row] = back.fid(at).unwrap_or(-1);
         }
         Ok(fids)
+    }
+}
+
+const NOT_AS_THEY_ARE: &str =
+    "the saved file does not hold the features as they are: it is not kept";
+
+/// Says which value the saved file does not hold as it is.
+fn not_the_same(
+    now: &Features,
+    (row, column): (usize, usize),
+    ours: Option<String>,
+    theirs: Option<String>,
+) -> Error {
+    not_held(&now.info.columns[column].name, row, ours, theirs)
+}
+
+fn not_held(name: &str, row: usize, ours: Option<String>, theirs: Option<String>) -> Error {
+    let quoted =
+        |it: Option<String>| it.map_or("nothing".into(), |it| format!("\"{}\"", printable(&it)));
+    Error::new(format!(
+        "feature {} has {} in the column \"{}\", which the file would hold as {}: it is not saved",
+        row + 1,
+        quoted(ours),
+        printable(name),
+        quoted(theirs)
+    ))
+}
+
+/// Whether two texts of a file of text say the same: "1.50" is read as the number 1.5, and the file has what was typed.
+fn same_text(one: Option<&str>, other: Option<&str>, decimal: DecimalMark) -> bool {
+    let value = |text: &str| -> Option<f64> {
+        match decimal {
+            DecimalMark::Point => text.parse().ok(),
+            DecimalMark::Comma => text.replace(',', ".").parse().ok(),
+        }
+    };
+    match (one, other) {
+        (Some(one), Some(other)) => {
+            one == other || value(one).is_some_and(|it| Some(it) == value(other))
+        }
+        (one, other) => one == other,
+    }
+}
+
+/// Fails when a GeoPackage has a column of its own of this name, for the numbers of the features or for their shapes.
+fn refuse_own_name(layer: &gdal::vector::Layer, name: &str) -> Result<()> {
+    // SAFETY: the handle belongs to the layer, which outlives the calls, and so do the texts, which end with a zero.
+    let own = unsafe {
+        [
+            gdal_sys::OGR_L_GetFIDColumn(layer.c_layer()),
+            gdal_sys::OGR_L_GetGeometryColumn(layer.c_layer()),
+        ]
+        .map(|text| match text.is_null() {
+            true => String::new(),
+            false => std::ffi::CStr::from_ptr(text)
+                .to_string_lossy()
+                .into_owned(),
+        })
+    };
+    match own.iter().any(|own| own.eq_ignore_ascii_case(name)) {
+        true => Err(Error::new(format!(
+            "the file has a column \"{}\" of its own, for the {}: give yours another name",
+            printable(name),
+            match own[0].eq_ignore_ascii_case(name) {
+                true => "numbers of the features",
+                false => "shapes",
+            }
+        ))),
+        false => Ok(()),
     }
 }
 

@@ -448,6 +448,12 @@ pub(in crate::features) fn rewrite(
         }
     }
     edits.extend(added(&text, kind, layer, &spotted, rows, now)?);
+    let named = (spotted.first()).map(|spots| written_name(&text, spots.feature.start.start));
+    if let Some((prefix, _)) = named.and_then(|name| name.split_once(':')) {
+        for edit in &mut edits {
+            edit.text = with_prefix(&edit.text, prefix);
+        }
+    }
     let mut written = applied(&text, edits)?;
     if has_mark {
         written.insert(0, '\u{FEFF}');
@@ -517,6 +523,28 @@ fn written_name(text: &str, start: usize) -> &str {
         .find(|letter: char| letter.is_whitespace() || letter == '/' || letter == '>')
         .unwrap_or(after.len());
     &after[..end]
+}
+
+/// Elements of ours with the prefix that the file gives its own, where they have none. What is between them has no `<`.
+fn with_prefix(elements: &str, prefix: &str) -> String {
+    let mut written = String::with_capacity(elements.len());
+    let mut parts = elements.split('<');
+    written.push_str(parts.next().unwrap_or_default());
+    for part in parts {
+        let (slash, rest) = match part.strip_prefix('/') {
+            Some(rest) => ("</", rest),
+            None => ("<", part),
+        };
+        written.push_str(slash);
+        let name =
+            rest.find(|letter: char| letter.is_whitespace() || letter == '/' || letter == '>');
+        if !rest[..name.unwrap_or(rest.len())].contains(':') {
+            written.push_str(prefix);
+            written.push(':');
+        }
+        written.push_str(rest);
+    }
+    written
 }
 
 /// The white space before a place on its line, when only white space is there.

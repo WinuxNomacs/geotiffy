@@ -280,6 +280,8 @@ pub struct Editing {
     pub(crate) next: usize,
     /// How many of the steps the file holds since it was last saved.
     pub(crate) saved_at: usize,
+    /// The other files that the edits took pixels or marks from, which saving as another file never replaces.
+    pub(crate) taken_from: Vec<PathBuf>,
 }
 
 /// What the raster says about itself.
@@ -380,6 +382,7 @@ impl Editing {
             originals: Changed::new(),
             next: 0,
             saved_at: 0,
+            taken_from: Vec::new(),
         })
     }
 
@@ -469,6 +472,12 @@ impl Editing {
         on_progress: OnProgress,
     ) -> Result<Edited> {
         self.check_is_same()?;
+        if let Spot::Marked { file } = &edit.spot {
+            self.taken_from.push(file.clone());
+        }
+        if let Change::CopyFrom { file, .. } = &edit.change {
+            self.taken_from.push(file.clone());
+        }
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
         let (mut window, mut chosen) = match marks {
             Some(marks) => marked(&reader.file, marks)?,

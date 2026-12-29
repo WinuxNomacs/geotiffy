@@ -283,6 +283,10 @@ fn run(
         let mut progress = Progress::new(doing);
         make(&taken, &theirs, &mut |done| progress.update(done))?
     };
+    let made = geotiffy_core::ShapesMade {
+        features: made.features.also_from(with),
+        ..made
+    };
     shaping.save(&taken, &made, about(&theirs, with))
 }
 

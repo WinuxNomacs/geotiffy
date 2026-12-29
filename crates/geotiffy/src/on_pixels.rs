@@ -83,7 +83,7 @@ impl Grid {
             crs: self.crs.map(Crs::from_epsg).transpose()?,
             pixel_size: self.pixel_size,
             like: self.like.as_deref().map(like).transpose()?,
-            made_from: self.polygons.iter().cloned().collect(),
+            made_from: self.polygons.iter().chain(&self.like).cloned().collect(),
             ..storing.options(result)
         })
     }

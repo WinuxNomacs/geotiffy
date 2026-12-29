@@ -8528,3 +8528,87 @@ fn a_folder_of_tiles_is_read_as_one_raster_and_what_is_left_out_is_named() {
     let refusal = "a folder of tiles is only read: convert it to a GeoTIFF file, and edit that";
     assert!(errors.contains(refusal), "{errors}");
 }
+
+/// `--overwrite` is for the result of an earlier run. A file that the new one is made from is never replaced by it.
+#[test]
+fn overwrite_never_replaces_a_file_that_the_result_is_made_from() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let (a, b) = (at("a.tif"), at("b.tif"));
+    for (file, height) in [(&a, 5.0), (&b, 1.0)] {
+        let corner = test_files::GROUND_CORNER;
+        let still = (0.0, 0.0);
+        test_files::write_ground(Path::new(file), corner, 1.0, (4, 4), still, |_, _| height);
+    }
+    let square = |name: &str, west: i32| {
+        let file = at(name);
+        let east = west + 2;
+        let text = format!(
+            r#"{{"type": "FeatureCollection", "features": [{{"type": "Feature", "properties": {{"name": "x"}}, "geometry":
+            {{"type": "Polygon", "coordinates": [[[{west}, 0], [{east}, 0], [{east}, 2], [{west}, 2], [{west}, 0]]]}}}}]}}"#
+        );
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    let (one, two) = (square("one.geojson", 0), square("two.geojson", 1));
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &["convert", &a, &b, "--like", &b, "--resampling", "nearest"],
+            &b,
+        ),
+        (&["rasterize", &one, &b, "--like", &b], &b),
+        (&["edit", &a, &b, "--copy-from", &b, "--everywhere"], &b),
+        (&["edit", &a, &b, "--marked-by", &b, "--value", "7"], &b),
+        (&["intersection", &one, &two, "--with", &two], &two),
+        (&["join-location", &one, &two, "--with", &two], &two),
+        (&["merge", &one, &two, &two], &two),
+        (
+            &[
+                "select",
+                &one,
+                &two,
+                "--location",
+                "intersects",
+                "--with",
+                &two,
+            ],
+            &two,
+        ),
+    ];
+    // The areas that are measured, in the coordinates of the surveys.
+    let site = at("site.geojson");
+    let (west, north) = test_files::GROUND_CORNER;
+    let ring = [(0.0, 0.0), (4.0, 0.0), (4.0, -4.0), (0.0, 0.0)]
+        .map(|(east, up)| format!("[{}, {}]", west + east, north + up));
+    std::fs::write(
+        &site,
+        format!(
+            r#"{{"type": "FeatureCollection", "crs": {{"type": "name", "properties": {{"name": "urn:ogc:def:crs:EPSG::32631"}}}},
+            "features": [{{"type": "Feature", "properties": {{}}, "geometry": {{"type": "Polygon", "coordinates": [[{}]]}}}}]}}"#,
+            ring.join(", ")
+        ),
+    )
+    .unwrap();
+    let mut cases = cases.to_vec();
+    let change = ["change", &a, &b, "--areas", &site, "--polygons", &site];
+    cases.push((&change, &site));
+    for (arguments, input) in cases {
+        let before = std::fs::read(input).unwrap();
+        let output = geotiffy()
+            .args(arguments)
+            .arg("--overwrite")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {errors}");
+        assert!(
+            errors.contains("the file being read") || errors.contains("is being read"),
+            "{arguments:?}: {errors}"
+        );
+        assert!(
+            std::fs::read(input).unwrap() == before,
+            "{arguments:?} replaced it"
+        );
+    }
+}

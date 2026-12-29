@@ -267,11 +267,15 @@ fn what_cannot_be_numbered_is_refused_and_leaves_nothing() {
         ..Changing::default()
     };
     let cases = [
-        (usual, "areas.dxf", "GeoJSON, a Shapefile or a GeoPackage"),
+        (
+            usual.clone(),
+            "areas.dxf",
+            "GeoJSON, a Shapefile or a GeoPackage",
+        ),
         (
             Changing {
                 ignore_below: -1.0,
-                ..usual
+                ..usual.clone()
             },
             "areas.gpkg",
             "0 or more",
@@ -279,7 +283,7 @@ fn what_cannot_be_numbered_is_refused_and_leaves_nothing() {
         (
             Changing {
                 ignore_below: f64::NAN,
-                ..usual
+                ..usual.clone()
             },
             "areas.gpkg",
             "0 or more",
@@ -287,7 +291,7 @@ fn what_cannot_be_numbered_is_refused_and_leaves_nothing() {
         (
             Changing {
                 ignore_below: 10.0,
-                ..usual
+                ..usual.clone()
             },
             "areas.gpkg",
             "nothing changed by as much",
@@ -295,20 +299,23 @@ fn what_cannot_be_numbered_is_refused_and_leaves_nothing() {
         (
             Changing {
                 smallest: 1000,
-                ..usual
+                ..usual.clone()
             },
             "areas.gpkg",
             "smaller than 1000 pixels",
         ),
         (
-            Changing { most: 2, ..usual },
+            Changing {
+                most: 2,
+                ..usual.clone()
+            },
             "areas.gpkg",
             "it would make 4 areas, and at most 2",
         ),
         (
             Changing {
                 smallest: 0,
-                ..usual
+                ..usual.clone()
             },
             "areas.gpkg",
             "1 pixel or more",

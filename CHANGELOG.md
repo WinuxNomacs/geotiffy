@@ -8,6 +8,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid
   of a US state plane came out 3.28 times too large. They count in feet now, the unit of the coordinate system, and the window, reports and
   commands say so. If the heights are in metres after all, name it: "Unit:" in the panel "Edit", or `geotiffy edit --unit m`.
+- **Fixed: saving points, lines and polygons.** `--overwrite` never replaces a file that the result is made from, such as that of `--with` or `--like`.
+  A Shapefile keeps letters of every alphabet, and numbers of any size that it has room for. Columns whose names would clash in the new file get
+  others, and the notes name them, as they name dates and true or false that become texts and numbers. Two layers of one GeoPackage can be edited
+  and saved one after the other. A removed column that comes back with "Undo" can be saved again. A file that cannot be saved says which value is why.
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
   with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
   two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools

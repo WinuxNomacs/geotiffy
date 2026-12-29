@@ -517,3 +517,24 @@ def test_corners_take_the_heights_of_a_raster_and_lines_follow_it_along_their_ed
     with pytest.raises(TypeError, match="'list' object cannot be interpreted as an integer"):
         beside.drape(tmp_path / "wrong.gpkg", plane, band=[1, 2])
     assert not (tmp_path / "wrong.gpkg").exists()
+
+
+def test_overwrite_never_replaces_a_file_that_the_result_is_made_from(squares, cutter, tmp_path):
+    other = tmp_path / "cutter.geojson"
+    like = tmp_path / "like.tif"
+    hills = tmp_path / "surface.tif"
+    geotiffy.write(hills, np.ones((4, 4), "float32"), crs=32631, bounds=(500000, 4000000, 500004, 4000004))
+    raster = geotiffy.open(hills)
+    raster.convert(like)
+    with geotiffy.open(like) as same:
+        tries = [
+            (other, lambda: squares.clip(other, cutter, overwrite=True)),
+            (other, lambda: squares.merge([cutter], other, overwrite=True)),
+            (like, lambda: raster.convert(like, like=like, resampling="nearest", overwrite=True)),
+            (like, lambda: raster.convert(like, like=same, resampling="nearest", overwrite=True)),
+        ]
+        for file, make in tries:
+            before = file.read_bytes()
+            with pytest.raises(geotiffy.Error, match=r"the file being read|is being read"):
+                make()
+            assert file.read_bytes() == before
