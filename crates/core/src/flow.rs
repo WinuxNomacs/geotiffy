@@ -34,7 +34,7 @@ use crate::formats::RasterFormat;
 use crate::job::{OnProgress, report};
 use crate::lines::{Field, LineFile};
 use crate::made_by::Recording;
-use crate::new_file::NewFile;
+use crate::new_file::{NewFile, given_twice};
 use crate::placed::Affine;
 use crate::polygonize::{MOST_POLYGONS, Polygonize, write_named_polygons};
 use crate::raster::{BandInfo, Raster, Window};
@@ -96,7 +96,8 @@ pub struct FlowFiles {
 }
 
 impl FlowFiles {
-    fn all(&self) -> impl Iterator<Item = &Path> {
+    /// The files asked for.
+    pub fn all(&self) -> impl Iterator<Item = &Path> {
         [
             &self.filled,
             &self.directions,
@@ -226,16 +227,11 @@ impl Raster {
         let Some(first) = paths.first() else {
             return Err(Error::new("give at least one file to make"));
         };
-        for (index, path) in paths.iter().enumerate() {
-            let same = paths[index + 1..]
-                .iter()
-                .any(|other| std::path::absolute(other).ok() == std::path::absolute(path).ok());
-            if same {
-                return Err(Error::new(format!(
-                    "{} is given for two of the files",
-                    path.display()
-                )));
-            }
+        if let Some(path) = given_twice(paths.iter().copied()) {
+            return Err(Error::new(format!(
+                "{} is given for two of the files",
+                path.display()
+            )));
         }
         let info = self.info();
         let layout = Layout::new(info.width, info.height, (TILE, TILE));

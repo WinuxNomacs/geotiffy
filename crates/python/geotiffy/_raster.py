@@ -1400,7 +1400,7 @@ class Raster:
         if seen is None and heights_needed is None and record:
             raise ValueError("record is for the files of what is seen, and there are none")
         files = [None if file is None else to_path(file) for file in (seen, heights_needed)]
-        if files[0] is not None and files[0] == files[1]:
+        if None not in files and _engine.given_twice([file for file in files if file is not None]):
             raise ValueError("seen and heights_needed name the same file")
         found = _engine.viewshed(
             self._engine,
@@ -1565,7 +1565,7 @@ class Raster:
     def __reduce__(self) -> tuple[Any, ...]:
         self._check_is_file("sent to another process")
         # Which opens the file itself.
-        return (open, (self.path,))
+        return (open, (self.path, self.layer))
 
     def __repr__(self) -> str:
         kinds = ", ".join(dict.fromkeys(band.kind for band in self.bands))
@@ -1703,16 +1703,12 @@ def to_over(terrain: str, over: float | None) -> float | None:
         return None
     if terrain in ("ruggedness", "roughness", "position"):
         raise ValueError('over is for all terrains but "ruggedness", "roughness" and "position"')
-    if isinstance(over, bool) or not isinstance(over, (int, float)):
-        raise TypeError(f"over is a distance in metres, and not {over!r}")
-    return float(over)
+    return to_amount(over, "over", "a distance in metres")
 
 
 def to_within(within: float) -> float:
     """The distance within which the pixels around one count."""
-    if isinstance(within, bool) or not isinstance(within, (int, float)):
-        raise TypeError(f"within is a distance in metres, and not {within!r}")
-    return float(within)
+    return to_amount(within, "within", "a distance in metres")
 
 
 def to_pixels(width: int, height: int, pixels: bytes) -> npt.NDArray[np.uint8]:

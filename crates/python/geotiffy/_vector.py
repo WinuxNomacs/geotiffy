@@ -870,7 +870,7 @@ class Vector:
         that have one, by the distance along it, and one at the end of a line that of the nearest; a point, or a line or ring
         with no value anywhere, keeps its own heights. KML's heights above the ground are replaced by these.
 
-            route = geotiffy.open_vector("route.kml").drape("over-ground.kml", "ground.tif", above=50, along_edges=True)
+            route = geotiffy.open_vector("route.kml").drape("over-ground.gpkg", "ground.tif", above=50, along_edges=True)
 
         above: added to each height, in the unit of the band, such as for a flight over the ground.
         along_edges: put corners along each edge first, a pixel of the raster apart, so that a line follows the ground.

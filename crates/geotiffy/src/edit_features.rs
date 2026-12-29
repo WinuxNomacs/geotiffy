@@ -78,6 +78,11 @@ impl ColumnEdits {
             || !self.remove_column.is_empty()
             || !self.rename.is_empty()
     }
+
+    /// Whether any option is given that says how to read a file of features.
+    pub fn say_how_to_read(&self) -> bool {
+        self.layer.is_some() || self.table.is_given()
+    }
 }
 
 /// Edits a file of features: into a new one, or into the file itself without `result`.

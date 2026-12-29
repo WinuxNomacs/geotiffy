@@ -222,6 +222,7 @@ pub use map_tiles::{
     USUAL_TILE_QUALITY, is_one_file,
 };
 pub use measures::{Measures, Unit, metres_in};
+pub use new_file::given_twice;
 pub use numbers::Numbers;
 pub use over_surface::{HeightsOver, HeightsProblem, SurfaceHeights};
 pub use overlay::EditedView;

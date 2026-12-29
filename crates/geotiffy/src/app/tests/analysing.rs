@@ -471,6 +471,8 @@ fn a_drawn_area_is_kept_of_what_is_calculated() {
         let makings = [&app.exporting.making, &app.analysing.computing.making];
         makings.map(Making::is_drawing)
     };
+    // The panel that opened moves what lies beside it until it is filled in.
+    wait(&mut window, "the panel", is_quiet);
     // Both panels have such a list now.
     click(&mut window, "Close the panel Analyse");
     assert_eq!(is_drawing(&mut window), [false, false]);

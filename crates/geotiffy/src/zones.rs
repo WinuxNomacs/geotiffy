@@ -86,7 +86,7 @@ pub struct Measuring {
         value_name = "BAND",
         default_value_t = 1,
         requires = "against",
-        conflicts_with_all = ["level", "base"]
+        conflicts_with_all = ["level", "base", "between"]
     )]
     against_band: usize,
     /// The area between two heights, what lies above the lower one and what is missing below the upper one, in the whole file

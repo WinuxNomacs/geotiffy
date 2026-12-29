@@ -91,7 +91,7 @@ In JSON, the values `NaN`, `Infinity` and `-Infinity` are written as text, since
 known is `null`.
 
 Every command reads GeoTIFF, PNG, JPEG, WebP (`.webp`), JPEG 2000 (`.jp2`, `.j2k`), JPEG XL (`.jxl`), ERDAS Imagine (`.img`) and ASCII grid (`.asc`) files, whatever their names are, XYZ text whose points lie on a grid (`.xyz`), SRTM heights (`.hgt`), map tiles in an MBTiles file (`.mbtiles`), a raster of a GeoPackage (`.gpkg`), and a picture of a KML or KMZ. `info`,
-`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. New files are GeoTIFF files, but for the lines of `contours`, the polygons of `polygons` and `change`, the picture of `picture` and the tiles of `tiles`.
+`picture` and the window also read GeoJSON, Shapefile and DXF files, GeoPackages (`.gpkg`) and KML, KMZ and GPX files, which they know by their names, and tables of points (`.csv`, `.txt`): the window asks how a table is read, and `info` and `picture` take options for it. A new raster is a GeoTIFF file, or by its ending one of the [other kinds](#convert) that `convert` writes. Lines, polygons and points become a GeoPackage, GeoJSON or a Shapefile, `picture` writes a PNG, `print` a PDF or PNG, `tiles` map tiles, `sections` a DXF drawing, and `--report` an HTML page.
 
 ### A folder of tiles
 
@@ -353,7 +353,7 @@ The difference is the height of the surface less that of the point: above 0 wher
 are taken to be in the [unit](#units) of the surface. When the files name different systems for their heights, such as one above the
 ellipsoid and one above the sea, a note on stderr says so: [heights](#heights) converts them. The report says it too.
 
-In JSON, `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
+In JSON, `file` is the surface and `points_file` the file of the points. `points` holds the `name`, `x`, `y`, `height`, `surface` and `difference` of each point, `null` where there is none. `outside`,
 `on_no_data` and `without_height` count the points beside the raster, on pixels without data and without a height. `summary`, `null`
 when no point could be compared, holds `count`, `mean` (the offset of the surface), `standard_deviation` (from the mean, divided by
 one less than the count), `rmse`, `mean_absolute` and `largest`, the point furthest from the surface, counted from 0 in `points`, the
@@ -396,7 +396,7 @@ KML does not, they are taken to count from the same as those of the surface, wit
 
 This checks the plan, not the flight: a drone may cut its turns, and drifts, and the ground may have changed since the survey.
 
-In JSON, `routes` holds for each feature with lines its `name`, its `length` on the ground, `without_ground` and `without_height` (how much of the
+In JSON, `file` is the surface and `lines_file` the file of the lines. `routes` holds for each feature with lines its `name`, its `length` on the ground, `without_ground` and `without_height` (how much of the
 length was not checked, since the surface or the line has no height there), `follows_ground`, and `lowest`, `null` when nothing could be checked:
 `clearance` in metres (below 0 where the line is below the ground), `x` and `y` in the coordinate system of the surface, `along` from the start
 of the line, and `height` and `ground` in metres, both counted from what the surface counts from. Lengths are in metres where `in_metres` is
@@ -646,7 +646,7 @@ value for no data do not count. The last three are printed where they differ.
   does it. `resampled` is then `true`, unless the pixels lie on each other.
 - Files that do not overlap, or of which only one says where it lies, give no values. `obstacle` says why.
 
-In JSON, `same` is the answer, and `same_size`, `same_place`, `same_crs` and `same_number_of_bands` are parts of it. `bands` holds for each band that
+In JSON, `first` and `second` are the files and `tolerance` is the one given, `same` is the answer, and `same_size`, `same_place`, `same_crs` and `same_number_of_bands` are parts of it. `bands` holds for each band that
 both files have:
 
 | Field | Meaning |
@@ -946,7 +946,7 @@ In a large gap that leaves seams, where one nearest pixel gives way to the next.
 filled pixel gets the mean of those at most that many pixels away, the nearer counting more (a bell curve whose standard deviation is half
 that). Pixels that had data count, but stay exactly as they were. 10 is a good start. Classes and palettes cannot be smoothed.
 
-All options of `convert` work here too. The gaps are filled last, in the pixels of the result.
+All options of `convert` work here too, but for `--split`. The gaps are filled last, in the pixels of the result.
 
 ## heights
 
@@ -969,6 +969,7 @@ geotiffy heights points.csv points.gpkg --crs 25832 --from ellipsoid --to EGM200
 | `--column NAME` | For points: the column with the heights, when they are not in the points themselves |
 | `--unit UNIT` | For points, lines and polygons: what the heights are in, such as `m`, `ft` or `"US survey foot"`. Without it, feet where the coordinate system is in feet, or else metres |
 | `--crs EPSG` | The coordinate system of points whose file names none, such as a table |
+| `--layer NAME` | The layer of a file that holds several |
 | `--where`, `--as-layer`, `--columns`, `--separator`, `--decimal` | As for the [shape tools](#shape-tools) |
 | `--json` | Prints JSON |
 
@@ -980,7 +981,7 @@ geotiffy heights points.csv points.gpkg --crs 25832 --from ellipsoid --to EGM200
 - What lies outside the model has no height in the result, and the command says how much that is.
 - A model counts from the ellipsoid of its own system. The command says so when the file is in another one, since heights above the
   ellipsoid of two systems can lie more than a metre apart. For a system from before satellites, such as OSGB36, `ellipsoid` is that of the model.
-- The options of [`convert`](#convert) for storing a file, such as `--compression`, `--overwrite` and `--record`, are taken too.
+- The options of [`convert`](#convert) for storing a raster, such as `--compression` and `--record`, are taken for a raster, and `--overwrite` for features too.
 
 The JSON of a conversion has `file`, `from`, `to`, `added` (`least`, `mean` and `most`), `unit`, `outside` (how many pixels, corners or
 features have no height now), `notes` and `result`, and for features `not_kept`. Without a file to write it has `file`, `heights` (what the file
@@ -1003,7 +1004,7 @@ geotiffy calculate "\"first survey@1\" + 0.5" "first survey.tif" raised.tif
 is not only letters, digits and `_`. Windows PowerShell 5.1 takes such inner quotes away: use the letters there. `A@2` is the second band of the first file; without `@` it is the first one.
 
 **Values** are those that a click on the map shows, with the scale and the offset that the file names. Where one of the values
-is missing, the result is missing too, except in the functions of many values below. Only the part of `if()` that is taken has to be there, and `ifmissing(B, 0)` gives
+is missing, the result is missing too, except in `mean`, `median`, `sum`, `stdev`, `range` and `count`, which leave it out. Only the part of `if()` that is taken has to be there, and `ifmissing(B, 0)` gives
 missing values another one. Division by zero, and roots and logarithms of negative numbers, give no data. The result keeps the unit that
 all files name when it is still measured in it, as after `A - B`, `A + 0.5` or `max(A, B)`, and names none after `A * 2`.
 
@@ -1097,7 +1098,7 @@ It takes whole numbers. For fractions, name a kind of whole number with `--numbe
 without data stay as they are. A file with more than 80 million patches is refused, since they would need several gigabytes of
 memory.
 
-All three commands take the options of `convert`, but for `--bands`. Before the result gets its name every block is read back,
+`calculate`, `index`, `reclassify` and `sieve` take the options of `convert`, but for `--bands`. Before the result gets its name every block is read back,
 as with `merge`.
 
 ## terrain

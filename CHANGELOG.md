@@ -239,8 +239,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and one with several after the dialog "Layers of a GeoPackage" has asked which. `geotiffy info site.gpkg` lists the layers, and with `--layer NAME` describes one.
   `geotiffy picture site.gpkg map.png --layer NAME` draws one, and a project names the layer of each of its layers. In Python it is
   `geotiffy.layers`, `geotiffy.open_vector(path, layer=...)` and `geotiffy.Layer(path, layer=...)`. The style of a layer is kept
-  beside the file under the name of the layer (`site.gpkg.roads.style.json`). A GeoPackage is only read: nothing is written into it
-  or beside it. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
+  beside the file under the name of the layer (`site.gpkg.roads.style.json`). Its layers change
+  only when you edit them. "Contours", `geotiffy contours` and `raster.contours` write a new one (`lines.gpkg`), with the lines as its only layer.
 - **Rasters of a GeoPackage:** the dialog "Layers of a GeoPackage" lists them with the layers, and each is a layer of the map as any
   raster, for every tool but "Edit". `geotiffy info site.gpkg` lists them too, and `--layer NAME` of `info`, `stats`, `convert` and `picture`
   reads one; a GeoPackage with a single raster is a source for every command. In Python it is `geotiffy.rasters`,
@@ -408,7 +408,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   choice on each computer; projects and pictures of the flat map leave it out, and pictures of the 3D view show it.
 - **Checking a surface against surveyed points:** `geotiffy sample surface.tif survey.csv` reads the surface at each point, between the
   four nearest pixels, and with heights in the points says how far the surface lies from them: the mean difference, the standard
-  deviation, the RMSE and the largest. It also names what may be wrong: a shift, perhaps by the height of the geoid (EGM96 is built in),
+  deviation, the RMSE and the largest. It also names what may be wrong: a shift, perhaps by the height of the geoid (EGM2008 is built in),
   feet against metres, a tilt, or points in another coordinate system. `--json` and `--csv` give every point. The same is
   `raster.sample(points)` in Python, and "Check against points" in the panel "Analyse", which takes a layer of points, draws each in the
   colour of its difference over the map and the ground in 3D, and lists them from the largest difference down, each a click from the map.

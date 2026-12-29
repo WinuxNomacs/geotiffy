@@ -494,7 +494,7 @@ fn picture_draws_a_table_of_points_as_it_is_told_to_read_it() {
     );
     assert!(read("named.png") == read("bare.png"));
     assert_eq!(
-        draw(&["named.csv", "in.png", "--size", "64", "--crs", "32631"]).0,
+        draw(&["named.csv", "in.png", "--size", "64", "--crs", "EPSG:32631"]).0,
         Some(0)
     );
     assert!(read("in.png") == read("bare.png"));
@@ -2168,6 +2168,16 @@ fn print_writes_an_atlas_as_one_pdf_or_a_file_of_each_page_and_says_which_files(
     let (code, out, errors) = print("{page} of {pages}.pdf", &["--page", "2"]);
     assert_eq!(code, Some(0), "{errors}");
     assert_eq!(lines(&out), [named("2 of 2.pdf")]);
+    // That nobody reads which is no failure.
+    let mut child = (geotiffy().arg("print").arg(at("atlas.geotiffy")))
+        .arg(at("{page}.png"))
+        .args(["--dpi", "72"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(at("2.png").exists());
     let (code, _, errors) = print("no.png", &[]);
     assert_eq!(code, Some(1));
     assert!(
@@ -5285,6 +5295,107 @@ fn an_option_is_refused_when_what_it_belongs_to_is_missing() {
         assert!(errors.contains(option), "{errors}");
     }
     assert!(fs::read(&path).unwrap() == original);
+}
+
+#[test]
+fn an_option_that_would_do_nothing_beside_the_others_is_refused() {
+    let (folder, path) = sample("sample.tif");
+    let original = fs::read(&path).unwrap();
+    let point = json!({"type": "Feature", "properties": {}, "geometry": {"type": "Point", "coordinates": [3.0, 45.0, 10.0]}});
+    fs::write(folder.path().join("point.geojson"), point.to_string()).unwrap();
+    for case in [
+        "edit --copy-from sample.tif --only-gaps|--only-gaps",
+        "edit --level lowest --only-gaps|--only-gaps",
+        "edit --smooth-keeping-edges 20 --distance 3|--distance",
+        "edit --value 5 --meet-edge|--meet-edge",
+        "edit --value 5 --copy-bands 1|--copy-bands",
+        "edit --value 5 --spikes-within 3|--spikes-within",
+        "edit --value 5 --keeping-edges-within 3|--keeping-edges-within",
+        "edit --value 5 --keeping-edges-rounds 3|--keeping-edges-rounds",
+        "edit --value 5 --keeping-edges-at-most 3|--keeping-edges-at-most",
+        "edit --value 5 --polygons-layer roofs|--polygons-layer",
+        "edit --value 5 --layer roofs|--layer",
+        "edit --value 5 --separator comma|--separator",
+        "convert sample.tif new.tif --overwrite --tile-name site|--tile-name",
+        "rasterize point.geojson new.tif --pixel-size 1 --polygons areas.shp --area-crs 4326|--area-crs",
+        "volume sample.tif --between 1,2 --against-band 3|--against-band",
+        "flow sample.tif --filled new.tif --at-crs 4326|--at-crs",
+        "flow sample.tif --filled new.tif --stream-area 1|--stream-area",
+        "flow sample.tif --basins new.tif --most-streams 5|--most-streams",
+        "heights point.geojson new.gpkg --from ellipsoid --to EGM2008 --record|--record",
+        "heights point.geojson new.gpkg --from ellipsoid --to EGM2008 --compression lzw|--compression",
+        "heights point.geojson --unit ft|--unit",
+        "heights sample.tif --band 7|--band",
+        "heights sample.tif --overwrite|--overwrite",
+        "heights sample.tif --layout strips|--layout",
+    ] {
+        let (arguments, option) = case.split_once('|').unwrap();
+        let mut command = geotiffy();
+        match arguments.strip_prefix("edit ") {
+            Some(change) => command
+                .args(["edit", "sample.tif", "--in-place", "--everywhere"])
+                .args(change.split(' ')),
+            None => command.args(arguments.split(' ')),
+        };
+        let output = command.current_dir(&folder).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments}: {errors}");
+        let reason = errors.lines().next().unwrap_or_default();
+        assert!(reason.contains(option), "{arguments}: {errors}");
+    }
+    assert!(fs::read(&path).unwrap() == original);
+    assert!(!folder.path().join("new.tif").exists() && !folder.path().join("new.gpkg").exists());
+}
+
+#[test]
+fn one_file_is_not_given_for_two_results_whatever_it_is_called() {
+    let (folder, _path) = sample("sample.tif");
+    fs::create_dir(folder.path().join("sub")).unwrap();
+    let place = "501000,4982000";
+    let mut cases = vec![
+        "flow sample.tif --filled x.tif --drained sub/../x.tif".to_owned(),
+        format!("flow sample.tif --streams x.gpkg --path-from {place} --path x.gpkg"),
+        format!(
+            "flow sample.tif --path-from {place} --path x.gpkg --drains-to {place} --watershed ./x.gpkg"
+        ),
+        format!("viewshed sample.tif --at {place} --seen x.tif --heights-needed ./x.tif"),
+    ];
+    if cfg!(windows) {
+        cases.push("flow sample.tif --filled x.tif --drained X.TIF".to_owned());
+    }
+    for case in cases {
+        let output = (geotiffy().args(case.split(' ')).arg("--overwrite"))
+            .current_dir(&folder)
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{case}: {errors}");
+        let says = ["is given for two of the files", "name the same file"];
+        assert!(
+            says.iter().any(|it| errors.contains(it)),
+            "{case}: {errors}"
+        );
+        let made = fs::read_dir(&folder).unwrap().count();
+        assert_eq!(made, 2, "{case}");
+    }
+}
+
+#[test]
+fn the_bands_that_an_index_took_are_no_failure_when_nobody_reads_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let photo = folder.path().join("photo.tif");
+    test_files::write_bytes(&photo, (30, 20, 3), (0.0, 0.0), 1.0, |x, _, band| {
+        (x + 50 * band) as u8
+    });
+    let result = folder.path().join("vari.tif");
+    let mut child = (geotiffy().args(["index", "vari"]).args([&photo, &result]))
+        .args(["--band", "red=1", "--band", "green=2", "--band", "blue=3"])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stderr.take());
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    assert!(result.exists());
 }
 
 #[test]

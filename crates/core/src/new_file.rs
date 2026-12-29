@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::ffi::{CString, OsString};
 use std::fs::{self, OpenOptions};
 use std::iter;
@@ -15,6 +16,28 @@ pub(crate) const COMPANIONS: [&str; 4] = [".aux.xml", ".msk", ".msk.ovr", ".ovr"
 pub(crate) const SHAPEFILE: [&str; 10] = [
     "shx", "dbf", "prj", "cpg", "qix", "sbn", "sbx", "qpj", "qmd", "shp.xml",
 ];
+
+/// The first of these files to write that another of them names too, in whatever way: through another folder, or on Windows and
+/// macOS in capitals.
+pub fn given_twice<'a>(files: impl IntoIterator<Item = &'a Path>) -> Option<&'a Path> {
+    let mut seen = HashSet::new();
+    (files.into_iter()).find(|file| !seen.insert(whole_name(file)))
+}
+
+/// One name for a file, which need not be there yet.
+fn whole_name(file: &Path) -> OsString {
+    let whole = fs::canonicalize(file).unwrap_or_else(|_| {
+        let whole = std::path::absolute(file).unwrap_or_else(|_| file.to_owned());
+        match (whole.parent().map(fs::canonicalize), whole.file_name()) {
+            (Some(Ok(folder)), Some(name)) => folder.join(name),
+            _ => whole,
+        }
+    });
+    match cfg!(any(windows, target_os = "macos")) {
+        true => whole.to_string_lossy().to_lowercase().into(),
+        false => whole.into_os_string(),
+    }
+}
 
 /// A file being written. It takes its final name only when [`NewFile::finish`] is called, so an interrupted or failed
 /// write leaves whatever was there as it was.

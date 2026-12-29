@@ -101,6 +101,12 @@ fn of_features(arguments: &Arguments, models: &ModelFolder) -> Result<(), Box<dy
     if arguments.band.is_some() {
         wrong("--band is for a raster");
     }
+    if let Some(option) = arguments.storing.raster_only() {
+        wrong(&format!(
+            "{option} is for a raster, and {} holds points, lines or polygons",
+            arguments.source.display()
+        ));
+    }
     let layer = arguments.layer.as_deref();
     let given = arguments.crs.map(Crs::from_epsg).transpose()?;
     let Some((result, to)) = arguments.result.as_ref().zip(arguments.to.as_deref()) else {
@@ -144,8 +150,21 @@ fn show(
     place: Option<(f64, f64)>,
     models: &ModelFolder,
 ) -> Result<(), Box<dyn Error>> {
-    if arguments.from.is_some() || arguments.download {
-        wrong("--from and --download are for converting, with the file to write and --to HEIGHTS");
+    let for_converting = [
+        (arguments.from.is_some(), "--from"),
+        (arguments.download, "--download"),
+        (arguments.band.is_some(), "--band"),
+        (arguments.column.is_some(), "--column"),
+        (arguments.unit.is_some(), "--unit"),
+        (arguments.storing.overwrite(), "--overwrite"),
+    ];
+    let given = (for_converting.into_iter())
+        .find_map(|(given, name)| given.then_some(name))
+        .or_else(|| arguments.storing.raster_only());
+    if let Some(option) = given {
+        wrong(&format!(
+            "{option} is for converting, with the file to write and --to HEIGHTS"
+        ));
     }
     let named = crs
         .zip(place)

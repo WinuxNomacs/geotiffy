@@ -29,7 +29,13 @@ pub struct Grid {
     )]
     area: Option<Numeric<4>>,
     /// The EPSG code of the coordinate system that the area is given in, if it is another than that of the result
-    #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "area")]
+    #[arg(
+        long,
+        value_name = "EPSG",
+        value_parser = epsg,
+        requires = "area",
+        conflicts_with = "polygons"
+    )]
     area_crs: Option<u32>,
     /// Give values only inside the polygons of this file: GeoJSON, a Shapefile, a GeoPackage, KML or KMZ
     #[arg(long, value_name = "FILE")]

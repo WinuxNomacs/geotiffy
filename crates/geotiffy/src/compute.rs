@@ -10,7 +10,7 @@ use geotiffy_core::{
 };
 
 use crate::convert::{Changes, Place, refuse_features_options, warn_about};
-use crate::output::{note, note_heights};
+use crate::output::{note, note_heights, say};
 use crate::progress::Progress;
 use crate::shapes::{self, ForFeatures};
 use crate::sources;
@@ -200,7 +200,7 @@ pub fn index(arguments: &Indexing) -> Result<(), Box<dyn Error>> {
             format!("{part} from band {band} of {}", named[file].name)
         })
         .collect();
-    eprintln!("{}: {}", index.name(), parts.join(", "));
+    say(format_args!("{}: {}", index.name(), parts.join(", ")));
     let formula = Formula::parse(&made.text).map_err(geotiffy_core::Error::from)?;
     let task = Task::Calculate(formula);
     run_on(&task, &named, result, changes, "Working out the index")

@@ -1,5 +1,6 @@
 """KML, KMZ and GPX: files with several layers, read by a reader of Geotiffy's own and never written."""
 
+import pickle
 import re
 import zipfile
 
@@ -182,6 +183,8 @@ def test_the_pictures_of_a_kmz_are_rasters_that_are_only_read(tmp_path):
     photo = geotiffy.open(kmz, layer="Photo")
     assert (photo.format, photo.layer, photo.crs.epsg) == ("KMZ", "Photo", 4326)
     assert photo.bounds == (3.0, 45.0, 5.0, 46.0)
+    # Another process opens the same one of the two.
+    assert pickle.loads(pickle.dumps(photo)).layer == "Photo"
     assert list(photo.read(None, raw=True)[:, 0, 0]) == [200, 0, 0, 255]
     with pytest.raises(
         geotiffy.Error, match=re.escape("it is at an address, http://example.com/a.png, and nothing is fetched")

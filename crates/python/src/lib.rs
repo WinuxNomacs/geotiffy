@@ -196,6 +196,12 @@ mod _engine {
         geotiffy_core::engine_version()
     }
 
+    /// Whether two of these files to write are one, by whatever names.
+    #[pyfunction]
+    fn given_twice(files: Vec<std::path::PathBuf>) -> bool {
+        geotiffy_core::given_twice(files.iter().map(|file| file.as_path())).is_some()
+    }
+
     /// The licences of Geotiffy and the notices of everything inside the package.
     #[pyfunction]
     fn licences() -> &'static str {

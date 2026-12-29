@@ -28,7 +28,7 @@ Checked 2026-12-12 by opening each file with rasterio 1.5.2 (GDAL 3.12.2). Check
 | Absurd dimensions: refused on opening | `image_width_above_32bit.tif`, `hugeblocksize.tif`, `toomanyblocks.tif` |
 | Tiny files that open but declare gigabytes: no large allocation | `huge4GB.tif`, `tiff_dos_strip_chop.tif` |
 
-Our build leaves out JPEG XL, WebP and LZMA, so those files must give a clear "not supported" error.
+Our build leaves out LZMA, so those files must give a clear "not supported" error. WebP and JPEG XL are read.
 
 GDAL's licence file says nothing specific about its test data.
 

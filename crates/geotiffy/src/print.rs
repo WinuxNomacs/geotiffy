@@ -118,7 +118,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     // A file of each page: which they are.
     if is_of_each_page(&arguments.result) {
         for file in &files {
-            println!("{}", file.display());
+            output::print(&format!("{}\n", file.display()))?;
         }
     }
     for note in &notes {
