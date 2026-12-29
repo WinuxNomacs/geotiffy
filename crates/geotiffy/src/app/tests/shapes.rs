@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::app::editing::shapes::Tool;
-use geotiffy_core::{FeatureCorner, Features, ShapeKind};
+use crate::app::feature_editing::FeatureStep;
+use geotiffy_core::{FeatureCorner, Features, ShapeKind, VectorEdit};
 
 /// Four fields and a well, with the panel "Edit" on their features. In the order of the file: south, north, east, South, well.
 fn open_fields_to_edit() -> (TempDir, PathBuf, Window) {
@@ -399,4 +400,57 @@ fn a_corner_snaps_to_one_of_a_layer_in_another_coordinate_system_where_it_is_dra
     let first = corners(&features(&mut window), 5)[0];
     let (x, y) = geotiffy_core::transform_point(4326, 32631, longitude, latitude).unwrap();
     assert!(is_near(first, (x, y), 1e-6), "{first:?} {x} {y}");
+}
+
+/// The table draws the rows it has while those of the features as they are now are being worked out.
+#[test]
+fn the_table_stays_open_while_its_last_features_and_columns_go() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    open_panel(&mut window, "fields", "Table");
+    wait(&mut window, "the rows", is_quiet);
+    let layer = app(&mut window).editing.features().unwrap();
+    let context = window.ctx.clone();
+    for step in [
+        VectorEdit::Remove {
+            features: vec![3, 4],
+        },
+        VectorEdit::RemoveColumn { column: 0 },
+    ] {
+        app(&mut window).edit_features(layer, FeatureStep::Edit(step), &context);
+        wait(&mut window, "the edit", is_quiet);
+    }
+    assert_eq!(features(&mut window).len(), 3);
+    assert_eq!(app(&mut window).table.rows().unwrap(), [0, 1, 2]);
+}
+
+#[test]
+fn delete_with_the_tool_corners_removes_no_feature_when_no_corner_is_under_the_pointer() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    click(&mut window, "Corners");
+    click_at(&mut window, at(2.5, 2.5), Modifiers::NONE);
+    assert_eq!(selected(&mut window), [1]);
+    window.key_press(Key::Delete);
+    wait(&mut window, "nothing", is_quiet);
+    assert_eq!(features(&mut window).len(), 5);
+    // The button does.
+    click(&mut window, "Delete");
+    wait(&mut window, "the feature deleted", is_quiet);
+    assert_eq!(features(&mut window).len(), 4);
+}
+
+#[test]
+fn what_is_drawn_while_an_edit_is_still_being_made_is_added_after_it() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    let layer = app(&mut window).editing.features().unwrap();
+    let context = window.ctx.clone();
+    for column in [20.0, 22.0, 24.0] {
+        let place = vec![at(column, 2.0)];
+        app(&mut window).add_feature(layer, ShapeKind::Points, place, &context);
+    }
+    wait(&mut window, "the new features", is_quiet);
+    let now = features(&mut window);
+    assert_eq!(now.len(), 8);
+    assert_eq!(corners(&now, 7).len(), 1);
+    assert!(is_near(corners(&now, 7)[0], at(24.0, 2.0), 0.01));
+    assert_eq!(selected(&mut window), [7]);
 }

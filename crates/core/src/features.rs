@@ -465,12 +465,12 @@ impl Features {
         })
     }
 
-    /// What a feature has in a column, both counted from 0. `None` when the file does not say.
+    /// What a feature has in a column, both counted from 0. `None` when the file does not say, or has no such feature or column.
     pub fn entry(&self, feature: usize, column: usize) -> Option<Entry<'_>> {
-        match &*self.entries[column] {
-            Entries::Text(all) => all[feature].as_deref().map(Entry::Text),
-            Entries::Whole(all) => all[feature].map(Entry::Whole),
-            Entries::Number(all) => all[feature].map(Entry::Number),
+        match &**self.entries.get(column)? {
+            Entries::Text(all) => all.get(feature)?.as_deref().map(Entry::Text),
+            Entries::Whole(all) => all.get(feature)?.map(Entry::Whole),
+            Entries::Number(all) => all.get(feature)?.map(Entry::Number),
         }
     }
 

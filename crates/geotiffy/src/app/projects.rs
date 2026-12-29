@@ -1041,6 +1041,7 @@ impl App {
     pub(super) fn new_map(&mut self, context: &egui::Context) {
         self.project_layers.clear();
         self.waiting_live.clear();
+        self.making_live.clear();
         self.project_places.clear();
         self.waiting_shades.clear();
         self.waiting_scene = None;

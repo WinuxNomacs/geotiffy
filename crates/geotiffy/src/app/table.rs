@@ -215,6 +215,8 @@ struct Asked {
 /// The rows in the order shown, with what they were worked out for.
 struct Rows {
     asked: Asked,
+    /// What the rows are numbers of. An edit takes others in its place at once, and rows for those come later.
+    features: Arc<Features>,
     rows: Arc<Vec<usize>>,
     summary: Option<ColumnSummary>,
 }
@@ -249,9 +251,6 @@ struct Locating {
     is_asked: bool,
 }
 
-/// A layer, and the version of its file as the window has it.
-type WidthsOf = (Option<LayerId>, u64);
-
 pub struct Table {
     /// The layer whose features are shown.
     pub layer: Option<LayerId>,
@@ -263,7 +262,7 @@ pub struct Table {
     summarised: Option<usize>,
     pub only_selected: bool,
     shown: Option<Rows>,
-    working: Option<(Asked, Progress, Job<Worked>)>,
+    working: Option<(Asked, Arc<Features>, Progress, Job<Worked>)>,
     /// Why the expression cannot be used.
     problem: Option<String>,
     pub combine: Combine,
@@ -271,10 +270,11 @@ pub struct Table {
     shows_selecting: Option<bool>,
     pub picking: Option<Picking>,
     /// Features being selected by the expression or by location: of which layer, and how they are combined.
-    selecting: Option<(LayerId, Combine, Job<Picked>)>,
+    /// With the features they are looked for among.
+    selecting: Option<(LayerId, Arc<Features>, Combine, Job<Picked>)>,
     locating: Locating,
     /// The widths of the columns, for a layer as it was read.
-    widths: Option<(WidthsOf, Vec<f32>)>,
+    widths: Option<(Arc<Features>, Vec<f32>)>,
     /// The names of the columns, of the layer that sorting and the summary are for.
     columns: Option<(LayerId, Vec<String>)>,
     typing: Typing,
@@ -422,6 +422,8 @@ impl Table {
             self.layer = layers.first().map(|(layer, _)| *layer);
         }
         let Some(layer) = self.layer else {
+            // What was shown or worked out is of a layer that is gone.
+            (self.working, self.selecting, self.shown, self.widths) = (None, None, None, None);
             ui.weak("No layer of points, lines or polygons on the map.");
             return;
         };
@@ -678,6 +680,9 @@ impl Table {
             return;
         };
         let (rows, summary) = (shown.rows.clone(), shown.summary.clone());
+        // After an edit, the rows stay as they were until those of the features as they are now have been worked out.
+        let of_rows = shown.features.clone();
+        let is_current = Arc::ptr_eq(&of_rows, &features);
         // What is left is for the rows, but for a line with the summary.
         let summary_height = match summary.is_some() {
             true => ROW + 4.0,
@@ -685,14 +690,14 @@ impl Table {
         };
         let left = room - (ui.cursor().top() - top) - summary_height;
         let height = left.max(ROW * LEAST_ROWS);
-        let editing = (vector.edits.as_ref()).map(|edits| (layer, edits.is_working()));
+        let editing =
+            (vector.edits.as_ref()).map(|edits| (layer, edits.is_working() || !is_current));
         ui.allocate_ui(vec2(ui.available_width(), height), |ui| {
-            let file = vector.version.file;
-            let selected = &mut vector.selected;
-            self.show_rows(ui, (&features, file), &rows, selected, (editing, actions));
+            let selected = is_current.then_some(&mut vector.selected);
+            self.show_rows(ui, &of_rows, &rows, selected, (editing, actions));
         });
         if let (Some(summary), Some(column)) = (summary, self.summarised) {
-            let name = features
+            let name = of_rows
                 .info()
                 .columns
                 .get(column)
@@ -704,7 +709,7 @@ impl Table {
 
     /// Takes in what has been worked out.
     fn receive(&mut self, vectors: &mut HashMap<LayerId, VectorShown>) {
-        if let Some((_, _, job)) = &self.working
+        if let Some((.., job)) = &self.working
             && let Some(result) = job.result()
         {
             self.working = None;
@@ -718,17 +723,26 @@ impl Table {
                 None => self.problem = Some("Working out the rows stopped unexpectedly.".into()),
             }
         }
-        if let Some((layer, how, job)) = &self.selecting
+        if let Some((layer, among, how, job)) = &self.selecting
             && let Some(result) = job.result()
         {
-            let (layer, how) = (*layer, *how);
+            let (layer, among, how) = (*layer, among.clone(), *how);
             self.selecting = None;
             match result {
                 Some(Ok(picked)) => {
-                    if let Some(vector) = vectors.get_mut(&layer) {
-                        vector.selected.combine(picked, how);
-                    }
                     self.problem = None;
+                    if let Some(vector) = vectors.get_mut(&layer) {
+                        // Their numbers may be those of others now.
+                        match Arc::ptr_eq(&vector.features, &among) {
+                            true => vector.selected.combine(picked, how),
+                            false => {
+                                self.problem = Some(
+                                    "The features changed meanwhile, so none were selected. Select again."
+                                        .into(),
+                                )
+                            }
+                        }
+                    }
                 }
                 Some(Err(problem)) => self.problem = Some(problem),
                 None => self.problem = Some("Selecting stopped unexpectedly.".into()),
@@ -747,18 +761,20 @@ impl Table {
         let is_shown = self
             .shown
             .as_ref()
-            .is_some_and(|shown| shown.asked == *asked);
-        let is_coming = (self.working.as_ref()).is_some_and(|(working, ..)| working == asked);
+            .is_some_and(|shown| shown.asked == *asked && Arc::ptr_eq(&shown.features, features));
+        let is_coming = (self.working.as_ref())
+            .is_some_and(|(working, of, ..)| working == asked && Arc::ptr_eq(of, features));
         if is_shown || is_coming {
             return;
         }
-        if let Some((_, progress, _)) = self.working.take() {
+        if let Some((_, _, progress, _)) = self.working.take() {
             progress.stop();
         }
         let among: Option<Vec<usize>> =
             (asked.only_selected.is_some()).then(|| selected.rows().iter().copied().collect());
         let (features, sent, progress) = (features.clone(), asked.clone(), Progress::default());
         let watched = progress.clone();
+        let among_these = features.clone();
         let job = Job::start(context, move || {
             let mut rows = match (&sent.filter, among) {
                 (Some(text), among) => {
@@ -779,16 +795,18 @@ impl Table {
             let summary = (sent.summarised).map(|column| features.summary(column, Some(&rows)));
             Ok(Rows {
                 asked: sent,
+                features,
                 rows: Arc::new(rows),
                 summary,
             })
         });
-        self.working = Some((asked.clone(), progress, job));
+        self.working = Some((asked.clone(), among_these, progress, job));
     }
 
     /// Starts selecting the features for which the expression is true.
-    fn select(&mut self, layer: LayerId, features: Arc<Features>, context: &egui::Context) {
+    pub fn select(&mut self, layer: LayerId, features: Arc<Features>, context: &egui::Context) {
         let (text, how) = (self.expression.trim().to_owned(), self.combine);
+        let among_these = features.clone();
         let job = Job::start(context, move || {
             let expression = Expression::parse(&text)
                 .map_err(|mistake| sentence(&format!("the expression is wrong {mistake}")))?;
@@ -797,7 +815,7 @@ impl Table {
             });
             found.map_err(|error| sentence(&error.to_string()))
         });
-        self.selecting = Some((layer, how, job));
+        self.selecting = Some((layer, among_these, how, job));
     }
 
     /// Starts selecting the features that pass the test against those of the other layer.
@@ -816,6 +834,7 @@ impl Table {
         let among = (self.locating.only_selected && !other.selected.is_empty())
             .then(|| other.selected.rows().iter().copied().collect::<Vec<_>>());
         let (test, how) = (self.locating.test, self.combine);
+        let among_these = features.clone();
         let job = Job::start(context, move || {
             // In the system the map takes them in, as the shape tools do.
             let (features, others) = (assuming(features, crs), assuming(others, other_crs));
@@ -824,20 +843,20 @@ impl Table {
             });
             found.map_err(|error| sentence(&error.to_string()))
         });
-        self.selecting = Some((layer, how, job));
+        self.selecting = Some((layer, among_these, how, job));
     }
 
     /// The titles of the columns, which sort by them, and the rows in sight.
     fn show_rows(
         &mut self,
         ui: &mut Ui,
-        (features, file): (&Features, u64),
+        features: &Arc<Features>,
         rows: &[usize],
-        selected: &mut Selected,
+        mut selected: Option<&mut Selected>,
         (editing, actions): (Option<(LayerId, bool)>, &mut Vec<Action>),
     ) {
         let info = features.info();
-        let widths = self.widths(ui, (features, file), rows);
+        let widths = self.widths(ui, features, rows);
         let whole = NUMBERS + widths.iter().sum::<f32>();
         let font = FontId::proportional(13.0);
         let text_colour = ui.visuals().text_color();
@@ -958,13 +977,16 @@ impl Table {
                                 let text = typed_text(features, row, column);
                                 self.typing.cell = Some((row, column, text));
                             }
-                            if response.clicked() {
+                            if response.clicked()
+                                && let Some(selected) = &mut selected
+                            {
                                 match click_modifiers(ui).command {
                                     true => selected.toggle(row),
                                     false => selected.combine([row], Combine::Replace),
                                 }
                             }
-                            let is_selected = selected.rows().contains(&row);
+                            let is_selected =
+                                (selected.as_ref()).is_some_and(|it| it.rows().contains(&row));
                             // A field may be put in a cell meanwhile.
                             let painter = ui.painter().clone();
                             if is_selected {
@@ -1034,10 +1056,9 @@ impl Table {
     }
 
     /// The widths of the columns, from their titles and the first rows, measured once for each layer as it was read.
-    fn widths(&mut self, ui: &Ui, (features, file): (&Features, u64), rows: &[usize]) -> Vec<f32> {
-        let key = (self.layer, file);
+    fn widths(&mut self, ui: &Ui, features: &Arc<Features>, rows: &[usize]) -> Vec<f32> {
         if let Some((known, widths)) = &self.widths
-            && *known == key
+            && Arc::ptr_eq(known, features)
         {
             return widths.clone();
         }
@@ -1059,7 +1080,7 @@ impl Table {
                 entries.fold(title, f32::max).clamp(NARROWEST, WIDEST)
             })
             .collect();
-        self.widths = Some((key, widths.clone()));
+        self.widths = Some((features.clone(), widths.clone()));
         widths
     }
 

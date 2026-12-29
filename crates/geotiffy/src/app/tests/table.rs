@@ -517,3 +517,44 @@ fn the_button_of_a_column_stays_beside_its_title() {
     let row = window.get_by_label("Feature 1").rect();
     assert!(button.bottom() <= row.top(), "{button} over {row}");
 }
+
+/// As for an edit made while the features were looked for: their numbers may be those of others.
+#[test]
+fn features_found_among_those_before_an_edit_are_not_selected() {
+    let (_folder, _path, mut window) = open_fields();
+    let context = window.ctx.clone();
+    let app_now = app(&mut window);
+    let layer = app_now.table.layer.unwrap();
+    let before = Arc::new((*app_now.vectors[&layer].features).clone());
+    app_now.table.expression = "true".into();
+    app_now.table.select(layer, before, &context);
+    wait(&mut window, "the answer", is_quiet);
+    assert!(selected(&mut window).is_empty());
+    let problem = app(&mut window).table.problem().unwrap().to_owned();
+    assert!(problem.contains("changed meanwhile"), "{problem}");
+}
+
+#[test]
+fn a_second_file_of_features_waits_for_the_first_to_be_saved() {
+    let (folder, _path, mut window) = open_fields();
+    let context = window.ctx.clone();
+    let layer = app(&mut window).table.layer.unwrap();
+    let (first, second) = (
+        folder.path().join("first.gpkg"),
+        folder.path().join("second.gpkg"),
+    );
+    let (go_on, held) = std::sync::mpsc::channel::<()>();
+    let chosen = first.clone();
+    app(&mut window).save_features(layer, false, &context, move || {
+        held.recv().unwrap();
+        Ok(Some(chosen))
+    });
+    let chosen = second.clone();
+    app(&mut window).save_features(layer, false, &context, move || Ok(Some(chosen)));
+    let messages = app(&mut window).messages.join(" ");
+    assert!(messages.contains("Try again when it is done"), "{messages}");
+    go_on.send(()).unwrap();
+    wait(&mut window, "the first file", is_quiet);
+    assert!(first.exists() && !second.exists());
+    assert_eq!(layers(&mut window).len(), 2);
+}

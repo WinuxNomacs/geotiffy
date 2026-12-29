@@ -304,7 +304,10 @@ impl Surveying {
                 self.problem = Some(problem);
                 self.failed = Some(running.asked);
             }
-            Some(None) => self.problem = Some("This stopped unexpectedly".into()),
+            Some(None) => {
+                self.failed = Some(running.asked);
+                self.problem = Some("This stopped unexpectedly".into());
+            }
         }
     }
 

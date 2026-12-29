@@ -507,7 +507,10 @@ impl Flowing {
                 self.failed = Some(running.asked);
                 self.found.take_if(|found| !found.asked.is_fixed());
             }
-            Some(None) => self.problem = Some("This stopped unexpectedly".into()),
+            Some(None) => {
+                self.failed = Some(running.asked);
+                self.problem = Some("This stopped unexpectedly".into());
+            }
         }
     }
 
@@ -608,6 +611,8 @@ impl Flowing {
                 ui.add(egui::ProgressBar::new(running.progress.done()).desired_width(160.0));
                 if ui.button("Stop").clicked() {
                     running.progress.stop();
+                    // Or the same would start anew.
+                    self.fixed = None;
                 }
             });
         }

@@ -2466,6 +2466,22 @@ fn sections_across_a_drawn_line_give_the_cut_and_fill_between_two_layers_and_are
     window.run_steps(2);
     wait(&mut window, "the sections", is_quiet);
 
+    // Stopped, they are not cut again until that is asked for.
+    let sectioning = &mut app(&mut window).analysing.sectioning;
+    (sectioning.is_held, sectioning.every) = (true, Some(25.0));
+    window.run_steps(2);
+    click(&mut window, "Stop");
+    wait(&mut window, "the end", is_quiet);
+    app(&mut window).analysing.sectioning.is_held = false;
+    window.run_steps(4);
+    assert!(app(&mut window).analysing.sectioning.is_idle());
+    click(&mut window, "Cut again");
+    wait(&mut window, "the sections", is_quiet);
+    let every = |window: &mut Window| app(window).analysing.sectioning.found().unwrap().every;
+    assert_eq!(every(&mut window), 25.0);
+    type_number(&mut window, "Every:", "20");
+    wait(&mut window, "the sections", is_quiet);
+
     let found = app(&mut window)
         .analysing
         .sectioning

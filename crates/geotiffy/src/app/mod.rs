@@ -296,6 +296,9 @@ impl Default for MapView {
     }
 }
 
+/// A live layer being worked out: what of, the versions of the files that it is worked out from, and its name.
+type MakingLive = (LiveOf, Vec<Option<u64>>, String, Job<Opening>);
+
 struct App {
     map: Map,
     /// The layer the user works on: its row in the panel "Layers" has buttons, and the panel "Style" shows it.
@@ -386,7 +389,7 @@ struct App {
     background: background::Background,
     reloading: Vec<(LayerId, Job<Result<Opened, String>>)>,
     /// Live layers being worked out, with their names.
-    making_live: Vec<(LiveOf, String, Job<Opening>)>,
+    making_live: Vec<MakingLive>,
     asking: Option<Job<Result<Vec<PathBuf>, String>>>,
     /// Layers, and whether overviews that they have already are to be replaced.
     to_build: VecDeque<(LayerId, bool)>,
@@ -1456,23 +1459,24 @@ impl App {
         let job = Job::start(context, move || {
             jobs::open_live(&asked, &called, files, map.as_ref(), style.as_ref())
         });
-        self.making_live.push((live, name, job));
+        let followed = self.versions_of(&live);
+        self.making_live.push((live, followed, name, job));
     }
 
     fn receive_live(&mut self, context: &egui::Context) {
         let mut finished = Vec::new();
         self.making_live
-            .retain_mut(|(live, name, job)| match job.result() {
+            .retain_mut(|(live, followed, name, job)| match job.result() {
                 None => true,
                 Some(result) => {
-                    finished.push((live.clone(), std::mem::take(name), result));
+                    let followed = std::mem::take(followed);
+                    finished.push((live.clone(), followed, std::mem::take(name), result));
                     false
                 }
             });
-        for (live, name, result) in finished {
+        for (live, followed, name, result) in finished {
             match result.unwrap_or_else(|| Err("working it out stopped unexpectedly".into())) {
                 Ok(opened) => {
-                    let followed = self.versions_of(&live);
                     let layer = self.add(opened, context);
                     if let Some(added) = self.map.layer_mut(layer) {
                         added.name = name;
@@ -2282,7 +2286,8 @@ impl App {
             current.follows_layers = false;
         }
         if self.map.crs() == Some(&crs) {
-            // Chosen all the same: no raster replaces it now.
+            // Chosen all the same: no raster replaces it now, and the map does not go on to another.
+            self.moving = None;
             self.map.set_crs(Some(crs));
             return;
         }

@@ -40,7 +40,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
-11. In progress (2026-12-28): the review before the release, and 0.2.0. Everything since 0.1.0 is read in eight areas; what is found is corrected on its own branches.
+11. In progress (2026-12-28): the review before the release, and 0.2.0. Everything since 0.1.0 is read in eight areas; what is found is corrected on its own branches ([the list](#the-review-before-020-what-it-found)).
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -4098,6 +4098,69 @@ file and the feature list.
   ([below](#later-vector-layers-editing-and-analysis)).
 - **Decided by the user, 2026-12-20**: the order in "Up next"; the asynchronous SDK after the release, with an assessment of where the engine
   would gain from working asynchronously; performance improvements as phases throughout.
+
+### The review before 0.2.0: what it found
+
+Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
+reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
+
+**Window**
+- The panel "Table" crashed the window when features of its layer went, with the unsaved edits. "Stop" in sections, viewshed and water flow started the same again.
+  Delete with the tool "Corners" took whole features. A second save or shape tool dropped the first. A selection worked out before an edit was applied after it.
+  Edits made during a save vanished. "Clean to bare ground" kept marks of a file since changed. Live layers followed the wrong version, or came into the next
+  project. Choosing the map's own system did not cancel a move. "Compare two surveys" could not look again after "Stop this".
+- The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
+
+**Units and heights**
+- Seen: a file whose system names heights in feet (compound) is converted twice when it is warped: gdalwarp's vertical shift (`sheets.rs`, `translate.rs`, `live.rs`; `-novshift`).
+- Seen: `lineup --unchanged` drops the unit of the heights (`lineup.rs:194`), `calculate` too without a word (`task.rs:283`), and `convert --crs` changes what heights without a named
+  unit count in.
+- Seen: `volume --against` and `sections` do not say that two files name different height systems, nor does "Volume" in the window.
+- Seen: the chart of the stockpile report is a straight line for outlines in degrees (`stockpiles.rs:262`), and draws a base in its own unit (`:270`).
+- Seen: heights converted near a pole are wrong along one meridian (`heights.rs:603`). `sections` of two files without a system ignore that their units differ (`sections.rs:243`).
+
+**Saving**
+- Seen: a new Shapefile turns letters outside Western Europe into "?" (`writing.rs:330`, `ENCODING=UTF-8`), and cuts numbers that do not fit (`:372`).
+- Seen: `--overwrite` replaces an input that is not the first: `--with`, `--like`, `--copy-from`, `--marked-by`, the second of `merge`, `--areas` over `--polygons`, and in Python.
+- Seen: a named layer cannot be saved as a Shapefile unless the file has the layer's name (`writing.rs:218`).
+- Seen: a column "fid" or "geom" is lost or stops the save of a GeoPackage, and so do names that differ only in case (`writing.rs:345`, `shaping.rs:158`, `:261`).
+- Seen: two layers of one file saved at once lose the edits of one (`updating.rs:160`), and after one is saved the other cannot be.
+- Seen: save, undo of a removed column, save is refused (`updating.rs:337`). In-place saves are refused for "1.50" as text and the like, without naming the value (`:218`, `:260`, `:524`).
+- Seen: dates and true/false become text and numbers in a new file, without a note (`features.rs:786`).
+- Seen: KML with a prefix (`<kml:Placemark>`) gets new elements without it (`rewriting.rs:687`). "Save as" a Shapefile replaces another file's `.dbf` or `.prj` without asking.
+
+**Vector tools**
+- Seen: `fix` cuts the overlap out of overlapping polygons (`checking.rs:153`), and self-crossing polygons lose area in dissolve, clip, difference, intersection and buffer.
+- Seen: whole numbers beyond 12 digits do not join with text, and beyond 2^53 count as equal and change when copied (`joins.rs:570`, `expression.rs:334`).
+- Seen: polygons across the 180th meridian: `select --location` picks wrong features (`conversions.rs`), `densify` wrecks them (`:205`), `buffer` there cannot be GeoJSON.
+- Seen: `polygons --enclosed` takes quadratic time (`noding.rs:113`). `split` can make a polygon that touches itself. A sum of 3000 terms in an expression kills the program (`expression.rs:1093`).
+
+**Map, projects, printing, 3D**
+- Seen: the north arrow of a map in 3D on a page points up whatever the heading (`page.rs:1177`). A fixed scale is missed when the map starts from a very wide view (`page.rs:1218`).
+- Finding the file of a missing layer drops the atlas of a layout and what its legend leaves out (`app/projects.rs:304`).
+- Seen: groups more than 32 deep save, and never open again (`project.rs:1151`). A half-typed atlas expression stops a project from being saved (`layout.rs:706`).
+- A page of its own size stays across (`designer/settings.rs:122`). Previews are limited by number, not size, and known by an address (`designer/previews.rs`). A 3D view with a basemap
+  never rests (`scene3d/mod.rs`). Seen: a tab in a text of a page joins two words.
+
+**Raster tools**
+- Seen: `around` mean and spread are wrong along the row of one huge undeclared value (`around.rs:280`). `distance --to-values` misses values of 32-bit and scaled bands (`distance.rs:180`),
+  and fails above 262,144 columns (`:34`). Live terrain fails on rasters of one row or column and long narrow ones (`live.rs:311`). `distance --within` leaves out what is exactly
+  that far (`distances.rs:219`). `water --level` at the spill height floods flat ground (`water.rs:900`).
+
+**Commands, Python and documents**
+- Seen: `edit --only-gaps` is ignored with `--copy-from`, `--level` and `--smooth-keeping-edges`, so that every chosen pixel changes, in place too (`edit.rs:64`).
+- Seen: `flow` and `viewshed` write two results into one file when it is named in two ways (`flow.rs:229`, `viewshed.rs:76`).
+- Seen: options that do not apply are ignored without a word: some of `edit`, `heights`, `rasterize --area-crs`, `volume --against-band`, `flow --filled`, `convert --tile-name`.
+- Seen: a raster opened by its layer's name cannot be sent to another process (`_raster.py:1565`). `within=` and `over=` refuse numbers of numpy. `print` and `index` panic when
+  their output is closed. `picture --crs` and `tiles --crs` do not take `EPSG:25832`.
+- Documents: `CHANGELOG.md:231` (a GeoPackage is only read), README ("the first release", names with 0.1.0), help of `print` (PDF too), `docs/command-line.md:94`, `:947`, `:1097`, `:1004`,
+  `--layer` of `heights`, the JSON names `points_file`, `lines_file`, `first`, `second` and `tolerance`, `docs/control-images.md` (WebP, JPEG XL), the example of `Vector.drape`.
+
+**Reading files**: no damage and no way out of a folder was found, but small files made for it can hang the program or take gigabytes.
+- A TIFF with JPEG XL in strips and separate bands does not read at the bottom of its bands (`decoded/file.rs:341`, `:467`), which can happen with ordinary files.
+- Seen: nested live layers of a project take exponential time (`project.rs:1102`). JPEG 2000 with thousands of components takes gigabytes (`decoded/picture.rs:288`) or
+  hangs (`decoded/jpeg2000.rs:339`). KML with thousands of folders of one name takes quadratic time (`markup/kml.rs:325`), and so does a crafted "Made by" record
+  (`made_by.rs:217`). An endless view in an MBTiles file hangs (`mbtiles.rs:71`). A picture of a KML whose name is percent-encoded is not found (`ground_pictures.rs:134`).
 
 ## Done: see it while you change it
 

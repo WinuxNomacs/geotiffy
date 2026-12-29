@@ -178,6 +178,17 @@ pub struct Matching {
 }
 
 impl Matching {
+    /// Says it, where the heights cannot be converted on the way.
+    pub fn warn(&mut self, ui: &mut Ui, one: &Candidate, other: &Candidate) {
+        if let Some(mismatched) = self.of(one, other) {
+            warning(ui, &mismatched.found.text(one.name, other.name));
+            note(
+                ui,
+                "\"Convert heights\" in the list of tools brings one of them to what the other counts from.",
+            );
+        }
+    }
+
     pub fn of(&mut self, one: &Candidate, other: &Candidate) -> Option<&Mismatched> {
         let is_known = |(known_one, known_other, _): &(Source, Source, _)| {
             (known_one, known_other) == (&one.source, &other.source)

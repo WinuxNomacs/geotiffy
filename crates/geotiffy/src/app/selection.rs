@@ -332,6 +332,13 @@ impl App {
         context: &egui::Context,
         ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
     ) {
+        if self.saving_features.is_some() {
+            self.messages.push(
+                "Another file of features is still being made or saved. Try again when it is done."
+                    .into(),
+            );
+            return;
+        }
         let (Some(shown), Some(LayerData::Vector(vector))) = (
             self.vectors.get(&layer),
             self.map.layer(layer).map(|layer| &layer.data),
