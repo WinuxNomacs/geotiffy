@@ -117,6 +117,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "classes.tif",
         "contours.png",
         "counted.tif",
+        "delivery",
         "detail.png",
         "directions.tif",
         "doubled.tif",
