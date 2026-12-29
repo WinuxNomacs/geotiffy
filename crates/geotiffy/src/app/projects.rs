@@ -302,6 +302,12 @@ impl App {
             // Live layers read the one that takes its place, and those that could not be worked out try again. What it shaded
             // is shaded by the other, before removing it lets go of that.
             self.map.replace_source(missing, id);
+            // The layouts, for their atlases and for what their legends leave out.
+            let replace = |layer| Some(if layer == missing { id } else { layer });
+            for layout in &mut self.layouts {
+                *layout = layout.clone().with_layers(replace);
+            }
+            self.designer.replace_layer(replace);
             self.map.remove(missing);
             for kept in self.project_places.values_mut() {
                 if *kept == missing {

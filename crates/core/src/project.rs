@@ -194,6 +194,11 @@ impl Arranged {
                 );
             }
             deepest = row.depth + usize::from(row.is_group);
+            if deepest > DEEPEST_GROUPS {
+                return Some(format!(
+                    "its groups lie more than {DEEPEST_GROUPS} deep inside each other"
+                ));
+            }
         }
         None
     }
@@ -2218,7 +2223,7 @@ fn views_of(
 
 /// The deepest groups go inside each other in a project file: well within the 128 levels that its reader allows, each
 /// group taking three.
-const DEEPEST_GROUPS: usize = 32;
+pub(crate) const DEEPEST_GROUPS: usize = 32;
 
 /// The layers of the entries of a project file, and its groups with the rows of its list of layers.
 fn unnest(

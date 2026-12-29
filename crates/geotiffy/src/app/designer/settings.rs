@@ -2,9 +2,9 @@
 
 use eframe::egui::{self, RichText, Ui};
 use geotiffy_core::{
-    Align, Atlas, Crs, DEGREES, FRAME_WIDTHS, Frame, ItemContent, LayerData, LayerId, MARGINS,
-    MOST_COLUMNS, MapPlace, Marks, North, Others, PAGE_SIDES, Paper, TEXT_SIZES, USUAL_MARGIN,
-    Units,
+    Align, Atlas, Crs, DEGREES, Expression, FRAME_WIDTHS, Frame, ItemContent, LayerData, LayerId,
+    MARGINS, MOST_COLUMNS, MapPlace, Marks, North, Others, PAGE_SIDES, Paper, TEXT_SIZES,
+    USUAL_MARGIN, Units,
 };
 
 use super::super::decorating::{grid_settings, name_list, north_name};
@@ -21,8 +21,9 @@ pub struct SettingsState {
     grid_code: Option<String>,
     /// Whether the system of a code is in degrees, once asked.
     in_degrees: Option<(u32, bool)>,
-    /// The expression of the atlas as typed, until it is given.
-    only_typed: Option<String>,
+    /// The expression of the atlas of the layout at this place as typed, until it is given. One that is wrong stays here, since
+    /// a project cannot be saved with it.
+    only_typed: Option<(usize, String)>,
 }
 
 /// What the other features of an atlas's layer are called in the settings.
@@ -114,6 +115,10 @@ impl App {
                             .on_hover_text(format!("{width} by {height} mm"))
                             .clicked()
                         {
+                            if let Paper::Own { .. } = page.paper {
+                                let (width, height) = page.size();
+                                page.landscape = width > height;
+                            }
                             page.paper = paper;
                         }
                     }
@@ -121,6 +126,8 @@ impl App {
                     if ui.selectable_label(is_own, "Of its own size").clicked() && !is_own {
                         let (width, height) = page.size();
                         page.paper = Paper::Own { width, height };
+                        // Its width and height say it already.
+                        page.landscape = false;
                     }
                 });
             name_list(&list.response, "Paper");
@@ -162,7 +169,8 @@ impl App {
     /// The atlas of the layout: a page for each feature of a vector layer.
     fn show_atlas_settings(&mut self, ui: &mut Ui) {
         let vectors = self.vector_layers();
-        let Some(layout) = self.layouts.get_mut(self.designer.chosen) else {
+        let chosen = self.designer.chosen;
+        let Some(layout) = self.layouts.get_mut(chosen) else {
             return;
         };
         let has_follower = layout.following_map().is_some();
@@ -224,10 +232,14 @@ impl App {
                 });
             name_list(&list.response, "Layer of the atlas");
         });
+        let mut wrong = None;
         ui.horizontal(|ui| {
             ui.label("Only where:");
             let state = &mut self.designer.settings;
-            let typed = state.only_typed.get_or_insert_with(|| atlas.only.clone().unwrap_or_default());
+            if state.only_typed.as_ref().is_some_and(|(place, _)| *place != chosen) {
+                state.only_typed = None;
+            }
+            let (_, typed) = state.only_typed.get_or_insert_with(|| (chosen, atlas.only.clone().unwrap_or_default()));
             let edit = ui.add(
                 egui::TextEdit::singleline(typed)
                     .char_limit(5000)
@@ -238,10 +250,24 @@ impl App {
             let edit = edit.on_hover_text("An expression over the columns, as the panel \"Table\" takes it: height > 10 and kind = 'peak'");
             if edit.lost_focus() {
                 let text = typed.trim().to_owned();
-                atlas.only = (!text.is_empty()).then_some(text);
-                state.only_typed = None;
+                if text.is_empty() || Expression::parse(&text).is_ok() {
+                    atlas.only = (!text.is_empty()).then_some(text);
+                    state.only_typed = None;
+                }
+            }
+            if !edit.has_focus() {
+                wrong = (state.only_typed.as_ref())
+                    .filter(|(_, typed)| !typed.trim().is_empty())
+                    .and_then(|(_, typed)| Expression::parse(typed.trim()).err());
+                if wrong.is_none() {
+                    state.only_typed = None;
+                }
             }
         });
+        if let Some(mistake) = wrong {
+            let problem = format!("The expression is not used: it is wrong {mistake}.");
+            ui.colored_label(ui.visuals().error_fg_color, problem);
+        }
         ui.horizontal(|ui| {
             ui.label("In the order of:");
             let shown = atlas.order.clone().unwrap_or_else(|| "The file".to_owned());

@@ -691,3 +691,83 @@ fn an_atlas_turns_its_pages_on_the_page_and_exports_them_into_one_pdf_or_a_file_
     assert!(pixels("one.png") == pixels("Lower.png"));
     assert!(pixels("one.png") != pixels("Upper.png"));
 }
+
+#[test]
+fn a_wrong_expression_of_an_atlas_stays_as_typed_says_so_and_is_not_kept_with_the_project() {
+    let (folder, path) = hills();
+    let fields = folder.path().join("fields.geojson");
+    write_fields(
+        &fields,
+        &[("Upper", 10.0, 10.0, 20.0), ("Lower", 60.0, 60.0, 20.0)],
+    );
+    let mut window = open(&[&path, &fields]);
+    button(&mut window, "Layouts");
+    button(&mut window, "Add");
+    click(&mut window, "One page for each feature of:");
+    wait(&mut window, "the pages", is_quiet);
+    let give = |window: &mut Window, text: &str| {
+        window
+            .get_by_role_and_label(egui::Role::TextInput, "Expression of the atlas")
+            .click();
+        window.run_steps(2);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.event(egui::Event::Text(text.into()));
+        window.step();
+        window.key_press(Key::Enter);
+        window.run_steps(3);
+        wait(window, "the pages", is_quiet);
+    };
+    let only = |window: &mut Window| layout(window).atlas.unwrap().only;
+    give(&mut window, "field = 'Upper'");
+    assert_eq!(only(&mut window).as_deref(), Some("field = 'Upper'"));
+    window.get_by_label("1 page.");
+    give(&mut window, "field = ");
+    assert_eq!(only(&mut window).as_deref(), Some("field = 'Upper'"));
+    window.get_by_label_contains("The expression is not used");
+    let typed = window.get_by_role_and_label(egui::Role::TextInput, "Expression of the atlas");
+    assert_eq!(typed.value().as_deref(), Some("field = "));
+    let file = folder.path().join("map.geotiffy");
+    app(&mut window)
+        .current_project()
+        .save(&file, false)
+        .unwrap();
+    give(&mut window, "field = 'Lower'");
+    assert_eq!(only(&mut window).as_deref(), Some("field = 'Lower'"));
+    assert!(
+        window
+            .query_by_label_contains("The expression is not used")
+            .is_none()
+    );
+    give(&mut window, " ");
+    assert_eq!(only(&mut window), None);
+}
+
+#[test]
+fn a_page_of_its_own_size_is_as_wide_and_high_as_it_says() {
+    let (_folder, mut window) = designing();
+    app(&mut window).designer.item = None;
+    window.run_steps(3);
+    let widen = |window: &mut Window, width: &str| {
+        window.get_by_label("Width").click();
+        window.run_steps(2);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        window.event(egui::Event::Text(width.into()));
+        window.step();
+        window.key_press(Key::Enter);
+        window.run_steps(3);
+    };
+    // A4 across.
+    assert_eq!(layout(&mut window).page.size(), (297.0, 210.0));
+    choose(&mut window, "Paper", "Of its own size");
+    assert!(matches!(
+        layout(&mut window).page.paper,
+        geotiffy_core::Paper::Own { .. }
+    ));
+    assert_eq!(layout(&mut window).page.size(), (297.0, 210.0));
+    widen(&mut window, "100");
+    assert_eq!(layout(&mut window).page.size(), (100.0, 210.0));
+    // Another paper stays as the page lies.
+    widen(&mut window, "400");
+    choose(&mut window, "Paper", "A3");
+    assert_eq!(layout(&mut window).page.size(), (420.0, 297.0));
+}

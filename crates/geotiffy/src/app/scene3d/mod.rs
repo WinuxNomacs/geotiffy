@@ -236,8 +236,14 @@ impl Scene {
                     });
                 });
         }
-        if !wanted.is_empty() {
-            // Pictures on their way are taken in by the next frame.
+        // Pictures on their way are taken in by the next frame. Basemaps, whose tiles are wanted all the time, ask for a frame
+        // themselves when they have drawn one.
+        let is_awaited = |wanted: &Wanted| {
+            let is_basemap = (self.scene.draped().iter())
+                .any(|draped| draped.layer == wanted.key.layer && draped.redraws_itself);
+            !is_basemap || wanted.heights.is_some()
+        };
+        if wanted.iter().any(is_awaited) {
             context.request_repaint_after(std::time::Duration::from_millis(100));
         }
         wanted
@@ -925,6 +931,9 @@ impl App {
         let map = self.shown_crs().cloned();
         let drawn = (self.basemaps).drape(self.here.number, &layers, map.as_ref(), ui.ctx());
         if let Some(scene) = &mut self.here.scene {
+            if !drawn.is_empty() {
+                ui.ctx().request_repaint();
+            }
             for drawn in drawn {
                 scene.take(drawn);
             }

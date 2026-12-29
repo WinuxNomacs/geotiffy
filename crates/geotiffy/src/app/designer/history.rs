@@ -1,7 +1,7 @@
 //! Undo and redo on the page "Layouts": the layout as it was before each change. A change that goes on over several frames,
 //! a drag or typing in a field, is one step, kept once it ends.
 
-use geotiffy_core::PrintLayout;
+use geotiffy_core::{LayerId, PrintLayout};
 
 /// The most steps kept each way.
 pub const MOST_STEPS: usize = 100;
@@ -44,6 +44,14 @@ impl History {
                 self.undone.remove(0);
             }
             self.redone.clear();
+        }
+    }
+
+    /// Names the layers of every step another way.
+    pub fn replace_layer(&mut self, replace: impl Fn(LayerId) -> Option<LayerId> + Copy) {
+        let steps = self.undone.iter_mut().chain(&mut self.redone);
+        for step in steps.chain(&mut self.pending) {
+            *step = step.clone().with_layers(replace);
         }
     }
 

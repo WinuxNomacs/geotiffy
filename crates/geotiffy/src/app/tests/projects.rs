@@ -436,3 +436,41 @@ fn closing_waits_for_a_project_that_is_being_written() {
     state.close();
     assert!(is_written.load(Ordering::Relaxed));
 }
+
+#[test]
+fn the_layouts_of_a_project_keep_their_atlas_and_legends_when_the_file_of_a_missing_layer_is_found()
+{
+    let (folder, file, mut project) = survey();
+    let mut layout = crate::app::designer::new_layout("Plan".into()).with_layers(|_| None);
+    layout.atlas = Some(geotiffy_core::Atlas {
+        layer: 1,
+        only: None,
+        order: None,
+        descending: false,
+        others: geotiffy_core::Others::Faded,
+    });
+    let mut legend = layout.items[0].clone();
+    legend.content = geotiffy_core::ItemContent::Legend(geotiffy_core::LegendItem {
+        map: "Map 1".into(),
+        title: String::new(),
+        columns: 1,
+        left_out: vec![1],
+    });
+    layout.items.push(legend);
+    project.arranged.layouts = vec![layout];
+    project.save(&file, true).unwrap();
+    let moved = folder.path().join("moved.tif");
+    fs::rename(folder.path().join("lower.tif"), &moved).unwrap();
+    let mut window = window();
+    open_project(&mut window, &file);
+    let missing = app(&mut window).map.layers()[1].id();
+    let context = window.ctx.clone();
+    app(&mut window).find_file_with(missing, &context, move || Ok(Some(moved)));
+    wait(&mut window, "the file", is_quiet);
+    assert!(matches!(
+        app(&mut window).map.layers()[1].data,
+        LayerData::Raster(_)
+    ));
+    let kept = app(&mut window).current_project();
+    assert_eq!(kept.arranged.layouts, project.arranged.layouts);
+}

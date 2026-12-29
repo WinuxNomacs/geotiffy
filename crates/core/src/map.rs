@@ -552,6 +552,19 @@ impl Map {
         if target_place.is_some_and(|at| at.is_none_or(|at| block.contains(&at))) {
             return false;
         }
+        // No deeper than a project can hold them.
+        let depth_there = match (to, target_place.flatten()) {
+            (MoveTo::Into(_), Some(at)) => self.rows[at].depth + 1,
+            (_, Some(at)) => self.rows[at].depth,
+            (_, None) => 0,
+        };
+        let deepest = (self.rows[block.clone()].iter())
+            .map(|at| at.depth - self.rows[place].depth + usize::from(at.row.group().is_some()))
+            .max()
+            .unwrap_or(0);
+        if depth_there + deepest > crate::project::DEEPEST_GROUPS {
+            return false;
+        }
         let mut moved: Vec<RowAt> = self.rows.drain(block.clone()).collect();
         let (at, depth) = match to {
             MoveTo::Bottom => (self.rows.len(), 0),
@@ -1071,6 +1084,30 @@ mod tests {
         assert_eq!(rows(&map), "[Group] .a b [Group 2] .c");
         assert!(map.move_down(Listed::Group(map.rows()[0].row.group().unwrap())));
         assert_eq!(rows(&map), "b [Group] .a [Group 2] .c");
+    }
+
+    #[test]
+    fn groups_go_no_deeper_into_each_other_than_a_project_can_hold_them() {
+        let mut map = Map::default();
+        let layer = map.add("a", data(None));
+        let most = crate::project::DEEPEST_GROUPS;
+        let first = map.add_group("1");
+        let mut inner = first;
+        for number in 2..=most {
+            let group = map.add_group(number.to_string());
+            assert!(map.move_row(Listed::Group(group), MoveTo::Into(inner)));
+            inner = group;
+        }
+        let one_more = map.add_group("one more");
+        let before = map.rows().to_vec();
+        assert!(!map.move_row(Listed::Group(one_more), MoveTo::Into(inner)));
+        // Nor the whole of them into another.
+        assert!(!map.move_row(Listed::Group(first), MoveTo::Into(one_more)));
+        assert_eq!(map.rows(), before);
+        // Beside the deepest there is room, and a layer goes into it.
+        assert!(map.move_row(Listed::Group(one_more), MoveTo::Below(Listed::Group(inner))));
+        assert!(map.move_row(Listed::Layer(layer), MoveTo::Into(inner)));
+        assert_eq!(map.rows().iter().map(|at| at.depth).max(), Some(most));
     }
 
     #[test]

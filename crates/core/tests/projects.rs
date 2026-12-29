@@ -1162,6 +1162,21 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
     inside_a_layer.arranged.rows[3].depth = 3;
     let mut in_no_row = project.clone();
     in_no_row.arranged.rows.clear();
+    // As deep as a file may have them, which opens again, and one deeper.
+    let nested = |count: usize| {
+        let mut nested = project.clone();
+        nested.arranged = Arranged {
+            groups: (0..count).map(|_| group("g")).collect(),
+            rows: (0..count)
+                .map(|place| row(true, place, place))
+                .chain([row(false, 0, count), row(false, 1, 0)])
+                .collect(),
+            ..Default::default()
+        };
+        nested
+    };
+    nested(32).save(&file, true).unwrap();
+    assert_eq!(Project::load(&file).unwrap(), nested(32));
     for (wrong, message) in [
         (
             out_of_order,
@@ -1172,6 +1187,10 @@ fn layers_in_a_hidden_group_are_left_out_and_groups_are_kept_inside_each_other()
             "its list of layers has a row inside something that is not a group",
         ),
         (in_no_row, "its groups are in no row of its list of layers"),
+        (
+            nested(33),
+            "its groups lie more than 32 deep inside each other",
+        ),
     ] {
         let error = wrong.save(&hostile, true).unwrap_err().to_string();
         assert!(error.ends_with(message), "{error}");

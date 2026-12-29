@@ -19,6 +19,8 @@ pub struct AtlasState {
     /// The pages being made, with what they are made from.
     job: Option<(u64, Job<Made>)>,
     made: Option<Made>,
+    /// How often pages were made: tells those shown from any made before.
+    number: u64,
     /// The page shown, counted from 0.
     pub page: usize,
 }
@@ -42,6 +44,11 @@ impl AtlasState {
         }
     }
 
+    /// Tells the pages shown from any made before.
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
     /// Whether they are being made anew.
     pub fn is_making(&self) -> bool {
         self.job.is_some()
@@ -59,6 +66,7 @@ impl AtlasState {
         if place != self.layout {
             *self = AtlasState {
                 layout: place,
+                number: self.number,
                 ..AtlasState::default()
             };
         }
@@ -66,6 +74,7 @@ impl AtlasState {
             *self = AtlasState {
                 layout: place,
                 page: self.page,
+                number: self.number,
                 ..AtlasState::default()
             };
             return;
@@ -74,6 +83,7 @@ impl AtlasState {
             && let Some(result) = job.result()
         {
             self.key = Some(*made_from);
+            self.number += 1;
             self.made = Some(result.unwrap_or_else(|| Err("they could not be made".to_owned())));
             self.job = None;
             if let Some(Ok(pages)) = &self.made {
