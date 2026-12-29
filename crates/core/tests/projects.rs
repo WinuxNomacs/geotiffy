@@ -2310,6 +2310,17 @@ fn a_project_keeps_its_live_layers_and_only_then_older_programs_refuse_it() {
         error.ends_with("layer 1 is worked out through more than 16 live layers"),
         "{error}"
     );
+    // Nor one that reads each layer below several times, which takes four times as long with each.
+    let mut again = chain(5);
+    for (place, layer) in again.layers.iter_mut().take(5).enumerate() {
+        let sources = ["a", "b", "c", "d"].map(|name| (name, place + 1));
+        *layer = live_layer("Sum", formula("A + B + C + D"), &sources);
+    }
+    let error = again.save(&file, true).unwrap_err().to_string();
+    assert!(
+        error.ends_with("layer 1 reads its files more than 1000 times, through other live layers"),
+        "{error}"
+    );
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
 }
 

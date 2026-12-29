@@ -747,6 +747,17 @@ fn a_damaged_or_other_file_of_tiles_is_a_message() {
     let message = refused(&png, &[(3, 4, 4, cut[..60].to_vec())]);
     assert!(!message.is_empty());
 
+    // A view can go on forever.
+    test_files::write_mbtiles(&file, &png, &[]);
+    let endless = "CREATE VIEW tiles AS WITH RECURSIVE n(zoom_level) AS (SELECT 0 UNION ALL SELECT 0 FROM n) \
+         SELECT zoom_level, 0 AS tile_column, 0 AS tile_row, NULL AS tile_data FROM n";
+    let database = file.with_extension("db");
+    fs::rename(&file, &database).unwrap();
+    test_files::change_database(&database, &["DROP TABLE tiles", endless], false);
+    fs::rename(&database, &file).unwrap();
+    let message = Raster::open(&file).err().unwrap().to_string();
+    assert!(message.contains("a view without an end"), "{message}");
+
     fs::write(&file, "SQLite format 3\0 and then nothing that is one").unwrap();
     assert!(Raster::open(&file).is_err());
     let layers = [test_files::PackageLayer {

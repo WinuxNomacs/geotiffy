@@ -214,9 +214,17 @@ impl MadeBy {
             steps -= 1;
             self.keep_steps(steps);
         }
-        while self.text().len() > LONGEST_RECORD && !self.settings.is_empty() {
-            // Only settings of one's own, such as a formula, can be this long.
-            self.settings.pop();
+        // Only settings of one's own, such as a formula, can be this long. As many go as it takes, since writing the whole
+        // record for each would take forever with many.
+        while let too_many @ 1.. = self.text().len().saturating_sub(LONGEST_RECORD)
+            && !self.settings.is_empty()
+        {
+            let mut left_out = 0;
+            while left_out < too_many
+                && let Some(setting) = self.settings.pop()
+            {
+                left_out += serde_json::to_string(&setting).map_or(0, |text| text.len() + 1);
+            }
             self.cut = true;
         }
         while self.text().len() > LONGEST_RECORD && !self.read.is_empty() {
@@ -423,6 +431,24 @@ mod tests {
             last = before;
         }
         assert!(last.cut);
+    }
+
+    #[test]
+    fn a_record_with_thousands_of_settings_is_cut_at_once() {
+        let mut made = step("edit", vec![]);
+        let setting = |number: usize| Setting {
+            name: format!("Edit {number}"),
+            value: String::new(),
+        };
+        made.settings = (0..20_000).map(setting).collect();
+        let started = std::time::Instant::now();
+        let read = MadeBy::from_text(&made.text()).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(read.is_cut());
+        // No more than has to go.
+        let length = read.text().len();
+        assert!((LONGEST_RECORD - 100..=LONGEST_RECORD).contains(&length));
+        assert_eq!(read.settings[..], made.settings[..read.settings.len()]);
     }
 
     #[test]

@@ -50,6 +50,8 @@ struct Blocks {
     size: (usize, usize),
     /// The rows of the last strip, which can have fewer.
     last_rows: usize,
+    /// How many blocks hold all pixels of one band, or of all where these lie together.
+    in_a_plane: usize,
     bands: usize,
     numbers: Numbers,
 }
@@ -262,7 +264,7 @@ impl Contents {
         let is = |signature: &[u8]| head.starts_with(signature);
         let of_picture = |picture: Picture, source: Box<dyn Source>| {
             let (head, tiles) = picture::as_tiff(&picture)
-                .ok_or_else(|| Error::new("it has too many pixels to be read"))?;
+                .ok_or_else(|| Error::new("it has too many pixels or bands to be read"))?;
             Ok(Contents::Picture {
                 head,
                 tiles,
@@ -335,14 +337,9 @@ fn with_jpeg_xl(structure: Structure, length: u64) -> Result<Contents> {
             let (moved, sizes): (Vec<u64>, Vec<u64>) = match holds_jpeg_xl(image, order) {
                 true => {
                     let blocks = Blocks::of(image, order, start, stored.clone())?;
-                    let last = stored.len().saturating_sub(1);
                     let row = (blocks.size.0 * blocks.bands * blocks.numbers.bytes()) as u64;
                     let places = (stored.iter().enumerate()).map(|(index, &(at, bytes))| {
-                        let rows = if index == last {
-                            blocks.last_rows
-                        } else {
-                            blocks.size.1
-                        };
+                        let rows = blocks.rows(index);
                         match at == 0 || bytes == 0 {
                             // Left out because it holds nothing.
                             true => (0, 0),
@@ -402,9 +399,9 @@ impl Blocks {
             None => height - (height - 1) / size.1 * size.1,
         };
         let planes = if is_apart { samples } else { 1 };
-        let expected = (width.div_ceil(size.0) as u64)
-            .saturating_mul(height.div_ceil(size.1) as u64)
-            .saturating_mul(planes as u64);
+        let in_a_plane =
+            (width.div_ceil(size.0) as u64).saturating_mul(height.div_ceil(size.1) as u64);
+        let expected = in_a_plane.saturating_mul(planes as u64);
         if (stored.len() as u64) < expected {
             return Err(Error::new(
                 "the file lists fewer blocks than its size needs",
@@ -444,9 +441,18 @@ impl Blocks {
             stored,
             size,
             last_rows,
+            in_a_plane: in_a_plane as usize,
             bands,
             numbers,
         })
+    }
+
+    /// The rows of a block: the last strip of each plane can have fewer than the others.
+    fn rows(&self, index: usize) -> usize {
+        match (index + 1).is_multiple_of(self.in_a_plane) {
+            true => self.last_rows,
+            false => self.size.1,
+        }
     }
 
     fn decode(&self, read: tiff::ReadAt<'_>, index: usize, order: Order) -> Attempt<Vec<u8>> {
@@ -464,8 +470,7 @@ impl Blocks {
         let decoded = jpeg_xl::decode(&data, Some(1)).map_err(|reason| {
             lasting(format!("a block cannot be decoded: {}", printable(&reason)))
         })?;
-        let is_last = index + 1 == self.stored.len();
-        let rows = if is_last { self.last_rows } else { self.size.1 };
+        let rows = self.rows(index);
         let is_as_said = decoded.size.0 == self.size.0
             && (decoded.size.1 == self.size.1 || decoded.size.1 == rows)
             && decoded.bands == self.bands

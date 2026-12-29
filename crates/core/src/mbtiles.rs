@@ -47,6 +47,9 @@ pub(crate) fn open(path: &Path) -> Result<(Dataset, Option<&'static str>)> {
     Ok((dataset, compression))
 }
 
+/// The most steps of SQLite to look for the levels of a file. Even one without an index takes a few for each of its tiles.
+const MOST_STEPS: i32 = 300_000_000;
+
 struct About {
     format: Option<String>,
     /// The coarsest and the finest that have a tile.
@@ -56,6 +59,7 @@ struct About {
 impl About {
     fn read(path: &Path) -> Result<About> {
         let database = Database::read(path)?;
+        database.give_up_after(MOST_STEPS);
         let mut tables = database.prepare(
             "SELECT count(*) FROM sqlite_master WHERE type IN ('table', 'view') AND name IN ('tiles', 'metadata')",
         )?;

@@ -4104,17 +4104,10 @@ file and the feature list.
 Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
 reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
 
-**Window**, **Units and heights**, **Saving**, **Vector tools**, **Map, projects, printing, 3D** and **Raster tools**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
-(not yet the window tests in `table.rs` and `live.rs`). Open:
-- The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
+**Window**, **Units and heights**, **Saving**, **Vector tools**, **Map, projects, printing, 3D**, **Raster tools**, **Commands, Python and documents** and **Reading files**:
+corrected and tested on the branch. Next: the full checks, whether `clip` and `dissolve` are as fast as before, Linux, the real window, then the merge.
 
 - For the release itself: the README still says "the first release" and names files with 0.1.0.
-
-**Reading files**: no damage and no way out of a folder was found, but small files made for it can hang the program or take gigabytes.
-- A TIFF with JPEG XL in strips and separate bands does not read at the bottom of its bands (`decoded/file.rs:341`, `:467`), which can happen with ordinary files.
-- Seen: nested live layers of a project take exponential time (`project.rs:1102`). JPEG 2000 with thousands of components takes gigabytes (`decoded/picture.rs:288`) or
-  hangs (`decoded/jpeg2000.rs:339`). KML with thousands of folders of one name takes quadratic time (`markup/kml.rs:325`), and so does a crafted "Made by" record
-  (`made_by.rs:217`). An endless view in an MBTiles file hangs (`mbtiles.rs:71`). A picture of a KML whose name is percent-encoded is not found (`ground_pictures.rs:134`).
 
 ## Done: see it while you change it
 

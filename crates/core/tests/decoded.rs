@@ -5,12 +5,13 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use geotiffy_core::{ConvertOptions, Formula, Live, Named, Raster, Recipe, Window, convert};
 
 const WIDTH: usize = 300;
 const HEIGHT: usize = 200;
-const ALL: [&str; 10] = [
+const ALL: [&str; 11] = [
     "colours.jp2",
     "opacity.jp2",
     "heights.jp2",
@@ -21,6 +22,7 @@ const ALL: [&str; 10] = [
     "inside.tif",
     "strips.tif",
     "apart.tif",
+    "apart-strips.tif",
 ];
 
 fn go_on(_: f64) -> ControlFlow<()> {
@@ -106,7 +108,7 @@ fn every_pixel_is_what_was_stored_and_stays_so_in_a_geotiff() {
             (format, Some(compression))
         );
         let (bands, numbers) = match name {
-            "colours.jp2" | "strips.tif" | "apart.tif" => (3, "Byte"),
+            "colours.jp2" | "strips.tif" | "apart.tif" | "apart-strips.tif" => (3, "Byte"),
             "opacity.jp2" | "opacity.jxl" => (4, "Byte"),
             "heights.jp2" => (1, "Int16"),
             "heights.jxl" => (1, "Float32"),
@@ -437,6 +439,30 @@ fn a_small_file_that_claims_to_be_huge_is_refused_before_it_is_decoded() {
     // More tiles than there can be.
     let error = with(&[(0, 1000), (1, 1000), (4, 1), (5, 1)]);
     assert!(error.contains(expected), "{error}");
+
+    // Thousands of bands, each of which takes as much memory as a tile of 512 x 512: a small file with a few small pixels.
+    let with_bands = |count: usize, places: &[(usize, u32)]| {
+        let bare = fs::read(sample("bare.j2k")).unwrap();
+        // The file starts with the marker of the sizes, and their length: 38 bytes, and 3 for each band.
+        let mut file = bare[..4].to_vec();
+        file.extend((38 + 3 * count as u16).to_be_bytes());
+        file.extend(&bare[6..40]);
+        for &(place, number) in places {
+            file[8 + 4 * place..][..4].copy_from_slice(&number.to_be_bytes());
+        }
+        file.extend((count as u16).to_be_bytes());
+        file.extend([7, 1, 1].repeat(count));
+        file.extend(&bare[45..]);
+        let path = folder.path().join("bands.j2k");
+        fs::write(&path, file).unwrap();
+        failure(&path)
+    };
+    let error = with_bands(16_000, &[(0, 8), (1, 6), (4, 8), (5, 2)]);
+    assert!(error.contains("too many pixels or bands"), "{error}");
+    let started = Instant::now();
+    let error = with_bands(16_000, &[(0, 510), (1, 510), (4, 2), (5, 2)]);
+    assert!(error.contains("cut into too many pieces"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(5));
 
     // The most layers there can be, each with areas of one pixel, whose sizes come after the numbers of all tiles.
     let mut file = whole.clone();

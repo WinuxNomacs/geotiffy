@@ -322,6 +322,30 @@ impl Pass {
 }
 
 /// The layers of a file, after a pass over it that reads no shapes.
+/// Names, each of which is told apart by a number from the same ones before it.
+#[derive(Default)]
+struct Names {
+    taken: HashSet<String>,
+    /// The last number given to each name, since counting from the start again takes forever with thousands of one name.
+    numbers: HashMap<String, usize>,
+}
+
+impl Names {
+    fn unique(&mut self, name: String) -> String {
+        if self.taken.insert(name.clone()) {
+            return name;
+        }
+        let number = self.numbers.entry(name.clone()).or_insert(1);
+        loop {
+            *number += 1;
+            let unique = format!("{name} ({number})");
+            if self.taken.insert(unique.clone()) {
+                return unique;
+            }
+        }
+    }
+}
+
 pub(super) fn layers(path: &Path, markup: Markup) -> Result<Vec<FileLayer>> {
     Ok(listed(path, markup)?.1)
 }
@@ -351,7 +375,10 @@ pub(crate) fn listed(path: &Path, markup: Markup) -> Result<Listed> {
             "it has more than {MOST_LAYERS} pictures, which is the most"
         )));
     }
-    let mut seen: HashSet<String> = pass.layers().map(|(_, name)| name.to_owned()).collect();
+    let mut names = Names::default();
+    for (_, name) in pass.layers() {
+        names.taken.insert(name.to_owned());
+    }
     let mut overlays = Vec::new();
     for overlay in &pass.overlays {
         let picture = (overlay.href.as_deref())
@@ -362,13 +389,7 @@ pub(crate) fn listed(path: &Path, markup: Markup) -> Result<Listed> {
             .or(picture)
             .unwrap_or("picture")
             .to_owned();
-        let mut unique = name.clone();
-        let mut number = 1;
-        while !seen.insert(unique.clone()) {
-            number += 1;
-            unique = format!("{name} ({number})");
-        }
-        overlays.push((unique, overlay.clone()));
+        overlays.push((names.unique(name), overlay.clone()));
     }
     let crs = Crs::from_epsg(4326)?;
     let layers = pass.layers().map(|(index, name)| {

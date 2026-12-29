@@ -3,7 +3,7 @@
 //! (`interpolating.rs`). "Distance" also measures to the cells of a raster, on its own pixels. Each raster becomes a layer.
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use eframe::egui::Ui;
 use geotiffy_core::{
@@ -13,6 +13,7 @@ use geotiffy_core::{
 };
 
 use super::interpolating::{interpolated_text, suggested_size};
+use super::jobs::Job;
 use super::layers::{Action, note, warning};
 use super::making::{Around, Making, Model, Recipe, field, sized_field};
 use super::shaping::{FeatureLayer, assuming};
@@ -341,8 +342,41 @@ pub fn distance_field(
 /// The features of a layer to use, or all.
 type Rows = Option<Arc<[usize]>>;
 
-/// What a suggested radius was found for: the features, the column of weights and the selection, by where they are.
-type Suggested = (usize, Option<usize>, Option<usize>);
+/// A radius suggested for a heatmap, with what it is found for: the features in their system, the column of weights and the
+/// selection.
+struct Suggested {
+    // These keep the places of what is gone from being used for something else, and so from being taken for it.
+    features: Weak<Features>,
+    rows: Option<Weak<[usize]>>,
+    system: Option<Crs>,
+    weight: Option<usize>,
+    radius: Radius,
+}
+
+enum Radius {
+    /// Millions of points take a while.
+    Looking(Job<Option<f64>>),
+    Found(Option<f64>),
+}
+
+impl Suggested {
+    fn is_for(
+        &self,
+        chosen: &FeatureLayer,
+        weight: Option<usize>,
+        rows: Option<&Arc<[usize]>>,
+    ) -> bool {
+        let same_rows = match (&self.rows, rows) {
+            (None, None) => true,
+            (Some(before), Some(now)) => std::ptr::eq(before.as_ptr(), Arc::as_ptr(now)),
+            _ => false,
+        };
+        std::ptr::eq(self.features.as_ptr(), Arc::as_ptr(&chosen.features))
+            && same_rows
+            && self.system == chosen.system
+            && self.weight == weight
+    }
+}
 
 /// The layer of features that a tool is used on, and whether only its selected features are.
 pub struct FeaturePick {
@@ -493,8 +527,7 @@ pub struct Pixeling {
     weight: Option<String>,
     radius: Typed,
     line_radius: Typed,
-    /// The radius suggested for a heatmap of the features, the weight and the selection that it was found for.
-    suggested: Option<(Suggested, Option<f64>)>,
+    suggested: Option<Suggested>,
     values: Values,
     overlap: Overlap,
     all_touched: bool,
@@ -546,28 +579,55 @@ impl Pixeling {
         (self.weight.as_deref()).and_then(|name| features.column_named(name))
     }
 
-    /// The radius suggested for a heatmap, found again only when the features, the weight or the selection change.
+    /// The radius suggested for a heatmap, found again only when the features, the weight or the selection change. `None` while
+    /// it is being found.
     fn suggested_radius(
         &mut self,
+        ui: &Ui,
         chosen: &FeatureLayer,
         weight: Option<usize>,
         rows: Option<&Arc<[usize]>>,
-    ) -> Option<f64> {
-        let key = (
-            Arc::as_ptr(&chosen.features) as *const () as usize,
-            weight,
-            rows.map(|rows| rows.as_ptr() as usize),
-        );
-        if let Some((found_for, radius)) = self.suggested
-            && found_for == key
+    ) -> Option<Option<f64>> {
+        self.suggested
+            .take_if(|it| !it.is_for(chosen, weight, rows));
+        let suggested = self.suggested.get_or_insert_with(|| {
+            let (features, system) = (chosen.features.clone(), chosen.system.clone());
+            let among = rows.cloned();
+            let looking = Job::start(ui.ctx(), move || {
+                let features = assuming(features, system);
+                let found = features.suggested_radius(weight, among.as_deref());
+                found.ok().flatten()
+            });
+            Suggested {
+                features: Arc::downgrade(&chosen.features),
+                rows: rows.map(Arc::downgrade),
+                system: chosen.system.clone(),
+                weight,
+                radius: Radius::Looking(looking),
+            }
+        });
+        if let Radius::Looking(job) = &suggested.radius
+            && let Some(found) = job.result()
         {
-            return radius;
+            suggested.radius = Radius::Found(found.flatten());
         }
-        let features = assuming(chosen.features.clone(), chosen.system.clone());
-        let found = features.suggested_radius(weight, rows.map(|rows| &rows[..]));
-        let radius = found.ok().flatten();
-        self.suggested = Some((key, radius));
-        radius
+        match suggested.radius {
+            Radius::Looking(_) => None,
+            Radius::Found(radius) => Some(radius),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn found_radius(&self) -> Option<f64> {
+        match self.suggested.as_ref()?.radius {
+            Radius::Looking(_) => None,
+            Radius::Found(radius) => radius,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn is_idle(&self) -> bool {
+        !matches!(&self.suggested, Some(it) if matches!(it.radius, Radius::Looking(_)))
     }
 
     pub fn show_heatmap(
@@ -589,7 +649,8 @@ impl Pixeling {
         );
         let rows = self.pick.selected(ui, chosen);
         let weight = self.choose_weight(ui, &chosen.features, "None, each counts once");
-        let suggested = self.suggested_radius(chosen, weight, rows.as_ref());
+        let suggested = self.suggested_radius(ui, chosen, weight, rows.as_ref());
+        let is_looking = suggested.is_none();
         // It is in the unit of the layer, and is rounded as it is shown.
         let grid = Grid::of(chosen.system.as_ref());
         let (size, unit) = match &chosen.system {
@@ -599,14 +660,19 @@ impl Pixeling {
             ),
             None => (1.0, 1.0),
         };
-        let suggested = suggested.map(|radius| rounded(radius * size / unit));
-        let empty = (suggested.clone()).unwrap_or_else(|| "type a distance".to_owned());
+        let suggested = (suggested.flatten()).map(|radius| rounded(radius * size / unit));
+        let empty = (suggested.clone()).unwrap_or_else(|| match is_looking {
+            true => "looking for one".to_owned(),
+            false => "type a distance".to_owned(),
+        });
         let hint = "How far from a pixel a point still counts. Left empty, one suggested by how the points are spread";
         let typed = distance_field(ui, "Radius:", &mut self.radius, &grid, (&empty, hint));
         let radius = typed.and_then(|typed| {
             let suggested = suggested.and_then(|text| text.parse::<f64>().ok());
-            (typed.or(suggested.map(|radius| radius * unit)))
-                .ok_or_else(|| "Type the radius.".to_owned())
+            (typed.or(suggested.map(|radius| radius * unit))).ok_or_else(|| match is_looking {
+                true => "Looking for a radius that suits the points.".to_owned(),
+                false => "Type the radius.".to_owned(),
+            })
         });
         let made = radius.map(|radius| (rows, Make::Heatmap { radius, weight }));
         show_form(ui, (making, "heatmap"), chosen, made, around, actions);

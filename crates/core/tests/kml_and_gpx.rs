@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use geotiffy_core::{
     Contents, Editing, Entry, Error, Features, FileLook, Holds, Number, PlacedRaster, Raster,
@@ -856,6 +857,23 @@ fn the_pictures_of_a_kmz_are_rasters_that_lie_where_their_boxes_say() {
 }
 
 #[test]
+fn thousands_of_folders_of_one_name_open_without_waiting() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("many.kml");
+    let one = "<Folder><name>Site</name><Placemark><Point><coordinates>4,45</coordinates></Point></Placemark></Folder>";
+    let kml = format!(
+        r#"<kml xmlns="http://www.opengis.net/kml/2.2"><Document>{}</Document></kml>"#,
+        one.repeat(9000)
+    );
+    fs::write(&path, kml).unwrap();
+    let started = Instant::now();
+    let contents = Contents::of(&path).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(4));
+    let names = [0, 1, 8999].map(|index| contents.layers[index].name.as_str());
+    assert_eq!(names, ["Site", "Site (2)", "Site (9000)"]);
+}
+
+#[test]
 fn a_picture_is_read_only_from_inside_its_file_and_never_fetched() {
     let top = tempfile::tempdir().unwrap();
     fs::write(top.path().join("outside.png"), photo()).unwrap();
@@ -863,6 +881,10 @@ fn a_picture_is_read_only_from_inside_its_file_and_never_fetched() {
     fs::create_dir_all(folder.join("files")).unwrap();
     fs::write(folder.join("files").join("photo.png"), photo()).unwrap();
     fs::write(folder.join("files").join("notes.txt"), "not a picture").unwrap();
+    // A name can have codes in place of signs, or be as the file is called.
+    for name in ["my photo.png", "100%25.png", "50%.png"] {
+        fs::write(folder.join("files").join(name), photo()).unwrap();
+    }
     let outside = top.path().join("outside.png");
     let overlay = |name: &str, href: &str, place: &str| {
         format!(
@@ -887,6 +909,10 @@ fn a_picture_is_read_only_from_inside_its_file_and_never_fetched() {
         overlay("Text", "files/notes.txt", &boxed),
         overlay("Gone", "files/gone.png", &boxed),
         overlay("Nothing", "", &boxed),
+        overlay("Encoded", "files/my%20photo.png", &boxed),
+        overlay("Percent", "files/100%25.png", &boxed),
+        overlay("Up encoded", "%2E%2E/outside.png", &boxed),
+        overlay("No code", "files/50%.png", &boxed),
         overlay(
             "Across",
             "files/photo.png",
@@ -912,7 +938,11 @@ fn a_picture_is_read_only_from_inside_its_file_and_never_fetched() {
     let opened: Vec<&str> = opened.map(|(name, _)| *name).collect();
     assert_eq!(
         (opened, sizes.len(), sizes[0].1),
-        (vec!["Near", "Across"], 12, Some((4, 2)))
+        (
+            vec!["Near", "Encoded", "Percent", "No code", "Across"],
+            16,
+            Some((4, 2))
+        )
     );
     assert_eq!(colour_at(&path, "Near", (3.1, 45.9)), Some(RED.to_vec()));
     // Across 180 degrees, its east side is less than its west side.

@@ -97,20 +97,11 @@ fn placed(path: &Path, markup: Markup, overlay: &Overlay) -> Result<Placed> {
         ));
     }
     let mut transform = transform(overlay)?;
-    let name = source(path, markup, overlay.href.as_deref())?;
-    engine::forget_error();
-    let picture = Dataset::open_ex(
-        &name,
-        DatasetOptions {
-            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
-            allowed_drivers: Some(&DRIVERS),
-            ..Default::default()
-        },
-    )
-    .map_err(|_| {
-        engine::failure().unwrap_or_else(|| {
-            Error::new("it is not a PNG, JPEG or TIFF picture, which are the kinds that are read")
-        })
+    let href = overlay.href.as_deref();
+    // Some programs write a name as an address has it, with %20 for a space, and others as it is.
+    let picture = open_picture(path, markup, href).or_else(|error| {
+        let plain = href.and_then(decoded).ok_or_else(|| error.clone())?;
+        open_picture(path, markup, Some(&plain)).map_err(|_| error)
     })?;
     let (width, height) = picture.raster_size();
     if width == 0 || height == 0 {
@@ -128,6 +119,40 @@ fn placed(path: &Path, markup: Markup, overlay: &Overlay) -> Result<Placed> {
     dataset.set_geo_transform(&transform)?;
     dataset.set_spatial_ref(&Crs::from_epsg(4326)?.reference()?)?;
     Ok(Placed { dataset, picture })
+}
+
+fn open_picture(path: &Path, markup: Markup, href: Option<&str>) -> Result<Dataset> {
+    let name = source(path, markup, href)?;
+    engine::forget_error();
+    Dataset::open_ex(
+        &name,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_READONLY | GdalOpenFlags::GDAL_OF_RASTER,
+            allowed_drivers: Some(&DRIVERS),
+            ..Default::default()
+        },
+    )
+    .map_err(|_| {
+        engine::failure().unwrap_or_else(|| {
+            Error::new("it is not a PNG, JPEG or TIFF picture, which are the kinds that are read")
+        })
+    })
+}
+
+/// A name with its signs in place of their codes, as in `%20`. `None` when it has none, or one that is no code of a text.
+fn decoded(href: &str) -> Option<String> {
+    let mut parts = href.split('%');
+    let mut bytes = parts.next()?.as_bytes().to_vec();
+    let mut has_codes = false;
+    for part in parts {
+        let (code, rest) = part.split_at_checked(2)?;
+        let is_code = code.bytes().all(|digit| digit.is_ascii_hexdigit());
+        bytes.push(u8::from_str_radix(code, 16).ok().filter(|_| is_code)?);
+        bytes.extend_from_slice(rest.as_bytes());
+        has_codes = true;
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    (has_codes && !text.contains(char::is_control)).then_some(text)
 }
 
 /// Where GDAL reads the picture that `href` names: inside the KMZ, or in the folder of the KML or below it.

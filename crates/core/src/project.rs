@@ -71,6 +71,10 @@ const VERSION_WITHOUT_BASEMAPS: u32 = 1;
 /// The most live layers that one is worked out through, itself included.
 const DEEPEST_LIVE: usize = 16;
 
+/// The most ways from a live layer down to the files, one for each time that a source is read: a chain of formulas that each read
+/// the one below several times takes many times longer with every step.
+const MOST_WAYS: usize = 1000;
+
 /// Far more than the largest project that can be made: a thousand layers with large styles.
 const MOST_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -2444,13 +2448,31 @@ fn live_mistake(layers: &[ProjectLayer]) -> Option<(usize, String)> {
             "is worked out from itself, directly or through other layers".into(),
         ));
     }
-    let place = steps
-        .iter()
-        .position(|steps| steps.is_some_and(|steps| steps > DEEPEST_LIVE))?;
-    Some((
-        place,
-        format!("is worked out through more than {DEEPEST_LIVE} live layers"),
-    ))
+    let too_deep = (steps.iter()).position(|steps| steps.is_some_and(|steps| steps > DEEPEST_LIVE));
+    if let Some(place) = too_deep {
+        return Some((
+            place,
+            format!("is worked out through more than {DEEPEST_LIVE} live layers"),
+        ));
+    }
+    let mut order: Vec<usize> = (0..layers.len()).collect();
+    order.sort_by_key(|&place| steps[place]);
+    let mut ways = vec![1_usize; layers.len()];
+    for place in order {
+        if let LayerContent::Live { sources, .. } = &layers[place].content {
+            let below = sources.iter().map(|&(_, source)| ways[source]);
+            ways[place] = below.fold(0, usize::saturating_add);
+            if ways[place] > MOST_WAYS {
+                return Some((
+                    place,
+                    format!(
+                        "reads its files more than {MOST_WAYS} times, through other live layers"
+                    ),
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// How many live layers each is worked out through, itself included: 0 for the others, and `None` for one that is worked out
