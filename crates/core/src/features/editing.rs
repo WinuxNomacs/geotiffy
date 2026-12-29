@@ -658,6 +658,8 @@ impl Entries {
             (Entries::Number(all), Value::Null) => all.push(None),
             (Entries::Text(all), value) => all.push(Some(texts.get(&value.text()))),
             (Entries::Number(all), Value::Number(number)) => all.push(Some(number)),
+            (Entries::Number(all), Value::Whole(whole)) => all.push(Some(whole as f64)),
+            (Entries::Whole(all), Value::Whole(whole)) => all.push(Some(whole)),
             (Entries::Whole(all), Value::Number(number)) => {
                 let whole = number.round();
                 // The largest that is exactly a whole number of 64 bits either way.

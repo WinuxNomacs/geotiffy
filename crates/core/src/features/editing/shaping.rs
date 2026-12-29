@@ -220,11 +220,16 @@ impl Features {
     /// in the columns and the coordinate system of this one. Shapes too small to be one are left out, and so is a feature left
     /// with none. Fails when they would pass a limit of a layer.
     pub(crate) fn made(&self, made: Vec<MadeFeature>) -> Result<Features> {
+        self.layer_of(made, false)
+    }
+
+    /// The same, where a feature left without shapes stays when it is to.
+    pub(crate) fn layer_of(&self, made: Vec<MadeFeature>, with_empty: bool) -> Result<Features> {
         let mut put = Vec::with_capacity(made.len());
         for MadeFeature { from, shapes } in made {
             let shapes: Vec<ShapeCorners> =
                 shapes.iter().filter_map(|it| checked(it).ok()).collect();
-            if shapes.is_empty() {
+            if shapes.is_empty() && !with_empty {
                 continue;
             }
             let mut piece = self.piece(from, put.len() as u32);
@@ -961,7 +966,7 @@ impl VectorEditing {
             _ if value.is_empty() => crate::Value::Null,
             Holds::Text => crate::Value::Text(value.into()),
             Holds::Whole => match typed.parse::<i64>() {
-                Ok(whole) => crate::Value::Number(whole as f64),
+                Ok(whole) => crate::Value::whole(whole),
                 Err(_) => {
                     return Err(Error::new(format!(
                         "\"{}\" is not a whole number, which the column \"{}\" holds",

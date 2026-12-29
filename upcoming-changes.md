@@ -4104,15 +4104,9 @@ file and the feature list.
 Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
 reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
 
-**Window**, **Units and heights** and **Saving**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
+**Window**, **Units and heights**, **Saving** and **Vector tools**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
 (not yet the window tests in `table.rs` and `live.rs`). Open:
 - The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
-
-**Vector tools**
-- Seen: `fix` cuts the overlap out of overlapping polygons (`checking.rs:153`), and self-crossing polygons lose area in dissolve, clip, difference, intersection and buffer.
-- Seen: whole numbers beyond 12 digits do not join with text, and beyond 2^53 count as equal and change when copied (`joins.rs:570`, `expression.rs:334`).
-- Seen: polygons across the 180th meridian: `select --location` picks wrong features (`conversions.rs`), `densify` wrecks them (`:205`), `buffer` there cannot be GeoJSON.
-- Seen: `polygons --enclosed` takes quadratic time (`noding.rs:113`). `split` can make a polygon that touches itself. A sum of 3000 terms in an expression kills the program (`expression.rs:1093`).
 
 **Map, projects, printing, 3D**
 - Seen: the north arrow of a map in 3D on a page points up whatever the heading (`page.rs:1177`). A fixed scale is missed when the map starts from a very wide view (`page.rs:1218`).

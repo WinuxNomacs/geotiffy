@@ -4,10 +4,17 @@
 
 use std::collections::{HashMap, HashSet};
 
+use geo::coordinate_position::{CoordPos, CoordinatePosition};
 use geo::line_intersection::{LineIntersection, line_intersection};
-use geo::{Contains, Coord, InteriorPoint, Line, LineString, Polygon};
+use geo::{BoundingRect, Contains, Coord, InteriorPoint, Line, LineString, Polygon};
 use rstar::primitives::{GeomWithData, Rectangle};
 use rstar::{AABB, RTree};
+
+use crate::error::Result;
+use crate::job::{OnProgress, report};
+
+/// How many segments are cut between two reports of progress.
+const BETWEEN_REPORTS: usize = 1024;
 
 /// The bounds of a segment, as the index takes them.
 pub(crate) fn bounds_of(line: &Line) -> Rectangle<[f64; 2]> {
@@ -54,7 +61,7 @@ fn key(place: Coord) -> (u64, u64) {
 
 /// The segments cut wherever they meet one another, so that they meet only at their ends. A place where two meet is worked
 /// out once, so that both get the same corner.
-pub(crate) fn noded(segments: &[Line]) -> Vec<Line> {
+pub(crate) fn noded(segments: &[Line], on_progress: OnProgress) -> Result<Vec<Line>> {
     let index = RTree::bulk_load(
         (segments.iter().enumerate())
             .map(|(number, line)| GeomWithData::new(bounds_of(line), number))
@@ -62,6 +69,9 @@ pub(crate) fn noded(segments: &[Line]) -> Vec<Line> {
     );
     let mut cuts: Vec<Vec<Coord>> = vec![Vec::new(); segments.len()];
     for (number, line) in segments.iter().enumerate() {
+        if number % BETWEEN_REPORTS == 0 {
+            report(on_progress, number, segments.len())?;
+        }
         for found in index.locate_in_envelope_intersecting(envelope_of(line)) {
             let other = found.data;
             if other <= number {
@@ -89,14 +99,15 @@ pub(crate) fn noded(segments: &[Line]) -> Vec<Line> {
                 .map(|pair| Line::new(pair[0].1, pair[1].1)),
         );
     }
-    made
+    Ok(made)
 }
 
 /// The polygons of the areas that the segments enclose together, once they are cut where they meet. What does not enclose
 /// an area (an end that leads nowhere, a segment that only joins two rings) is passed over, and a ring inside another
 /// area is a hole of it.
-pub(crate) fn polygonized(segments: &[Line]) -> Vec<Polygon> {
-    let mut graph = Graph::of(&noded(segments));
+pub(crate) fn polygonized(segments: &[Line], on_progress: OnProgress) -> Result<Vec<Polygon>> {
+    let noded = noded(segments, &mut |done| on_progress(done * 0.7))?;
+    let mut graph = Graph::of(&noded);
     graph.leave_out_dangles();
     graph.leave_out_bridges();
     graph.leave_out_dangles();
@@ -106,19 +117,55 @@ pub(crate) fn polygonized(segments: &[Line]) -> Vec<Polygon> {
     let shells: Vec<Polygon> = (outlines.iter())
         .map(|it| Polygon::new(it.clone(), Vec::new()))
         .collect();
-    for ring in inner {
-        // The smallest area around it holds it; one that holds none is the outside of all.
-        let place = ring.0[0];
-        let around = (0..shells.len())
-            .filter(|&shell| shells[shell].contains(&place))
-            .min_by(|&a, &b| areas[a].total_cmp(&areas[b]));
-        if let Some(shell) = around {
+    let index = RTree::bulk_load(
+        (outlines.iter().enumerate())
+            .filter_map(|(shell, outline)| {
+                let bounds = outline.bounding_rect()?;
+                let bounds = Rectangle::from_corners(
+                    [bounds.min().x, bounds.min().y],
+                    [bounds.max().x, bounds.max().y],
+                );
+                Some(GeomWithData::new(bounds, shell))
+            })
+            .collect(),
+    );
+    let count = inner.len();
+    for (number, ring) in inner.into_iter().enumerate() {
+        report(&mut |done| on_progress(0.7 + done * 0.3), number, count)?;
+        // The smallest area around it holds it; one that holds none is the outside of all. The areas that lie in the ring,
+        // on its other side, are not larger than it.
+        let own = twice_area(&ring.0).abs() * (1.0 + 1e-9);
+        let place = [ring.0[0].x, ring.0[0].y];
+        let mut around: Vec<usize> = (index.locate_all_at_point(place))
+            .map(|found| found.data)
+            .filter(|&shell| areas[shell] > own)
+            .collect();
+        around.sort_by(|&a, &b| areas[a].total_cmp(&areas[b]));
+        if let Some(shell) = around
+            .into_iter()
+            .find(|&shell| holds(&shells[shell], &ring))
+        {
             holes[shell].push(ring);
         }
     }
-    (outlines.into_iter().zip(holes))
+    Ok((outlines.into_iter().zip(holes))
         .map(|(outline, holes)| Polygon::new(outline, holes))
-        .collect()
+        .collect())
+}
+
+/// Whether a ring that does not cross the shell lies in it. It can touch it, so that some of its corners, or all, are on it.
+fn holds(shell: &Polygon, ring: &LineString) -> bool {
+    let mut corners = ring.0.iter();
+    let place = corners.find_map(|corner| match shell.coordinate_position(corner) {
+        CoordPos::OnBoundary => None,
+        CoordPos::Inside => Some(true),
+        CoordPos::Outside => Some(false),
+    });
+    place.unwrap_or_else(|| {
+        Polygon::new(ring.clone(), Vec::new())
+            .interior_point()
+            .is_some_and(|inside| shell.contains(&inside))
+    })
 }
 
 /// Twice the area that a closed ring encloses: more than 0 when it turns counter-clockwise.
@@ -255,10 +302,10 @@ impl Graph {
                 if gone.contains(&(start, first)) {
                     continue;
                 }
-                let mut ring = vec![self.places[start]];
+                let mut way = vec![start];
                 let (mut from, mut to) = (start, first);
                 while gone.insert((from, to)) {
-                    ring.push(self.places[to]);
+                    way.push(to);
                     // Leaving to the right of the way it came: the area lies to the left.
                     let joined = &around[to];
                     let back = joined
@@ -268,19 +315,43 @@ impl Graph {
                     let next = joined[(back + joined.len() - 1) % joined.len()];
                     (from, to) = (to, next);
                 }
-                if ring.len() < 4 {
-                    continue;
-                }
-                let twice = twice_area(&ring);
-                match twice > 0.0 {
-                    true => outlines.push(LineString::new(ring)),
-                    false if twice < 0.0 => inner.push(LineString::new(ring)),
-                    false => {}
+                for ring in apart(&way) {
+                    let ring: Vec<Coord> = ring.iter().map(|&it| self.places[it]).collect();
+                    if ring.len() < 4 {
+                        continue;
+                    }
+                    let twice = twice_area(&ring);
+                    match twice > 0.0 {
+                        true => outlines.push(LineString::new(ring)),
+                        false if twice < 0.0 => inner.push(LineString::new(ring)),
+                        false => {}
+                    }
                 }
             }
         }
         (outlines, inner)
     }
+}
+
+/// The rings of a closed way that goes through some places several times, each through every place once: an area whose
+/// outline touches itself there has a hole that touches its outline, or is two.
+fn apart(way: &[usize]) -> Vec<Vec<usize>> {
+    let mut rings = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    for &place in way {
+        if let Some(&from) = at.get(&place) {
+            let mut ring = open.split_off(from);
+            for gone in &ring {
+                at.remove(gone);
+            }
+            ring.push(place);
+            rings.push(ring);
+        }
+        at.insert(place, open.len());
+        open.push(place);
+    }
+    rings
 }
 
 #[cfg(test)]
@@ -293,6 +364,18 @@ mod tests {
         (corners.iter())
             .flat_map(|line| line.windows(2).map(|it| Line::new(it[0], it[1])))
             .collect()
+    }
+
+    fn go_on(_: f64) -> std::ops::ControlFlow<()> {
+        std::ops::ControlFlow::Continue(())
+    }
+
+    fn noded(segments: &[Line]) -> Vec<Line> {
+        super::noded(segments, &mut go_on).unwrap()
+    }
+
+    fn polygonized(segments: &[Line]) -> Vec<Polygon> {
+        super::polygonized(segments, &mut go_on).unwrap()
     }
 
     fn areas(polygons: &[Polygon]) -> Vec<f64> {
@@ -367,5 +450,52 @@ mod tests {
         ]));
         // The line ends inside the second, which stays whole.
         assert_eq!(areas(&made), [50.0, 50.0, 100.0]);
+    }
+
+    /// A line cuts off a corner that touches the outline at one place.
+    #[test]
+    fn an_area_whose_outline_touches_itself_gets_a_hole_or_becomes_two() {
+        use geo::Validation;
+        // A square with a diamond inside whose top corner is on its upper edge.
+        let square: &[(f64, f64)] = &[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+            (0.0, 0.0),
+        ];
+        let diamond: &[(f64, f64)] =
+            &[(5.0, 10.0), (3.0, 7.0), (5.0, 4.0), (7.0, 7.0), (5.0, 10.0)];
+        let made = polygonized(&lines(&[square, diamond]));
+        assert_eq!(areas(&made), [12.0, 88.0]);
+        assert!(made.iter().all(|it| it.is_valid()), "{made:?}");
+        // All corners of the inner square are on the outer one.
+        let inner: &[(f64, f64)] = &[(5.0, 0.0), (10.0, 5.0), (5.0, 10.0), (0.0, 5.0), (5.0, 0.0)];
+        let made = polygonized(&lines(&[square, inner]));
+        assert_eq!(areas(&made), [12.5, 12.5, 12.5, 12.5, 50.0]);
+    }
+
+    #[test]
+    fn many_areas_beside_each_other_are_found_in_a_moment_and_can_be_stopped() {
+        // Separate squares, each with a square inside.
+        let mut all = Vec::new();
+        for number in 0..40_000 {
+            let (x, y) = (f64::from(number % 200) * 4.0, f64::from(number / 200) * 4.0);
+            for (from, to) in [(0.0, 3.0), (1.0, 2.0)] {
+                let ring = [(from, from), (to, from), (to, to), (from, to), (from, from)];
+                let ring = ring.map(|(across, up)| (x + across, y + up));
+                all.extend(ring.windows(2).map(|it| Line::new(it[0], it[1])));
+            }
+        }
+        let started = std::time::Instant::now();
+        let made = polygonized(&all);
+        assert_eq!(made.len(), 80_000);
+        assert_eq!(
+            made.iter().filter(|it| it.interiors().len() == 1).count(),
+            40_000
+        );
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        let stopped = super::polygonized(&all, &mut |_| std::ops::ControlFlow::Break(()));
+        assert!(stopped.is_err_and(|it| it.is_cancelled()));
     }
 }

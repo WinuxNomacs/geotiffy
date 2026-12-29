@@ -347,7 +347,15 @@ impl Features {
                     }),
                 };
                 let written = file.written(new.path());
-                let count = self.write(file, &written, &name, among, &mut *on_progress)?;
+                let cut = match file {
+                    LineFile::GeoJson => self.cut_at_180(among)?,
+                    _ => None,
+                };
+                let (features, among) = match &cut {
+                    Some(cut) => (cut, None),
+                    None => (self, among),
+                };
+                let count = features.write(file, &written, &name, among, &mut *on_progress)?;
                 // The layer of a Shapefile has the name of the file, whatever it was to be called.
                 let named = (file != LineFile::Shapefile).then_some(name.as_str());
                 let back = Features::open_layer(&written, named, &mut |_| {
@@ -355,8 +363,8 @@ impl Features {
                 })
                 .map_err(|error| error.context("the new file cannot be read back"))?;
                 let corners = |features: &Features| features.corners.len();
-                let wanted: usize = rows(self, among)
-                    .map(|feature| self.corners_of(feature))
+                let wanted: usize = rows(features, among)
+                    .map(|feature| features.corners_of(feature))
                     .map(|(first, end)| end - first)
                     .sum();
                 if back.len() != count || corners(&back) != wanted {

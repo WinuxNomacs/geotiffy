@@ -7,8 +7,8 @@ use geo::{
 use rstar::primitives::{GeomWithData, Rectangle};
 use rstar::{AABB, RTree};
 
-use super::{Parts, rows_of};
-use crate::crs::Conversion;
+use super::{Parts, placed, rows_of};
+use crate::crs::{Conversion, Crs};
 use crate::error::{Error, Result};
 use crate::features::Features;
 use crate::job::OnProgress;
@@ -56,9 +56,13 @@ impl Other {
                 ));
             }
         };
-        let shapes: Vec<Geometry> = (rows.iter())
-            .map(|&row| geometry(Parts::of(&features.shape_corners(row))))
-            .collect();
+        let in_degrees = features.info().crs.as_ref().is_some_and(Crs::is_geographic);
+        let shapes: Vec<Geometry> = super::each_row(
+            &rows,
+            &mut |_| std::ops::ControlFlow::Continue(()),
+            || Ok(()),
+            |(), row| Ok(geometry(Parts::of(&placed(&features, row, in_degrees)))),
+        )?;
         let boxes = (shapes.iter().enumerate())
             .filter_map(|(place, shape)| {
                 let bounds = shape.bounding_rect()?;

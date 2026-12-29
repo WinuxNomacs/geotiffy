@@ -5,8 +5,8 @@ use std::ops::ControlFlow;
 
 use geo::{Distance, Geodesic, Point};
 use geotiffy_core::{
-    ColumnJoin, Entry, Features, LocationJoin, Matches, Nearest, Overlay, PointTable, Relation,
-    ShapeKind, transform_point,
+    ColumnJoin, Crs, Entry, Features, LocationJoin, Matches, Nearest, Overlay, PointTable,
+    Relation, ShapeKind, transform_point,
 };
 use test_files::{OGRwkbGeometryType, PackageLayer, write_database};
 
@@ -1230,5 +1230,79 @@ fn the_nearest_of_the_other_features_are_found_however_far_and_measured_between_
             (distance - expected).abs() < 0.01,
             "{distance} m and {expected} m"
         );
+    }
+}
+
+#[test]
+fn features_on_both_sides_of_the_180th_meridian_meet_a_polygon_across_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let places = [(179.9, 0.5), (-179.9, 0.5), (0.0, 0.5), (178.0, 0.5)];
+    let points: Vec<String> = places.iter().map(|&it| point(it)).collect();
+    let points: Vec<(&str, &str)> = points.iter().map(|it| (it.as_str(), "{}")).collect();
+    let wells = read(&layer(folder.path(), "wells.geojson", None, &points));
+    // From 179 to 181 degrees, in a projection around 150 degrees, and as it is.
+    let across = square(179.0, 0.0, 181.0, 1.0);
+    let degrees = read(&layer(
+        folder.path(),
+        "across.geojson",
+        None,
+        &[(&across, "{}")],
+    ));
+    let pacific = Crs::from_epsg(3832).unwrap();
+    let projected = degrees
+        .reproject(&pacific, None, &mut go_on())
+        .unwrap()
+        .features;
+    for other in [&degrees, &projected] {
+        let related = wells.related(&[Relation::Within], other, None, None, &mut go_on());
+        assert_eq!(related.unwrap(), [0, 1]);
+        let clipped = wells.overlay(Overlay::Clip, other, None, None, &mut go_on());
+        assert_eq!(clipped.unwrap().features.len(), 2);
+        let counted = other
+            .count_in(&wells, None, None, None, &mut go_on())
+            .unwrap();
+        assert_eq!(number(&counted.features, 0, "count"), Some(2.0));
+    }
+}
+
+#[test]
+fn long_whole_numbers_join_by_all_of_their_digits() {
+    let folder = tempfile::tempdir().unwrap();
+    let parcels = with_values(
+        &folder,
+        "parcels.geojson",
+        &[
+            (
+                point((0.0, 0.0)),
+                r#"{"code": 9007199254740993, "label": "1234567890123"}"#,
+            ),
+            (
+                point((1.0, 0.0)),
+                r#"{"code": 9007199254740992, "label": "x"}"#,
+            ),
+        ],
+    );
+    let csv = folder.path().join("owners.csv");
+    std::fs::write(
+        &csv,
+        "code,short,owner\n9007199254740993,1234567890123,first\n9007199254740995,5,second\n",
+    )
+    .unwrap();
+    let owners = Features::open_table(&csv, None, &mut go_on()).unwrap();
+    for (mine, theirs) in [("code", "code"), ("label", "short")] {
+        let join = ColumnJoin {
+            columns: (column(&parcels, mine), column(&owners, theirs)),
+            matches: Matches::Each,
+            keep_unmatched: true,
+        };
+        let made = parcels
+            .join_by_column(&owners, &join, None, None, &mut go_on())
+            .unwrap();
+        assert_eq!(
+            text(&made.features, 0, "owner"),
+            Some("first".to_owned()),
+            "{mine}"
+        );
+        assert_eq!(text(&made.features, 1, "owner"), None, "{mine}");
     }
 }

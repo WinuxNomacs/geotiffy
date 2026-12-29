@@ -109,8 +109,25 @@ pub(crate) struct Parts {
 
 impl Parts {
     /// Heights are left behind: `geo` is flat. The outlines of polygons turn counter-clockwise and their holes clockwise,
-    /// whichever way a file has them, since a union in `geo` takes the way the first one turns for all of them.
+    /// whichever way a file has them, since a union in `geo` takes the way the first one turns for all of them. A polygon whose
+    /// rings cross themselves or each other is taken as those that it covers, since `geo` would lose parts of it.
     pub(crate) fn of(shapes: &[ShapeCorners]) -> Parts {
+        let mut parts = Parts::as_they_are(shapes);
+        if parts.polygons.0.iter().any(checking::crosses_itself) {
+            parts.polygons = MultiPolygon(
+                (parts.polygons.0.into_iter())
+                    .flat_map(|polygon| match checking::crosses_itself(&polygon) {
+                        true => checking::mended(&polygon).0,
+                        false => vec![polygon],
+                    })
+                    .collect(),
+            );
+        }
+        parts
+    }
+
+    /// The same, with polygons that cross themselves as they are.
+    pub(crate) fn as_they_are(shapes: &[ShapeCorners]) -> Parts {
         let line = |ring: &[FeatureCorner]| LineString::new(ring.iter().map(coord).collect());
         let mut parts = Parts {
             points: MultiPoint(Vec::new()),
@@ -176,6 +193,15 @@ pub(crate) fn point_shapes(points: &[Point]) -> Vec<ShapeCorners> {
                 .map(|it| vec![FeatureCorner::at(it.x(), it.y())])
                 .collect(),
         }],
+    }
+}
+
+/// The shapes of a feature, for a comparison of where they lie with others. In degrees, all longitudes are from -180 to 180.
+pub(crate) fn placed(features: &Features, row: usize, in_degrees: bool) -> Vec<ShapeCorners> {
+    let shapes = features.shape_corners(row);
+    match in_degrees {
+        true => overlay::in_the_world(shapes),
+        false => shapes,
     }
 }
 

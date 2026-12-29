@@ -23,6 +23,13 @@ const LONGEST: usize = 10_000;
 /// How deep brackets, signs and functions can lie in each other.
 const DEEPEST: usize = 100;
 
+/// How many signs an expression can join its parts with. A long sum lies in itself, and letting go of it takes room on
+/// the stack for each part.
+const MOST_JOINED: usize = 1000;
+
+/// Up to here, each whole number is one of 64 bits with a fraction: 2^53.
+const LARGEST_EXACT: u64 = 1 << 53;
+
 /// How many features are looked at between two reports of progress.
 const BETWEEN_REPORTS: usize = 4096;
 
@@ -51,6 +58,8 @@ pub enum Kind {
 pub enum Value<'a> {
     Null,
     Number(f64),
+    /// A whole number so large that [`Value::Number`] could be another one, such as a long identifier.
+    Whole(i64),
     Text(Cow<'a, str>),
     Truth(bool),
 }
@@ -70,6 +79,7 @@ pub struct Bound<'a> {
 enum Node {
     Null,
     Number(f64),
+    Whole(i64),
     Text(String),
     Truth(bool),
     /// One of the names.
@@ -179,6 +189,7 @@ impl Expression {
             token: Token::End,
             place: 0..0,
             depth: 0,
+            joined: 0,
             names: Vec::new(),
         };
         reader.advance()?;
@@ -253,6 +264,7 @@ impl Expression {
                 Node::Measure(_) => true,
                 Node::Null
                 | Node::Number(_)
+                | Node::Whole(_)
                 | Node::Text(_)
                 | Node::Truth(_)
                 | Node::Column(..) => false,
@@ -326,38 +338,50 @@ impl<'a> Bound<'a> {
         match node {
             Node::Null => Value::Null,
             Node::Number(value) => Value::Number(*value),
+            Node::Whole(value) => Value::whole(*value),
             Node::Text(text) => Value::Text(Cow::Borrowed(text)),
             Node::Truth(value) => Value::Truth(*value),
             Node::Column(slot, _) => match self.features.entry(feature, self.columns[*slot]) {
                 None => Value::Null,
                 Some(Entry::Text(text)) => Value::Text(Cow::Borrowed(text)),
-                Some(Entry::Whole(value)) => Value::Number(value as f64),
+                Some(Entry::Whole(value)) => Value::whole(value),
                 Some(Entry::Number(value)) => number(value),
             },
             Node::Measure(measure) => self.measure(*measure, feature),
             Node::Minus(one, _) => match self.of(one, feature) {
                 Value::Number(value) => Value::Number(-value),
+                Value::Whole(value) => match value.checked_neg() {
+                    Some(value) => Value::Whole(value),
+                    None => Value::Number(-(value as f64)),
+                },
                 _ => Value::Null,
             },
             Node::Not(one, _) => match self.of(one, feature) {
                 Value::Truth(value) => Value::Truth(!value),
                 _ => Value::Null,
             },
-            Node::Two(two @ (Two::And | Two::Or), one, other, _) => {
-                // The side that decides alone: false for "and", true for "or".
-                let decides = Value::Truth(*two == Two::Or);
-                let first = self.of(one, feature);
-                if first == decides {
-                    return decides;
+            Node::Two(..) => {
+                // A long sum lies in itself on its left: from the inside out, without a call for each part.
+                let (first, rest) = chain(node);
+                let mut value = self.of(first, feature);
+                for (two, other, _) in rest {
+                    value = match two {
+                        Two::And | Two::Or => {
+                            // The side that decides alone: false for "and", true for "or".
+                            let decides = Value::Truth(two == Two::Or);
+                            if value == decides {
+                                continue;
+                            }
+                            match (value, self.of(other, feature)) {
+                                (_, second) if second == decides => decides,
+                                (Value::Truth(_), Value::Truth(_)) => Value::Truth(two == Two::And),
+                                _ => Value::Null,
+                            }
+                        }
+                        _ => two_values(two, value, self.of(other, feature)),
+                    };
                 }
-                match (first, self.of(other, feature)) {
-                    (_, second) if second == decides => decides,
-                    (Value::Truth(_), Value::Truth(_)) => Value::Truth(*two == Two::And),
-                    _ => Value::Null,
-                }
-            }
-            Node::Two(two, one, other, _) => {
-                two_values(*two, self.of(one, feature), self.of(other, feature))
+                value
             }
             Node::Like {
                 value,
@@ -407,7 +431,7 @@ impl<'a> Bound<'a> {
 
     fn call(&self, function: Function, values: &'a [Node], feature: usize) -> Value<'a> {
         let value = |index: usize| self.of(&values[index], feature);
-        let with_number = |work: fn(f64) -> f64| match value(0) {
+        let with_number = |work: fn(f64) -> f64| match value(0).rounded() {
             Value::Number(one) => number(work(one)),
             _ => Value::Null,
         };
@@ -416,7 +440,11 @@ impl<'a> Bound<'a> {
             _ => Value::Null,
         };
         match function {
-            Function::Abs => with_number(f64::abs),
+            Function::Abs => match value(0) {
+                Value::Whole(value) if value > i64::MIN => Value::Whole(value.abs()),
+                _ => with_number(f64::abs),
+            },
+            Function::Floor | Function::Ceil if matches!(value(0), Value::Whole(_)) => value(0),
             Function::Floor => with_number(f64::floor),
             Function::Ceil => with_number(f64::ceil),
             Function::Sqrt => with_number(f64::sqrt),
@@ -426,6 +454,9 @@ impl<'a> Bound<'a> {
                     _ => value(1),
                 };
                 match (value(0), places) {
+                    (Value::Whole(one), Value::Number(places)) if places.round() >= 0.0 => {
+                        Value::Whole(one)
+                    }
                     (Value::Number(one), Value::Number(places)) if places.abs() <= 15.0 => {
                         let scale = 10f64.powi(places.round() as i32);
                         number((one * scale).round() / scale)
@@ -434,18 +465,23 @@ impl<'a> Bound<'a> {
                 }
             }
             Function::Min | Function::Max => {
-                let mut result = f64::NAN;
-                for index in 0..values.len() {
-                    let Value::Number(one) = value(index) else {
-                        return Value::Null;
-                    };
-                    result = match (function, result.is_nan()) {
-                        (_, true) => one,
-                        (Function::Min, false) => result.min(one),
-                        _ => result.max(one),
-                    };
+                let wanted = match function {
+                    Function::Min => Ordering::Less,
+                    _ => Ordering::Greater,
+                };
+                let mut result = value(0);
+                if !matches!(result, Value::Number(_) | Value::Whole(_)) {
+                    return Value::Null;
                 }
-                number(result)
+                for index in 1..values.len() {
+                    let one = value(index);
+                    match numbers_order(&one, &result) {
+                        None => return Value::Null,
+                        Some(order) if order == wanted => result = one,
+                        Some(_) => {}
+                    }
+                }
+                result
             }
             Function::Lower => with_text(str::to_lowercase),
             Function::Upper => with_text(str::to_uppercase),
@@ -510,11 +546,27 @@ impl<'a> Bound<'a> {
 }
 
 impl Value<'_> {
+    pub(crate) fn whole(value: i64) -> Self {
+        match value.unsigned_abs() <= LARGEST_EXACT {
+            true => Value::Number(value as f64),
+            false => Value::Whole(value),
+        }
+    }
+
+    /// With a large whole number as the nearest number, which is what arithmetic works with.
+    fn rounded(self) -> Self {
+        match self {
+            Value::Whole(value) => Value::Number(value as f64),
+            other => other,
+        }
+    }
+
     /// As the table shows it.
     pub fn text(&self) -> Cow<'_, str> {
         match self {
             Value::Null => Cow::Borrowed(""),
             Value::Number(value) => Cow::Owned(number_text(*value)),
+            Value::Whole(value) => Cow::Owned(value.to_string()),
             Value::Text(text) => Cow::Borrowed(text),
             Value::Truth(true) => Cow::Borrowed("true"),
             Value::Truth(false) => Cow::Borrowed("false"),
@@ -551,7 +603,8 @@ fn two_values<'a>(two: Two, one: Value<'a>, other: Value<'a>) -> Value<'a> {
         Two::MoreOrSame => order().map_or(Value::Null, |order| Value::Truth(order.is_ge())),
         Two::Join => Value::Text(Cow::Owned(format!("{}{}", one.text(), other.text()))),
         Two::Plus | Two::Minus | Two::Times | Two::Over | Two::Remainder => {
-            let (Value::Number(one), Value::Number(other)) = (one, other) else {
+            let (Value::Number(one), Value::Number(other)) = (one.rounded(), other.rounded())
+            else {
                 return Value::Null;
             };
             number(match two {
@@ -566,21 +619,33 @@ fn two_values<'a>(two: Two, one: Value<'a>, other: Value<'a>) -> Value<'a> {
     }
 }
 
+/// Which of two numbers is the larger, also when both are whole ones that are the same to 53 bits.
+fn numbers_order(one: &Value, other: &Value) -> Option<Ordering> {
+    match (one, other) {
+        (Value::Number(one), Value::Number(other)) => one.partial_cmp(other),
+        (Value::Whole(one), Value::Whole(other)) => Some(one.cmp(other)),
+        // A number this large has no fraction.
+        (Value::Whole(one), Value::Number(other)) => (*one as f64)
+            .partial_cmp(other)
+            .map(|order| order.then_with(|| i128::from(*one).cmp(&(*other as i128)))),
+        (Value::Number(_), Value::Whole(_)) => numbers_order(other, one).map(Ordering::reverse),
+        _ => None,
+    }
+}
+
 fn same(one: &Value, other: &Value) -> Option<bool> {
     match (one, other) {
-        (Value::Number(one), Value::Number(other)) => Some(one == other),
         (Value::Text(one), Value::Text(other)) => Some(one == other),
         (Value::Truth(one), Value::Truth(other)) => Some(one == other),
-        _ => None,
+        _ => numbers_order(one, other).map(Ordering::is_eq),
     }
 }
 
 fn order(one: &Value, other: &Value) -> Option<Ordering> {
     match (one, other) {
-        (Value::Number(one), Value::Number(other)) => one.partial_cmp(other),
         (Value::Text(one), Value::Text(other)) => Some(one.cmp(other)),
         (Value::Truth(one), Value::Truth(other)) => Some(one.cmp(other)),
-        _ => None,
+        _ => numbers_order(one, other),
     }
 }
 
@@ -619,6 +684,67 @@ type RingMeasure<'a> = dyn Fn(usize, &[(f64, f64)]) -> Option<f64> + 'a;
 
 type Wrong = (Range<usize>, String);
 
+/// A part of a chain such as a sum, with the sign that joins it to those before it, and the place of the sign.
+type Joined<'a> = (Two, &'a Node, &'a Range<usize>);
+
+/// The first part of a chain such as a sum, and what is joined to it, in that order.
+fn chain(node: &Node) -> (&Node, Vec<Joined<'_>>) {
+    let mut first = node;
+    let mut rest = Vec::new();
+    while let Node::Two(two, one, other, place) = first {
+        rest.push((*two, &**other, place));
+        first = one;
+    }
+    rest.reverse();
+    (first, rest)
+}
+
+/// What two parts that give these give together.
+fn kind_of_two(
+    two: Two,
+    first: Kind,
+    second: Kind,
+    place: &Range<usize>,
+) -> std::result::Result<Kind, Wrong> {
+    let wrong = |message: String| Err((place.clone(), message));
+    let must = |wanted: Kind, what: &str| match [first, second]
+        .into_iter()
+        .find(|it| *it != wanted && *it != Kind::Null)
+    {
+        Some(kind) => wrong(format!("{what}, not {}", kind_name(kind))),
+        None => Ok(wanted),
+    };
+    match two {
+        Two::And | Two::Or => must(
+            Kind::Truth,
+            &format!("\"{}\" takes true or false", two_name(two)),
+        ),
+        Two::Plus => must(Kind::Number, "\"+\" adds numbers: \"||\" joins texts"),
+        Two::Minus | Two::Times | Two::Over | Two::Remainder => must(
+            Kind::Number,
+            &format!("\"{}\" takes numbers", two_name(two)),
+        ),
+        Two::Join if first == Kind::Truth || second == Kind::Truth => {
+            wrong("\"||\" joins texts and numbers, not true or false".to_owned())
+        }
+        Two::Join => Ok(Kind::Text),
+        _ => {
+            let is_ordered = !matches!(two, Two::Same | Two::Other);
+            if is_ordered && (first == Kind::Truth || second == Kind::Truth) {
+                return wrong("true and false are not in an order".to_owned());
+            }
+            match together(first, second) {
+                Some(_) => Ok(Kind::Truth),
+                None => wrong(format!(
+                    "{} cannot be compared with {}",
+                    kind_name(first),
+                    kind_name(second)
+                )),
+            }
+        }
+    }
+}
+
 /// What a part gives, once the parts in it are given what they can work with.
 fn kind_of(node: &Node, holds: &dyn Fn(usize) -> Holds) -> std::result::Result<Kind, Wrong> {
     let of = |node: &Node| kind_of(node, holds);
@@ -631,7 +757,7 @@ fn kind_of(node: &Node, holds: &dyn Fn(usize) -> Holds) -> std::result::Result<K
     };
     Ok(match node {
         Node::Null => Kind::Null,
-        Node::Number(_) | Node::Measure(_) => Kind::Number,
+        Node::Number(_) | Node::Whole(_) | Node::Measure(_) => Kind::Number,
         Node::Text(_) => Kind::Text,
         Node::Truth(_) => Kind::Truth,
         Node::IsNull { value, .. } => {
@@ -650,49 +776,14 @@ fn kind_of(node: &Node, holds: &dyn Fn(usize) -> Holds) -> std::result::Result<K
             must(one, Kind::Truth, place, "\"not\" takes true or false")?;
             Kind::Truth
         }
-        Node::Two(two, one, other, place) => match two {
-            Two::And | Two::Or => {
-                let what = format!("\"{}\" takes true or false", two_name(*two));
-                must(one, Kind::Truth, place, &what)?;
-                must(other, Kind::Truth, place, &what)?;
-                Kind::Truth
+        Node::Two(..) => {
+            let (first, rest) = chain(node);
+            let mut kind = of(first)?;
+            for (two, other, place) in rest {
+                kind = kind_of_two(two, kind, of(other)?, place)?;
             }
-            Two::Plus | Two::Minus | Two::Times | Two::Over | Two::Remainder => {
-                let what = match two {
-                    Two::Plus => "\"+\" adds numbers: \"||\" joins texts".to_owned(),
-                    _ => format!("\"{}\" takes numbers", two_name(*two)),
-                };
-                must(one, Kind::Number, place, &what)?;
-                must(other, Kind::Number, place, &what)?;
-                Kind::Number
-            }
-            Two::Join => {
-                for side in [one, other] {
-                    if of(side)? == Kind::Truth {
-                        let message = "\"||\" joins texts and numbers, not true or false";
-                        return Err((place.clone(), message.to_owned()));
-                    }
-                }
-                Kind::Text
-            }
-            _ => {
-                let (first, second) = (of(one)?, of(other)?);
-                let is_ordered = !matches!(two, Two::Same | Two::Other);
-                if is_ordered && (first == Kind::Truth || second == Kind::Truth) {
-                    let message = "true and false are not in an order";
-                    return Err((place.clone(), message.to_owned()));
-                }
-                if together(first, second).is_none() {
-                    let message = format!(
-                        "{} cannot be compared with {}",
-                        kind_name(first),
-                        kind_name(second)
-                    );
-                    return Err((place.clone(), message));
-                }
-                Kind::Truth
-            }
-        },
+            kind
+        }
         Node::Like {
             value,
             pattern,
@@ -832,6 +923,8 @@ fn function_name(function: Function) -> &'static str {
 #[derive(Debug, Clone, PartialEq)]
 enum Token {
     Number(f64),
+    /// A whole number that [`Token::Number`] could not hold as it is.
+    Whole(i64),
     Word(String),
     /// A name in double quotes.
     Quoted(String),
@@ -856,6 +949,8 @@ struct Reader<'a> {
     token: Token,
     place: Range<usize>,
     depth: usize,
+    /// How many signs have joined two parts.
+    joined: usize,
     names: Vec<String>,
 }
 
@@ -886,7 +981,11 @@ impl Reader<'_> {
         let is_part = |it: char| it.is_alphanumeric() || it == '_';
         let (token, length) = if first.is_ascii_digit() || first == '.' {
             let length = number_length(rest);
+            let whole = rest[..length].parse::<i64>().ok();
             match rest[..length].parse::<f64>() {
+                _ if whole.is_some_and(|it| it.unsigned_abs() > LARGEST_EXACT) => {
+                    (Token::Whole(whole.unwrap_or_default()), length)
+                }
                 Ok(value) if value.is_finite() => (Token::Number(value), length),
                 _ => {
                     let message = format!("{} is not a number", &rest[..length]);
@@ -969,6 +1068,17 @@ impl Reader<'_> {
         Ok(read)
     }
 
+    /// Two parts joined by a sign or a word at this place.
+    fn join(&mut self, two: Two, one: Node, other: Node, place: Range<usize>) -> Read<Node> {
+        self.joined += 1;
+        if self.joined > MOST_JOINED {
+            let message =
+                format!("it joins more than {MOST_JOINED} parts: use \"in\" for a long list");
+            return Err(self.mistake(place, message));
+        }
+        Ok(Node::Two(two, Box::new(one), Box::new(other), place))
+    }
+
     fn or(&mut self) -> Read<Node> {
         let mut node = self.and()?;
         loop {
@@ -977,7 +1087,7 @@ impl Reader<'_> {
                 return Ok(node);
             }
             let other = self.deeper(Self::and)?;
-            node = Node::Two(Two::Or, Box::new(node), Box::new(other), place);
+            node = self.join(Two::Or, node, other, place)?;
         }
     }
 
@@ -989,7 +1099,7 @@ impl Reader<'_> {
                 return Ok(node);
             }
             let other = self.deeper(Self::not)?;
-            node = Node::Two(Two::And, Box::new(node), Box::new(other), place);
+            node = self.join(Two::And, node, other, place)?;
         }
     }
 
@@ -1102,7 +1212,7 @@ impl Reader<'_> {
             };
             self.advance()?;
             let other = self.deeper(Self::product)?;
-            node = Node::Two(two, Box::new(node), Box::new(other), place);
+            node = self.join(two, node, other, place)?;
         }
     }
 
@@ -1118,7 +1228,7 @@ impl Reader<'_> {
             };
             self.advance()?;
             let other = self.deeper(Self::sign)?;
-            node = Node::Two(two, Box::new(node), Box::new(other), place);
+            node = self.join(two, node, other, place)?;
         }
     }
 
@@ -1139,6 +1249,7 @@ impl Reader<'_> {
         let token = std::mem::replace(&mut self.token, Token::End);
         let node = match token {
             Token::Number(value) => Node::Number(value),
+            Token::Whole(value) => Node::Whole(value),
             Token::Text(text) => Node::Text(text),
             Token::Quoted(name) => self.column(name, place),
             Token::Measure(name) => {
@@ -1277,6 +1388,64 @@ mod tests {
         features
     }
 
+    #[test]
+    fn whole_numbers_longer_than_a_number_holds_stay_as_they_are() {
+        use Value::{Number, Truth, Whole};
+        let large = 9_007_199_254_740_993;
+        assert_eq!(values("9007199254740993")[0], Whole(large));
+        assert_eq!(
+            values("9007199254740992")[0],
+            Number(9_007_199_254_740_992.0)
+        );
+        for (text, expected) in [
+            ("9007199254740993 = 9007199254740992", false),
+            ("9007199254740993 > 9007199254740992", true),
+            ("9007199254740992 < 9007199254740993", true),
+            ("9007199254740993 in (1, 9007199254740993)", true),
+        ] {
+            assert_eq!(values(text)[0], Truth(expected), "{text}");
+        }
+        for text in [
+            "-(-9007199254740993)",
+            "abs(-9007199254740993)",
+            "round(9007199254740993)",
+            "max(1, 9007199254740993)",
+            "coalesce(null, 9007199254740993)",
+        ] {
+            assert_eq!(values(text)[0], Whole(large), "{text}");
+        }
+        assert_eq!(
+            values("'A' || 9007199254740993")[0].text(),
+            "A9007199254740993"
+        );
+        assert_eq!(
+            values("9007199254740993 / 9007199254740993")[0],
+            Number(1.0)
+        );
+    }
+
+    #[test]
+    fn a_long_sum_is_worked_out_and_a_far_longer_one_is_refused() {
+        // In a thread with as little room as the first one of a program has on Windows.
+        let worked_out = || values(&vec!["1"; 1000].join(" + "))[0].clone();
+        let thread = std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(worked_out);
+        assert_eq!(thread.unwrap().join().unwrap(), Value::Number(1000.0));
+        for (sign, part) in [
+            (" + ", "1"),
+            (" * ", "1"),
+            (" or ", "true"),
+            (" and ", "true"),
+        ] {
+            let wrong = Expression::parse(&vec![part; 1100].join(sign)).unwrap_err();
+            assert!(
+                wrong.to_string().contains("more than 1000 parts"),
+                "{wrong}"
+            );
+        }
+    }
+
     fn values(text: &str) -> Vec<Value<'static>> {
         let features = features(None);
         let expression = Expression::parse(text).unwrap();
@@ -1285,6 +1454,7 @@ mod tests {
             Value::Text(text) => Value::Text(Cow::Owned(text.into_owned())),
             Value::Null => Value::Null,
             Value::Number(value) => Value::Number(value),
+            Value::Whole(value) => Value::Whole(value),
             Value::Truth(value) => Value::Truth(value),
         });
         values.collect()

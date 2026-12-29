@@ -1010,3 +1010,27 @@ fn new_columns_of_a_shapefile_that_would_be_cut_to_one_name_get_two() {
     );
     assert_eq!(rows[0][5], Some("second".to_owned()));
 }
+
+#[test]
+fn a_long_whole_number_is_typed_copied_and_selected_with_all_its_digits() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sites.geojson");
+    fs::write(&path, sites()).unwrap();
+    let mut editing = VectorEditing::new(&read(&path));
+    let count = 2;
+    editing.edit(&set(0, count, "9007199254740993")).unwrap();
+    editing.edit(&set(1, count, "9007199254740992")).unwrap();
+    let copy = VectorEdit::AddColumn {
+        name: "copy".into(),
+        holds: Holds::Whole,
+    };
+    editing.edit(&copy).unwrap();
+    editing.edit(&calculate("copy", "count", None)).unwrap();
+
+    let column = |row: usize| table(editing.features()).1[row][4].clone();
+    assert_eq!(column(0), Some("9007199254740993".to_owned()));
+    assert_eq!(column(1), Some("9007199254740992".to_owned()));
+    let wanted = geotiffy_core::Expression::parse("count = 9007199254740993").unwrap();
+    let found = editing.features().select(&wanted, None, &mut go_on());
+    assert_eq!(found.unwrap(), [0]);
+}

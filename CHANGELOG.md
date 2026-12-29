@@ -12,6 +12,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   A Shapefile keeps letters of every alphabet, and numbers of any size that it has room for. Columns whose names would clash in the new file get
   others, and the notes name them, as they name dates and true or false that become texts and numbers. Two layers of one GeoPackage can be edited
   and saved one after the other. A removed column that comes back with "Undo" can be saved again. A file that cannot be saved says which value is why.
+- **Fixed: tools for points, lines and polygons.** Polygons that overlap or cross themselves keep all that they cover in `fix`, `dissolve`, `clip`,
+  `difference`, `intersection` and `buffer`. Shapes across the 180th meridian stay whole when they change their coordinate system, are found by
+  `select --location`, and are cut there in a GeoJSON file, as its standard asks. Identifiers of more than 12 digits join, compare and copy with
+  all of their digits. `polygons --enclosed` is no longer slow on many areas, and can be stopped.
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
   with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
   two surveys" lines them up first where they are shifted, and gives cut and fill, for areas of their own too. They measure as the tools
