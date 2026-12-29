@@ -17,6 +17,6 @@ try {
   Press 'Undo'; Start-Sleep 3; [Shot]::Save($h,"$Out\live-undone.png")
   Press 'Layer Slope of live'; Press 'Make a file of Slope of live'; Start-Sleep 2; [Shot]::Save($h,"$Out\live-make.png")
   "file untouched: $((& $hash) -eq $before)"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if($p.HasExited){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  Stop-It
 }

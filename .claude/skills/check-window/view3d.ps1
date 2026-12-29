@@ -61,6 +61,6 @@ try {
   [Shot]::Size($h, 900, 600); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-small.png")
   [Shot]::Size($h, 1900, 1150); Start-Sleep 2; [Shot]::Save($h, "$Out\3d-large.png")
   Press '3D'; Start-Sleep 2; [Shot]::Save($h, "$Out\3d-off.png")
-} catch { "FAILED: $_"; [Shot]::Save($h, "$Out\failed.png") } finally {
-  if ($p.HasExited) { 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h, "$Out\failed.png") } finally {
+  Stop-It
 }

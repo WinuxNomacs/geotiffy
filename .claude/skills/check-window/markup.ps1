@@ -8,4 +8,4 @@ try {
   "dialog: $([bool](Find "Layers of a $Kind file"))"; [Shot]::Save($h,"$Out\$Kind-dialog.png")
   Press "Add $Count layers"; Start-Sleep -Seconds 3; [Shot]::Save($h,"$Out\$Kind-layers.png")
   Start-Sleep -Seconds 8; [Shot]::Save($h,"$Out\$Kind-later.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

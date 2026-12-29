@@ -14,4 +14,4 @@ try {
   if(-not [Shot]::SaveAs('Save report', "$(Resolve-Path $Out)\piles")){ throw 'no dialog to save with' }
   Start-Sleep -Seconds 4; [Shot]::Save($h,"$Out\report-saved.png")
   "piles.html exists: $(Test-Path "$Out\piles.html")"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

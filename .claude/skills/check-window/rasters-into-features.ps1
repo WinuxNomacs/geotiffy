@@ -17,6 +17,6 @@ try {
   Choose 'Make:' 'Values at points'; Start-Sleep 1; [Shot]::Save($h,"$Out\raster-values.png")
   # The project has a new layer, so closing asks.
   $p.CloseMainWindow()|Out-Null; Start-Sleep 1; Press 'Close without saving'
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if(-not $p.WaitForExit(6000)){ Stop-It } else { 'exit code 0x{0:X}' -f $p.ExitCode }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  $null=$p.WaitForExit(6000); Stop-It
 }

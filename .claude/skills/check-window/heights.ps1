@@ -20,4 +20,4 @@ try {
   Choose 'Tool:' 'Cut and fill'; Start-Sleep 1; Choose 'After:' 'sea'; Start-Sleep 2; [Shot]::Save($h,"$Out\mismatch.png")
   "offers to convert: $([bool](Find 'Convert the heights'))"
   Press 'Leave them as they are'; Start-Sleep 1; [Shot]::Save($h,"$Out\left.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

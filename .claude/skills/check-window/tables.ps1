@@ -17,4 +17,4 @@ try {
   Choose 'Separator' 'Commas'; Start-Sleep 1; [Shot]::Save($h,"$Out\table-commas.png")
   Choose 'Separator' 'Semicolons'; Choose 'Height' 'None'; Start-Sleep 1; [Shot]::Save($h,"$Out\table-flat.png")
   Press 'Cancel'; Start-Sleep 1; [Shot]::Save($h,"$Out\table-left.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

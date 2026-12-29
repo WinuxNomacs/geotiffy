@@ -26,4 +26,4 @@ try {
   if(-not [Shot]::SaveAs('Export the layout', (Join-Path (Resolve-Path $Out) 'page'))){ throw 'no dialog to export with' }
   Start-Sleep -Seconds 5; "page.pdf exists: $(Test-Path "$Out\page.pdf")"; [Shot]::Save($h,"$Out\designer-exported.png")
   Press 'Back to the map'; Start-Sleep 1; [Shot]::Save($h,"$Out\designer-back.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

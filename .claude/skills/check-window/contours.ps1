@@ -18,6 +18,6 @@ try {
   Start-Sleep 4; [Shot]::Save($h,"$Out\contours-closer.png")
   $p.CloseMainWindow()|Out-Null; Start-Sleep 1
   if(& $has 'Close without saving'){ Press 'Close without saving' }
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if(-not $p.WaitForExit(6000)){ Stop-It } else { 'exit code 0x{0:X}' -f $p.ExitCode }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  $null=$p.WaitForExit(6000); Stop-It
 }

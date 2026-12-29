@@ -17,7 +17,7 @@ try {
   Press 'Change the pixels'; Start-Sleep 2; [Shot]::Save($h,"$Out\edit-filled.png")
   Press 'Undo'; Start-Sleep 1; Press 'Smooth what is filled'; Press 'Change the pixels'; Start-Sleep 2; [Shot]::Save($h,"$Out\edit-filled-smooth.png")
   Choose 'Change:' 'The pixel that you click'; Choose 'They are:' 'Set to a value'; Click 600 950; Enter-Number 'Value:' '900'; Press 'Change the pixels'
-  Choose 'Change:' 'Everything'; Choose 'They are:' 'Spikes filled from around'; Enter-Number 'Within:' '30'; Enter-Number 'Standing out by:' '50'
+  Choose 'Change:' 'Everything'; Choose 'They are:' 'Spikes filled from around'; Enter-Number 'Within:' '40'; Enter-Number 'Standing out by:' '50'
   Press 'Find them'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-found.png")
   Press 'Change the pixels'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-filled.png")
   Choose 'They are:' 'Smoothed, keeping edges'; Start-Sleep 1; Press 'Change the pixels'; Start-Sleep 4; [Shot]::Save($h,"$Out\edit-kept-edges.png")
@@ -27,6 +27,6 @@ try {
   Press 'Undo'; Start-Sleep 1; $p.CloseMainWindow()|Out-Null; Start-Sleep 2
   "window asks before it closes: $(-not $p.HasExited)"; [Shot]::Save($h,"$Out\edit-question.png")
   $saved=& $hash; Press 'Close without saving'; $null=$p.WaitForExit(6000); "file as it was saved: $((& $hash) -eq $saved)"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if($p.HasExited){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  Stop-It
 }

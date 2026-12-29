@@ -18,4 +18,4 @@ try {
   # The middle of the map, where the field in the middle lies.
   $r=$w.Current.BoundingRectangle; $at=[Shot]::Inside($h,[int]($r.X+$r.Width*0.62),[int]($r.Y+$r.Height/2))
   Click $at.X $at.Y; Start-Sleep 1; [Shot]::Save($h,"$Out\vector-clicked.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

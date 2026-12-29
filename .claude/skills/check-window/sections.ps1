@@ -27,4 +27,4 @@ try {
   Press 'Save as DXF'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save as DXF', "$(Resolve-Path $Out)\sections")){ throw 'no dialog to save with' }
   Start-Sleep -Seconds 3; "sections.dxf exists: $(Test-Path "$Out\sections.dxf")"
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

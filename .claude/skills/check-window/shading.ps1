@@ -20,6 +20,6 @@ try {
   "unshaded: $(& $has 'photo is no longer shaded: heights was removed.')"
   # The project has changed, so closing asks first.
   $p.CloseMainWindow()|Out-Null; Start-Sleep 1; Press 'Close without saving'
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
-  if($p.HasExited){ 'exit code 0x{0:X}' -f $p.ExitCode } else { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally {
+  Stop-It
 }

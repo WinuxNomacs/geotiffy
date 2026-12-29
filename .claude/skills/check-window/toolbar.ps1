@@ -12,4 +12,4 @@ try {
   $list=New-Object Windows.Automation.AndCondition((New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)),(New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Tool:')))
   ClickOn $w.FindFirst($T::Descendants,$list); Start-Sleep 1; [Shot]::Save($h,"$Out\tools.png")
   Type-Text 'polyg'; [Shot]::Save($h,"$Out\tools-found.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

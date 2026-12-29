@@ -15,4 +15,4 @@ try {
   Press 'More for made'; Press 'About this file'; Start-Sleep 1; [Shot]::Save($h,"$Out\about-file.png")
   "record shown: $([bool](Find 'Read hills.tif'))"
   Press 'Close'; Start-Sleep 1; [Shot]::Save($h,"$Out\after.png")
-} catch { "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
