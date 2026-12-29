@@ -1867,6 +1867,13 @@ Python: `Layer(tiles=...)`. A layer keeps the tiles found when it was opened unt
 `geotiffy-tiles-<mark>.ovr`, which stay in the folder when no project uses them any more. Checked on Windows (1962 Rust tests, 276 Python, and the real window with
 eleven made-up tiles) and Linux (1958 and 288).
 
+**Part 3 is built (2026-12-28), on the branch `tiles-writing`.** `convert_split` and `join_split` in `crates/core/src/split.rs` (tests: `core/tests/split.rs`, against the one file
+that `convert` or `join` makes). `--split PIXELS` and `--tile-name` for `convert`, `merge` and `stack`, since the command `split` cuts features; `split=` and `tile_name=` in Python;
+"A folder of tiles" at "Make:" in the panel "Export". Tiles are named by column and row from the top left (`ortho_c02_r11.tif`), those without data are left out, and only a new
+or empty folder is written. When pixels change, the whole result is made first and then cut, since what stands for no data and a stretched range follow from all pixels.
+Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 s for one file. When the folder becomes a layer and is large, its overviews are written into it
+(`geotiffy-tiles.ovr`), as beside any large file.
+
 ## Request: thermal images of DJI's drones
 
 The user's note (2026-12-27): they own `dji-thermal-cli`, which has a full port of DJI's thermal SDK in Python, and as much of it as needed can be
