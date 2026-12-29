@@ -22,7 +22,7 @@ use crate::job::{OnProgress, report};
 use crate::made_by::Recording;
 use crate::numbers::Numbers;
 use crate::pixels::{Blank, NewRaster};
-use crate::raster::{Raster, Window};
+use crate::raster::{MAX_PIXELS_PER_READ, Raster, Window};
 
 /// The mean radius of the earth, in metres, by which degrees become metres.
 pub(crate) const EARTH_RADIUS: f64 = 6_371_008.8;
@@ -32,6 +32,41 @@ const NONE: u32 = u32::MAX;
 
 /// How many rows are read, or worked out in threads, at once.
 const ROWS: usize = 256;
+
+/// The same of a raster so wide, as many of them as can be read at once.
+fn rows_at_once(width: usize) -> usize {
+    (MAX_PIXELS_PER_READ / width.max(1)).clamp(1, ROWS)
+}
+
+/// Whether a distance is no more than the one asked for, but for what rounding adds: three steps of 0.1 are 0.3.
+pub(crate) fn is_within(distance: f64, within: f64) -> bool {
+    distance <= within * (1.0 + 1e-9)
+}
+
+/// Whether a number as a band stores it stands for a value asked for. The band may hold the nearest it can to the value: 0.1
+/// as a 32-bit fraction is not 0.1, and neither is a stored 3 times a scale of 0.1 quite 0.3.
+fn stands_for(
+    stored: f64,
+    asked: f64,
+    (times, plus): (f64, f64),
+    numbers: Option<Numbers>,
+) -> bool {
+    if stored * times + plus == asked {
+        return true;
+    }
+    let wanted = (asked - plus) / times;
+    match numbers {
+        Some(Numbers::Float32) => stored == f64::from(wanted as f32),
+        Some(Numbers::Float64) | None => {
+            let largest = (stored * times).abs().max(plus.abs());
+            (times, plus) != (1.0, 0.0)
+                && (stored * times + plus - asked).abs() <= 4.0 * f64::EPSILON * largest
+        }
+        Some(_) => {
+            stored == wanted.round() && (stored - wanted).abs() <= 1e-9 * stored.abs().max(1.0)
+        }
+    }
+}
 
 /// What [`Raster::distance`] is to make.
 #[derive(Debug, Clone, PartialEq)]
@@ -176,10 +211,11 @@ impl Raster {
                 Error::new(format!("cannot write in {}: {error}", beside.display()))
             })?;
         let rows_file = scratch.path().join("rows");
-        let (times, plus) = about.conversion;
+        let numbers = Numbers::named(&about.data_type);
         let is_target = |value: f64| match how.values.is_empty() {
             true => !value.is_nan(),
-            false => how.values.contains(&(value * times + plus)),
+            false => (how.values.iter())
+                .any(|&asked| stands_for(value, asked, about.conversion, numbers)),
         };
         let found = self.down_and_up(how.band, &rows_file, &is_target, &mut |done| {
             on_progress(done * 0.5)
@@ -227,13 +263,14 @@ impl Raster {
             let mut out = BufWriter::new(File::create(file).map_err(cannot)?);
             let mut above = vec![NONE; width];
             let mut bytes = Vec::with_capacity(width * 4);
-            for y in (0..height).step_by(ROWS) {
+            let at_once = rows_at_once(width);
+            for y in (0..height).step_by(at_once) {
                 report(on_progress, y, 2 * height)?;
                 let window = Window {
                     x: 0,
                     y,
                     width,
-                    height: ROWS.min(height - y),
+                    height: at_once.min(height - y),
                 };
                 let mut values = self.read(band, window, width, window.height)?;
                 let opacity = match info.opacity_band == Some(band) {
@@ -308,9 +345,10 @@ fn along_rows(
     let mut input = BufReader::new(File::open(file).map_err(cannot)?);
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
     let mut bytes = vec![0; width * 4];
-    for y in (0..height).step_by(ROWS) {
+    let at_once = rows_at_once(width);
+    for y in (0..height).step_by(at_once) {
         report(on_progress, y, height)?;
-        let count = ROWS.min(height - y);
+        let count = at_once.min(height - y);
         let mut rows = Vec::with_capacity(count);
         for _ in 0..count {
             input.read_exact(&mut bytes).map_err(cannot)?;
@@ -335,7 +373,7 @@ fn along_rows(
                             nearest(row, (up / across).powi(2), &mut squared);
                             for &value in &squared {
                                 let distance = across * value.sqrt();
-                                let value = match within.is_none_or(|within| distance <= within) {
+                                let value = match within.is_none_or(|it| is_within(distance, it)) {
                                     true => distance as f32,
                                     false => f32::NAN,
                                 };
@@ -407,6 +445,48 @@ fn nearest(rows: &[u32], ratio: f64, squared: &mut [f64]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_stands_for_the_value_that_the_band_holds_as_nearly_as_it_can_and_for_no_other() {
+        let plain = (1.0, 0.0);
+        let single = Some(Numbers::Float32);
+        assert!(stands_for(f64::from(0.1_f32), 0.1, plain, single));
+        assert!(!stands_for(
+            f64::from(0.1_f32.next_up()),
+            0.1,
+            plain,
+            single
+        ));
+        assert!(!stands_for(f64::NAN, 0.1, plain, single));
+        let byte = Some(Numbers::UInt8);
+        assert!(stands_for(3.0, 0.3, (0.1, 0.0), byte));
+        assert!(!stands_for(3.0, 0.31, (0.1, 0.0), byte));
+        assert!(!stands_for(2.0, 2.4, plain, byte) && !stands_for(2.0, 1.6, plain, byte));
+        let double = Some(Numbers::Float64);
+        assert!(stands_for(3.0, 0.3, (0.1, 0.0), double));
+        assert!(!stands_for(0.1_f64.next_up(), 0.1, plain, double));
+    }
+
+    #[test]
+    fn a_very_wide_raster_is_taken_in_fewer_rows_at_once() {
+        for width in [
+            1,
+            1000,
+            262_144,
+            262_145,
+            1_000_000,
+            MAX_PIXELS_PER_READ,
+            usize::MAX,
+        ] {
+            let rows = rows_at_once(width);
+            assert!((1..=ROWS).contains(&rows), "{width}: {rows}");
+            assert!(
+                rows == 1 || rows * width <= MAX_PIXELS_PER_READ,
+                "{width}: {rows}"
+            );
+        }
+        assert_eq!((rows_at_once(262_144), rows_at_once(262_145)), (256, 255));
+    }
 
     /// The same by trying every column.
     fn every(rows: &[u32], ratio: f64) -> Vec<f64> {

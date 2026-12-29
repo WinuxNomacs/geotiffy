@@ -182,3 +182,41 @@ fn a_distance_that_cannot_be_used_is_refused() {
         assert!(refused.contains(message), "{within}: {refused}");
     }
 }
+
+/// A value such as the lowest 32-bit number, when the file does not say that it means no data, and one that is infinite.
+#[test]
+fn a_huge_value_changes_the_mean_and_the_spread_of_the_pixels_near_it_and_of_no_other() {
+    let (_folder, at) = folder();
+    let (width, height) = (400, 30);
+    let ground = |column: usize, row: usize| 100.0 + ((column * 7 + row * 13) % 11) as f32 / 4.0;
+    let clean = at("clean.tif");
+    test_files::write_surface(&clean, (width, height), 1.0, ground);
+    // The first pixel, from which the sums once counted, and one within a row.
+    for (huge, places) in [
+        (f32::MIN, [(0, 0), (200, 15)]),
+        (1e12, [(0, 0), (200, 15)]),
+        (f32::INFINITY, [(3, 2), (200, 15)]),
+    ] {
+        let file = at("huge.tif");
+        test_files::write_surface(&file, (width, height), 1.0, |column, row| {
+            match places.contains(&(column, row)) {
+                true => huge,
+                false => ground(column, row),
+            }
+        });
+        for statistic in [Statistic::Mean, Statistic::Spread] {
+            let found = values(&attempt(statistic, 3.5, &file).unwrap().1);
+            let expected = values(&attempt(statistic, 3.5, &clean).unwrap().1);
+            for (index, (found, expected)) in found.iter().zip(&expected).enumerate() {
+                let (column, row) = (index % width, index / width);
+                let is_near = places.iter().any(|&(x, y): &(usize, usize)| {
+                    (x as f64 - column as f64).hypot(y as f64 - row as f64) < 4.0
+                });
+                assert!(
+                    is_near || (found - expected).abs() <= 1e-4,
+                    "{statistic:?} of {huge} at {column}, {row}: {found} {expected}"
+                );
+            }
+        }
+    }
+}

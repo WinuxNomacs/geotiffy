@@ -722,7 +722,9 @@ impl<'a> Grid<'a> {
                         },
                         recording: Recording::default(),
                     };
-                    return self.measured(water, &stages).map_err(Stop::Failed);
+                    let mut water = self.measured(water, &stages).map_err(Stop::Failed)?;
+                    water.level = filling.level.unwrap_or(up_to);
+                    return Ok(water);
                 }
             }
         }
@@ -747,13 +749,15 @@ impl<'a> Grid<'a> {
         work.bottoms.insert(bottom);
         let bottom_height = f64::from(self.height(bottom)?);
         let (clicked, filling) = (work.clicked, work.filling);
+        // As the heights are held: a level that is the height of the ground does not reach above it by what rounding took.
+        let asked = filling.level.map(|level| f64::from(level as f32));
         // The spill, whether the hollow holds water, and the level up to which the water is worked out. A pass with lower ground
         // beyond it that is not as high as the place given is no spill: the water fills both sides, as in a bathtub.
         let decide = |spill: Spill| -> Option<(Spill, bool, f64)> {
             let holds =
                 spill.height > clicked && spill.height - bottom_height >= filling.least_depth;
             match holds || spill.outlet != Outlet::Pass {
-                true => Some((spill, holds, filling.level.unwrap_or(spill.height))),
+                true => Some((spill, holds, asked.unwrap_or(spill.height))),
                 false => None,
             }
         };

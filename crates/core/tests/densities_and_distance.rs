@@ -1120,3 +1120,75 @@ fn distances_are_refused_without_what_they_need_and_a_stop_leaves_no_file() {
     );
     assert!(!result.exists());
 }
+
+#[test]
+fn cells_are_found_by_the_values_that_the_file_can_only_come_near() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut values = vec![-9999.0; 100];
+    values[34] = 0.1;
+    values[78] = 0.2;
+    let singles = folder.path().join("singles.tif");
+    let place = [500_000.0, 1.0, 0.0, 4_980_000.0, 0.0, -1.0];
+    grid(&singles, 32633, place, (10, 10), values);
+    // Whole numbers that stand for tenths: 3 is 0.30000000000000004.
+    let scaled = folder.path().join("scaled.tif");
+    let mut whole = [9_u8; 100];
+    whole[34] = 3;
+    test_files::write_numbers(&scaled, (10, 10), &whole);
+    test_files::give_meaning(&scaled, 0.1, 0.0);
+    for (file, value) in [(&singles, 0.1), (&scaled, 0.3)] {
+        let raster = Raster::open(file).unwrap();
+        let result = folder.path().join("distance.tif");
+        let how = to_cells(vec![value], None);
+        let made = raster.distance(&how, &result, &mut go_on());
+        assert_eq!(made.unwrap().found, 1, "{value}");
+        let (_, _, away) = band_of(&result);
+        assert_eq!((away[34], away[37]), (0.0, 3.0));
+        std::fs::remove_file(&result).unwrap();
+    }
+}
+
+#[test]
+fn what_lies_exactly_as_far_as_asked_is_within() {
+    let folder = tempfile::tempdir().unwrap();
+    // On the middle of a pixel, with pixels of 1 m around it to 3 m away.
+    let source = layer(
+        folder.path(),
+        "point.geojson",
+        Some(32633),
+        &[(
+            r#"{"type": "Point", "coordinates": [500003.5, 4980003.5]}"#,
+            "{}",
+        )],
+    );
+    let like = folder.path().join("like.tif");
+    let cells = |side: f64| {
+        let mut values = vec![-9999.0; 49];
+        values[24] = 1.0;
+        let place = [500_000.0, side, 0.0, 4_980_007.0, 0.0, -side];
+        grid(&like, 32633, place, (7, 7), values);
+        Raster::open(&like).unwrap()
+    };
+    let count = |file: &Path| {
+        let (_, _, away) = band_of(file);
+        away.iter().filter(|it| !it.is_nan()).count()
+    };
+    // Those within a circle of 3 pixels: 29 of 49, 4 of them at its very edge.
+    let raster = cells(1.0);
+    let result = folder.path().join("features.tif");
+    let how = DistanceToFeatures {
+        within: Some(3.0),
+        options: ConvertOptions {
+            like: Some(Like::of(&raster).unwrap()),
+            ..Default::default()
+        },
+    };
+    (read(&source).distance(&how, None, &result, &mut go_on())).unwrap();
+    assert_eq!(count(&result), 29);
+    // Of 0.1, three of which are a little more than 0.3.
+    let raster = cells(0.1);
+    let result = folder.path().join("cells.tif");
+    let how = to_cells(Vec::new(), Some(0.3));
+    raster.distance(&how, &result, &mut go_on()).unwrap();
+    assert_eq!(count(&result), 29);
+}

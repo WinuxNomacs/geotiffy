@@ -4104,14 +4104,9 @@ file and the feature list.
 Read in eight areas on 2026-12-28, at commit 7c8cb6f. All of it is corrected on the branch `review-fixes`, a commit for each group. "Seen" means it was
 reproduced, the others are from reading the code. An entry goes from this list once it is corrected and merged.
 
-**Window**, **Units and heights**, **Saving**, **Vector tools** and **Map, projects, printing, 3D**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
+**Window**, **Units and heights**, **Saving**, **Vector tools**, **Map, projects, printing, 3D** and **Raster tools**: corrected and tested on the branch, each new engine and command line test seen failing on the old code
 (not yet the window tests in `table.rs` and `live.rs`). Open:
 - The suggested radius of a heatmap is worked out on the drawing thread (`on_pixels.rs`): short waits on very large layers.
-
-**Raster tools**
-- Seen: `around` mean and spread are wrong along the row of one huge undeclared value (`around.rs:280`). `distance --to-values` misses values of 32-bit and scaled bands (`distance.rs:180`),
-  and fails above 262,144 columns (`:34`). Live terrain fails on rasters of one row or column and long narrow ones (`live.rs:311`). `distance --within` leaves out what is exactly
-  that far (`distances.rs:219`). `water --level` at the spill height floods flat ground (`water.rs:900`).
 
 **Commands, Python and documents**
 - Seen: `edit --only-gaps` is ignored with `--copy-from`, `--level` and `--smooth-keeping-edges`, so that every chosen pixel changes, in place too (`edit.rs:64`).

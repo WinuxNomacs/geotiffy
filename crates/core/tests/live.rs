@@ -582,3 +582,36 @@ fn a_live_formula_reads_a_jpeg_2000_picture() {
         assert_eq!(value, stored * 2.0, "{index}");
     }
 }
+
+/// A row alone has nothing above it, so no slope, as `terrain` finds none; and a long narrow raster shrinks to one.
+#[test]
+fn live_terrain_opens_rasters_of_one_row_or_column_and_long_narrow_ones() {
+    let folder = tempfile::tempdir().unwrap();
+    let slope = Terrain::Slope { in_percent: false };
+    for size in [(300, 1), (1, 300), (1, 1), (3000, 3), (3, 3000)] {
+        let file = folder.path().join("narrow.tif");
+        test_files::write_heights(&file, size, CORNER, 1.0, |x, y| (x + y) as f32);
+        let source = Raster::open(&file).unwrap();
+        let named = [Named {
+            name: "narrow",
+            raster: &source,
+        }];
+        let recipe = Recipe::Terrain {
+            band: 1,
+            terrain: slope,
+            over: None,
+        };
+        let live = Live::new(&recipe, &named).unwrap_or_else(|error| panic!("{size:?}: {error}"));
+        let raster = live.open().unwrap();
+        let values = raster.read(1, whole(&raster), size.0, size.1).unwrap();
+        for (index, (&value, &expected)) in values.iter().zip(&made(slope, &file)).enumerate() {
+            assert!(
+                same(value, expected) || (value - expected).abs() < 1e-4,
+                "{size:?} {index}: {value}, {expected}"
+            );
+        }
+        // Zoomed out, by the level that is as small.
+        let (width, height) = (size.0.div_ceil(8), size.1.div_ceil(8));
+        raster.read(1, whole(&raster), width, height).unwrap();
+    }
+}
