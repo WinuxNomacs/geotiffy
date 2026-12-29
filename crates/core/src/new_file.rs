@@ -142,10 +142,7 @@ impl NewFile {
 
     /// The bytes free on the disk, if the system says.
     pub(crate) fn free_space(&self) -> Option<u64> {
-        let folder = CString::new(self.folder.path().to_str()?).ok()?;
-        // SAFETY: the name ends with a zero and outlives the call.
-        let free = unsafe { gdal_sys::VSIGetDiskFreeSpace(folder.as_ptr()) };
-        u64::try_from(free).ok()
+        free_space(self.folder.path())
     }
 
     /// Gives the file its name. It must be complete and closed.
@@ -305,6 +302,16 @@ impl NewFolder {
         &self.unfinished
     }
 
+    /// Where to write what the folder is made from and does not hold.
+    pub(crate) fn aside(&self, name: &str) -> PathBuf {
+        self.outer.path().join(name)
+    }
+
+    /// The bytes free on the disk, if the system says.
+    pub(crate) fn free_space(&self) -> Option<u64> {
+        free_space(self.outer.path())
+    }
+
     pub(crate) fn finish(self) -> Result<()> {
         refuse_filled(&self.result)?;
         if self.result.exists() {
@@ -315,6 +322,13 @@ impl NewFolder {
         let _ = self.outer.close();
         Ok(())
     }
+}
+
+fn free_space(folder: &Path) -> Option<u64> {
+    let folder = CString::new(folder.to_str()?).ok()?;
+    // SAFETY: the name ends with a zero and outlives the call.
+    let free = unsafe { gdal_sys::VSIGetDiskFreeSpace(folder.as_ptr()) };
+    u64::try_from(free).ok()
 }
 
 fn refuse_filled(folder: &Path) -> Result<()> {

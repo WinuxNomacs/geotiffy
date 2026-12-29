@@ -95,6 +95,7 @@ renamed and made see-through. Layers in other coordinate systems are placed wher
 A folder of tiles, as large orthophotos and surfaces are often delivered, becomes one layer: drop the folder, or choose "Open a folder of tiles" in the
 menu "File". When files that you open together lie side by side, Geotiffy asks whether they become one layer or one each. Files that do not fit the others
 are left out, and "About this file" in the "..." menu says why. A folder of tiles is only read: to edit it, make one file of it with "Export" first.
+"Export" also writes such a folder: choose "A folder of tiles" at "Make:".
 A click on the name of a layer chooses it, and the buttons for its style, its analysis, its edits and its export show under the name; the
 rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search, which also knows other words: "stockpile" finds "Volume".
 
@@ -278,6 +279,8 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   The panel shows how large the result will be before anything is written, and the new file becomes a layer.
 - The same panel merges several layers into one file, as they cover each other on the map, or makes them the bands of one file.
   It can also fill small gaps without data from the pixels around them, with or without smoothing what it fills.
+- For programs that cannot take one large file, it makes a folder of GeoTIFF tiles instead ("Make:"), of the size you choose and named by
+  column and row. The folder opens again as one layer.
 
 ### Points, lines and polygons
 
@@ -404,6 +407,7 @@ geotiffy select buildings.gpkg roofs.gpkg --where "kind = 'roof' and height > 6"
 geotiffy edit buildings.gpkg --in-place --set "height=height * 0.3048" --where "height > 0"   # values and columns of features; --add-column, --rename
 geotiffy edit wells.shp --in-place --move 12.5,-3 --remove-where "depth < 2"   # move features, and remove those for which it is true
 geotiffy convert tiles/ whole.tif       # a folder of tiles is one raster, for every command; info says which files do not fit
+geotiffy convert ortho.tif delivery --split 5000   # and a new folder of tiles with sides of 5000 pixels
 geotiffy stats elevation.tif           # lowest, highest and mean value of each band
 geotiffy profile elevation.tif --line 500000,4980000,501000,4981000   # heights along a line
 geotiffy sections before.tif after.tif --line 500000,4980000,501000,4981000 --every 20 --width 60 --drawing sections.dxf   # sections across a line, their cut and fill

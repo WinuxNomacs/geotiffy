@@ -6,8 +6,8 @@ use clap::error::ErrorKind;
 use clap::{Args, CommandFactory as _, ValueEnum};
 use geotiffy_core::{
     Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Like, Numbers,
-    Outlines, Outlook, Range, Raster, RasterFormat, Resampling, Separator, Shape, XyzText, convert,
-    join, preview, preview_joined,
+    Outlines, Outlook, Range, Raster, RasterFormat, Resampling, Separator, Shape, TilesMade,
+    Tiling, XyzText, convert, convert_split, join, join_split, preview, preview_joined,
 };
 
 use crate::output::note;
@@ -27,6 +27,8 @@ pub struct Arguments {
     layer: Option<String>,
     #[command(flatten)]
     bands: Bands,
+    #[command(flatten)]
+    splitting: Splitting,
     #[command(flatten)]
     changes: Changes,
     #[command(flatten)]
@@ -52,6 +54,8 @@ pub struct Joined {
     result: PathBuf,
     #[command(flatten)]
     bands: Bands,
+    #[command(flatten)]
+    splitting: Splitting,
     #[command(flatten)]
     changes: Changes,
 }
@@ -80,6 +84,44 @@ struct Bands {
     /// The bands to keep, counted from 1, in their new order
     #[arg(long, value_name = "3,2,1", value_delimiter = ',')]
     bands: Vec<usize>,
+}
+
+/// Whether the result is a folder of tiles.
+#[derive(Args)]
+struct Splitting {
+    /// Write a new folder of GeoTIFF tiles instead of one file, each with sides of this many pixels, such as 5000. They are named
+    /// by their column and row from the top left, as site_c02_r11.tif, and the folder opens again as one raster. Tiles without
+    /// any data are left out
+    #[arg(long, value_name = "PIXELS", conflicts_with = "overwrite")]
+    split: Option<usize>,
+    /// What the names of the tiles begin with. By default the name of the first file
+    #[arg(long, value_name = "NAME", requires = "split")]
+    tile_name: Option<String>,
+}
+
+impl Splitting {
+    fn tiling(&self) -> Option<Tiling> {
+        self.split.map(|side| Tiling {
+            side,
+            name: self.tile_name.clone(),
+        })
+    }
+}
+
+fn note_tiles(made: TilesMade, folder: &Path) {
+    let count = |count: usize| match count {
+        1 => "1 tile".to_owned(),
+        count => format!("{count} tiles"),
+    };
+    let left_out = match made.empty {
+        0 => String::new(),
+        empty => format!(", and {} without data left out", count(empty)),
+    };
+    note(format_args!(
+        "{} written to {}{left_out}",
+        count(made.tiles),
+        folder.display()
+    ));
 }
 
 /// Where the pixels of the result lie.
@@ -385,10 +427,16 @@ impl Changes {
     }
 
     /// Refuses the options for rasters alone, for a file of features.
-    fn refuse_for_features(&self, bands: &Bands, file: &Path) -> Result<(), Box<dyn Error>> {
-        let given = match bands.bands.is_empty() {
-            true => self.raster_only(),
-            false => Some("--bands"),
+    fn refuse_for_features(
+        &self,
+        bands: &Bands,
+        splitting: &Splitting,
+        file: &Path,
+    ) -> Result<(), Box<dyn Error>> {
+        let given = match (bands.bands.is_empty(), splitting.split) {
+            (false, _) => Some("--bands"),
+            (true, Some(_)) => Some("--split"),
+            (true, None) => self.raster_only(),
         };
         match given {
             Some(option) => Err(format!(
@@ -517,7 +565,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let (source, layer) = (&arguments.source, arguments.layer.as_deref());
     if shapes::holds_features(source, layer)? {
         let changes = &arguments.changes;
-        changes.refuse_for_features(&arguments.bands, source)?;
+        changes.refuse_for_features(&arguments.bands, &arguments.splitting, source)?;
         let crs = changes.place.crs.map(Crs::from_epsg).transpose()?;
         let overwrite = changes.storing.overwrite;
         let result = &arguments.result;
@@ -529,7 +577,20 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         ..arguments.changes.options(&arguments.result)?
     };
     let source = sources::open_layer(&arguments.source, arguments.layer.as_deref())?;
-    make(source, &arguments.result, &options, "Converting")
+    let Some(tiling) = arguments.splitting.tiling() else {
+        return make(source, &arguments.result, &options, "Converting");
+    };
+    let folder = &arguments.result;
+    let mut progress = Progress::new("Writing tiles");
+    let made = convert_split(&source, folder, &tiling, &options, &mut |done| {
+        progress.update(done)
+    })?;
+    drop(progress);
+    if options.crs.is_some() || options.like.is_some() {
+        warn_about(preview(&source, &options));
+    }
+    note_tiles(made, folder);
+    Ok(())
 }
 
 pub fn fill(arguments: &Filled) -> Result<(), Box<dyn Error>> {
@@ -570,7 +631,7 @@ pub fn merge(arguments: &Merging) -> Result<(), Box<dyn Error>> {
     if holds.iter().all(|&holds| holds) {
         let changes = &joined.changes;
         let first = &joined.sources[0];
-        changes.refuse_for_features(&joined.bands, first)?;
+        changes.refuse_for_features(&joined.bands, &joined.splitting, first)?;
         if changes.place.crs.is_some() {
             return Err(
                 "--crs is for rasters: features are merged into the coordinate system of the first file, which convert can change"
@@ -608,15 +669,19 @@ pub fn join_files(arguments: &Joined, joining: Joining) -> Result<(), Box<dyn Er
         Joining::OnTop => "Merging",
         Joining::AsBands => "Stacking",
     });
-    join(
-        &sources,
-        joining,
-        &arguments.result,
-        &options,
-        &mut |done| progress.update(done),
-    )?;
+    let result = &arguments.result;
+    let on_progress = &mut |done| progress.update(done);
+    let made = match arguments.splitting.tiling() {
+        None => join(&sources, joining, result, &options, on_progress).map(|()| None)?,
+        Some(tiling) => {
+            join_split(&sources, joining, result, &tiling, &options, on_progress).map(Some)?
+        }
+    };
     drop(progress);
     warn_about(preview_joined(&sources, joining, &options));
+    if let Some(made) = made {
+        note_tiles(made, result);
+    }
     Ok(())
 }
 

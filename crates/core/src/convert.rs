@@ -481,7 +481,7 @@ impl Plan<'_> {
     }
 }
 
-fn several(sources: &[Raster]) -> Result<Vec<&Raster>> {
+pub(crate) fn several(sources: &[Raster]) -> Result<Vec<&Raster>> {
     match sources.len() {
         0 | 1 => Err(Error::new("it takes two files or more")),
         _ => Ok(sources.iter().collect()),
@@ -591,7 +591,7 @@ pub(crate) fn begin_new(sources: &[&Path], result: &Path, overwrite: bool) -> Re
 
 /// Fails when pixels that take this many bytes will not fit on the disk, however well they are compressed.
 pub(crate) fn check_room(
-    new: &NewFile,
+    free: Option<u64>,
     (width, height): (usize, usize),
     bytes: u64,
     compression: Compression,
@@ -600,7 +600,7 @@ pub(crate) fn check_room(
         Compression::None => bytes,
         _ => bytes / MOST_COMPRESSED,
     };
-    match new.free_space() {
+    match free {
         Some(free) if least > free => Err(Error::new(format!(
             "the result would have {width} x {height} pixels, which is more than fits on the disk"
         ))),
@@ -1055,13 +1055,18 @@ impl<'a> Plan<'a> {
 
     /// A tiny pixel size or a faraway coordinate system can ask for far more than a disk holds.
     pub(crate) fn check_room(&self, new: &NewFile, compression: Compression) -> Result<()> {
+        self.check_free(new.free_space(), compression)
+    }
+
+    /// The same for a disk with this many bytes free, if the system says.
+    pub(crate) fn check_free(&self, free: Option<u64>, compression: Compression) -> Result<()> {
         // A copy does not grow.
         if self.computed.is_none() && compression != Compression::None {
             return Ok(());
         }
         let outlook = self.outlook();
         let size = (outlook.width, outlook.height);
-        check_room(new, size, outlook.bytes, compression)
+        check_room(free, size, outlook.bytes, compression)
     }
 
     pub(crate) fn write(
@@ -1130,7 +1135,11 @@ impl<'a> Plan<'a> {
         }
         let aside = &mut |done| on_progress(done * 0.5);
         let path = match self.computed {
-            Some(_) => self.write_aside_as(new, "geotiffy-export", aside)?,
+            Some(_) => {
+                let path = new.path().with_file_name("geotiffy-export");
+                self.write_aside_as(&path, aside)?;
+                path
+            }
             None => {
                 let path = new.path().with_file_name("geotiffy-export");
                 let quick = Store {
@@ -1153,18 +1162,14 @@ impl<'a> Plan<'a> {
         new: &NewFile,
         on_progress: OnProgress,
     ) -> Result<PathBuf> {
-        self.write_aside_as(new, "geotiffy-pixels", on_progress)
+        let path = new.path().with_file_name("geotiffy-pixels");
+        self.write_aside_as(&path, on_progress)?;
+        Ok(path)
     }
 
-    fn write_aside_as(
-        &mut self,
-        new: &NewFile,
-        name: &str,
-        on_progress: OnProgress,
-    ) -> Result<PathBuf> {
+    pub(crate) fn write_aside_as(&mut self, path: &Path, on_progress: OnProgress) -> Result<()> {
         let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
         let computed = (self.computed.as_mut()).expect("a file that is only copied needs none");
-        let path = new.path().with_file_name(name);
         let quick = Store {
             compression: Compression::Zstd,
             layout: Layout::Tiles,
@@ -1176,8 +1181,35 @@ impl<'a> Plan<'a> {
         };
         let mut settings = quick.settings(predictor, self.picked.len());
         settings.push("ZSTD_LEVEL=1".into());
-        computed.write(&path, &settings, on_progress)?;
-        Ok(path)
+        computed.write(path, &settings, on_progress)
+    }
+
+    /// Writes these pixels of the window alone, of a file whose pixels are only stored in another way, and compares them.
+    pub(crate) fn copy_part(
+        &self,
+        part: Window,
+        result: &Path,
+        options: &ConvertOptions,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        let mut own = Plan {
+            source: self.source,
+            picked: self.picked.clone(),
+            window: self.window,
+            transform: self.transform,
+            pixel_bytes: self.pixel_bytes,
+            computed: None,
+            resampling: None,
+            has_classes: self.has_classes,
+            recording: self.recording.clone(),
+        };
+        own.narrow(part);
+        let store = Store {
+            compression: options.compression,
+            layout: options.layout,
+            has_classes: self.has_classes,
+        };
+        own.copy(result, store, on_progress)
     }
 
     /// Stores the pixels in another way, without changing them.
@@ -1307,6 +1339,17 @@ impl<'a> Plan<'a> {
     }
 }
 
+/// Options that change nothing but how the pixels are stored, which is as in these.
+pub(crate) fn as_they_are(options: &ConvertOptions) -> ConvertOptions {
+    ConvertOptions {
+        compression: options.compression,
+        layout: options.layout,
+        format: options.format,
+        xyz: options.xyz,
+        ..Default::default()
+    }
+}
+
 /// Gives pixels that are complete to the new file, stored as the options say.
 pub(crate) fn store_again(
     pixels: &Raster,
@@ -1317,13 +1360,7 @@ pub(crate) fn store_again(
     on_progress: OnProgress,
 ) -> Result<()> {
     let _mask = Setting::set(c"GDAL_TIFF_INTERNAL_MASK", "YES");
-    let as_they_are = ConvertOptions {
-        compression: options.compression,
-        layout: options.layout,
-        format: options.format,
-        xyz: options.xyz,
-        ..Default::default()
-    };
+    let as_they_are = as_they_are(options);
     if options.format != RasterFormat::GeoTiff {
         let mut plan = Plan::new(&[pixels], None, &as_they_are)?;
         plan.recording = recording;

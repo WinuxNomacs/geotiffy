@@ -103,6 +103,7 @@ mod sheets;
 mod shrink;
 mod smooth;
 mod spikes;
+mod split;
 mod statistics;
 mod stockpiles;
 mod style;
@@ -264,6 +265,7 @@ pub use shape_tools::{
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
 pub use spikes::{MOST_SPIKES, Spikes};
+pub use split::{SMALLEST_TILE, TilesMade, Tiling, USUAL_TILE, convert_split, join_split};
 pub use statistics::{Statistics, Values};
 pub use stockpiles::{MOST_PICTURED, StockpileReport};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};

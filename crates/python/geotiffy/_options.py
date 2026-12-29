@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypedDict
 
 import numpy.typing as npt
 
-from ._basics import Path, Polygons, Progress, to_bounds, to_kind, to_polygons, to_range
+from ._basics import Path, Polygons, Progress, to_bounds, to_count, to_kind, to_polygons, to_range
 from ._crs import AnyCrs, definition
 
 if TYPE_CHECKING:
@@ -152,6 +152,15 @@ def storing(
             None if missing is None else float(missing),
         ),
     }
+
+
+def to_split(side: int | None, name: str | None) -> tuple[int, str | None] | None:
+    """The side of the tiles that a result is cut into, and what their names begin with, as the engine takes them."""
+    if side is None:
+        if name is not None:
+            raise ValueError("tile_name is what the names of tiles begin with, and split makes them")
+        return None
+    return to_count(side), None if name is None else str(name)
 
 
 def wanted(

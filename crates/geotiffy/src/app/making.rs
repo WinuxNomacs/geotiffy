@@ -13,10 +13,10 @@ use geotiffy_core::{
     Area, BareGround, ChangedAreas, Changing, ColourBy, ContourOptions, Contours, ConvertHeights,
     ConvertOptions, Crs, DistanceToCells, Flow, FlowFiles, Joining, LayerId, Levels, Like,
     LineFile, LineUp, LinedUp, Measures, Named, Numbers, Outlook, Polygonize, Polygonized,
-    Quantity, Ramp, Raster, RasterInfo, Shape, Shift, Standing, Style, Task, Terrain, Under,
-    VectorStyle, compute, convert, height_ratio, join, line_up, preview, preview_computed,
-    preview_contours, preview_joined, preview_polygons, write_bare_ground, write_change_areas,
-    write_contours, write_polygons,
+    Quantity, Ramp, Raster, RasterFormat, RasterInfo, Shape, Shift, Standing, Style, Task, Terrain,
+    TilesMade, Tiling, Under, VectorStyle, compute, convert, convert_split, height_ratio, join,
+    join_split, line_up, preview, preview_computed, preview_contours, preview_joined,
+    preview_polygons, write_bare_ground, write_change_areas, write_contours, write_polygons,
 };
 
 use super::files::{InUse, LayerFile};
@@ -274,6 +274,8 @@ pub struct Order {
     recipe: Recipe,
     sources: Vec<LayerFile>,
     options: ConvertOptions,
+    /// How the result is cut into tiles, when it is a folder of them.
+    tiling: Option<Tiling>,
     /// The layer whose pixels the result is to have.
     like: Option<LayerFile>,
     /// The names of the layers, with their files.
@@ -326,7 +328,24 @@ impl Order {
         }
     }
 
+    /// Whether it makes a folder of tiles, and not a file.
+    pub fn makes_tiles(&self) -> bool {
+        self.tiling.is_some()
+    }
+
+    /// What the names of the tiles, and that of their folder, begin with.
+    fn stem_of_tiles(&self) -> String {
+        match self.recipe {
+            Recipe::Join(Joining::OnTop) => "merged".into(),
+            Recipe::Join(Joining::AsBands) => "stacked".into(),
+            _ => saving::possible_name(&self.sources[0].stem()),
+        }
+    }
+
     pub fn suggested_name(&self) -> String {
+        if self.makes_tiles() {
+            return format!("{} tiles", self.stem_of_tiles());
+        }
         let name = self.suggested_tiff();
         match (self.options.format, name.strip_suffix(".tif")) {
             (format, Some(stem)) => format!("{stem}.{}", format.endings()[0]),
@@ -406,6 +425,14 @@ impl Order {
     /// The name to write to, and whether it may replace a file: the user was asked about the one that was chosen, which can
     /// lack its ending.
     pub fn name(&self, chosen: PathBuf) -> (PathBuf, bool) {
+        if self.makes_tiles() {
+            // A folder is never replaced, and its name is not to look like that of a file.
+            let folder = match RasterFormat::of(&chosen) {
+                Ok(_) => chosen.with_extension(""),
+                Err(_) => chosen,
+            };
+            return (folder, false);
+        }
         match &self.recipe {
             Recipe::Contours { kind, .. }
             | Recipe::Polygons { kind, .. }
@@ -443,7 +470,23 @@ impl Order {
             Ok(opened) => opened,
             Err(message) => return Made::Failed(message),
         };
+        let tiling = self.tiling.clone().map(|tiling| Tiling {
+            name: Some(self.stem_of_tiles()),
+            ..tiling
+        });
         let outcome = (|| {
+            if let Some(tiling) = &tiling {
+                let made = match &self.recipe {
+                    Recipe::Join(joining) => {
+                        join_split(&sources, *joining, result, tiling, options, on_progress)
+                    }
+                    _ => convert_split(&sources[0], result, tiling, options, on_progress),
+                }?;
+                return Ok(Made::Done(
+                    result.to_owned(),
+                    Some(tiles_text(result, made)),
+                ));
+            }
             match &self.recipe {
                 Recipe::Convert => convert(&sources[0], result, options, on_progress),
                 Recipe::Join(joining) => join(&sources, *joining, result, options, on_progress),
@@ -834,7 +877,7 @@ impl Making {
             self.foretold = None;
             return;
         };
-        let asked = request.clone();
+        let (asked, tiling) = (request.clone(), request.tiling());
         let job = Job::start(context, move || {
             let mut options = asked.options()?;
             if let Some(source) = &asked.form.like {
@@ -842,7 +885,13 @@ impl Making {
             }
             let files: Vec<LayerFile> = asked.sources.into_iter().map(|it| it.file).collect();
             let (_in_use, sources) = open_all(&files)?;
-            asked.recipe.preview(&sources, &options)
+            let foretold = asked.recipe.preview(&sources, &options)?;
+            if let Some(tiling) = &tiling {
+                tiling
+                    .count(&foretold.0)
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(foretold)
         });
         self.foretelling = Some((request, job));
     }
@@ -854,6 +903,7 @@ impl Making {
             recipe: request.recipe.clone(),
             sources: request.sources.iter().map(|it| it.file.clone()).collect(),
             options: request.options().ok()?,
+            tiling: request.tiling(),
             like: request.form.like.as_ref().map(|source| source.file.clone()),
             layers: Vec::new(),
             record: false,
@@ -909,6 +959,11 @@ impl Making {
             seen,
             map: around.map.cloned(),
         });
+    }
+
+    /// Whether the form asks for a folder of tiles.
+    pub fn makes_tiles(&self) -> bool {
+        (self.request.as_ref()).is_some_and(|request| request.tiling().is_some())
     }
 
     /// What the file will be like, and the button that writes it.
@@ -988,6 +1043,20 @@ pub fn lines_text(kind: LineFile) -> &'static str {
         LineFile::GeoPackage => "GeoPackage",
         LineFile::Dxf => "DXF, for CAD",
     }
+}
+
+/// What the user is told about a folder of tiles that has been written.
+fn tiles_text(folder: &Path, made: TilesMade) -> String {
+    let count = match made.tiles {
+        1 => "1 tile".to_owned(),
+        count => format!("{count} tiles"),
+    };
+    let left_out = match made.empty {
+        0 => String::new(),
+        1 => " 1 tile without any data was left out.".to_owned(),
+        empty => format!(" {empty} tiles without any data were left out."),
+    };
+    format!("Exported {count} to {}.{left_out}", folder.display())
 }
 
 /// What the user is told about polygons that have been written.

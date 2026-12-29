@@ -3,10 +3,11 @@
 use eframe::egui::{self, Ui};
 use geotiffy_core::{
     Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Joining, Layout, Numbers, Range,
-    RasterFormat, RasterInfo, Resampling, SMOOTHEST, Separator, Shape, XyzText,
+    RasterFormat, RasterInfo, Resampling, SMALLEST_TILE, SMOOTHEST, Separator, Shape, Tiling,
+    USUAL_TILE, XyzText,
 };
 
-use super::{Around, Making, Model, Recipe, Request};
+use super::{Around, Maker, Making, Model, Recipe, Request};
 use crate::app::layers::{Action, PolygonsFor, note, warning};
 use crate::app::measuring::{Kind, Measuring};
 use crate::app::polygon_choice::PolygonChoice;
@@ -157,6 +158,8 @@ pub(super) struct Form {
     misfits: Misfits,
     range: [String; 2],
     pub(super) format: RasterFormat,
+    /// Whether the result is a folder of tiles, and their side in pixels.
+    tiles: (bool, usize),
     pack: Pack,
     quality: u8,
     tolerance: String,
@@ -192,6 +195,7 @@ impl Form {
             misfits: Misfits::Refuse,
             range: Default::default(),
             format: RasterFormat::GeoTiff,
+            tiles: (false, USUAL_TILE),
             pack: Pack::Deflate,
             quality: 90,
             tolerance: String::new(),
@@ -203,6 +207,13 @@ impl Form {
 }
 
 impl Request {
+    /// How the result is cut into tiles, if it is to be. What their names begin with is up to the order.
+    pub(super) fn tiling(&self) -> Option<Tiling> {
+        let (is_split, side) = self.form.tiles;
+        let can_be = matches!(self.recipe, Recipe::Convert | Recipe::Join(_));
+        (is_split && can_be).then(|| Tiling::of(side))
+    }
+
     pub(super) fn options(&self) -> Result<ConvertOptions, String> {
         let form = &self.form;
         if matches!(self.recipe, Recipe::Join(_)) && self.sources.len() < 2 {
@@ -589,14 +600,77 @@ impl Making {
         }
     }
 
+    #[cfg(test)]
+    pub fn set_tile_size(&mut self, side: usize) {
+        self.form.tiles.1 = side;
+    }
+
+    /// Whether the panel makes one file or a folder of tiles.
+    pub fn show_tiles(&mut self, ui: &mut Ui, model: Model) {
+        let form = &mut self.form;
+        let (is_split, side) = &mut form.tiles;
+        let name = |is_split: bool| match is_split {
+            false => "One file",
+            true => "A folder of tiles",
+        };
+        choice(ui, "Make:", name(*is_split), |ui| {
+            ui.selectable_value(is_split, false, name(false));
+            ui.selectable_value(is_split, true, name(true))
+                .on_hover_text(
+                    "Several GeoTIFF files side by side, for programs that cannot take a large one",
+                );
+        });
+        if !*is_split {
+            return;
+        }
+        form.format = RasterFormat::GeoTiff;
+        labelled(ui, "Tile size:", |ui, label| {
+            let drag = egui::DragValue::new(side)
+                .range(SMALLEST_TILE..=1_000_000)
+                .speed(50.0)
+                .suffix(" pixels");
+            let hint = "The side of a tile. Those at the right and at the bottom can be smaller";
+            ui.add(drag).labelled_by(label).on_hover_text(hint);
+        });
+        let tiling = Tiling::of(*side);
+        // Another grid can have another unit.
+        let crs = (form.like.is_none()).then_some(form.crs.as_ref().or(model.crs));
+        let unit = (crs.flatten()).filter(|crs| !crs.is_geographic());
+        let Some((_, Ok((outlook, _)))) = &self.foretold else {
+            return;
+        };
+        let Ok((across, down)) = tiling.count(outlook) else {
+            return;
+        };
+        let count = match across * down {
+            1 => "1 tile".to_owned(),
+            count => format!("{count} tiles, {across} across and {down} down"),
+        };
+        let wide = unit.map_or_else(String::new, |crs| {
+            let side = tiling.side as f64 * outlook.pixel_width * crs.metres_per_unit();
+            let side = sizes::usual_text(sizes::measures(ui.ctx()), side);
+            format!(", each up to {side} wide")
+        });
+        note(
+            ui,
+            &format!(
+                "{count}{wide}. Those without any data are left out. The folder opens again as one layer."
+            ),
+        );
+    }
+
     pub fn show_storage(&mut self, ui: &mut Ui) {
+        let is_split = self.maker == Maker::Export && self.form.tiles.0;
         let form = &mut self.form;
         let format = form.format;
-        choice(ui, "Format:", format.name(), |ui| {
-            for format in RasterFormat::ALL {
-                ui.selectable_value(&mut form.format, format, format.name());
-            }
-        });
+        // Tiles are GeoTIFF files.
+        if !is_split {
+            choice(ui, "Format:", format.name(), |ui| {
+                for format in RasterFormat::ALL {
+                    ui.selectable_value(&mut form.format, format, format.name());
+                }
+            });
+        }
         match format {
             RasterFormat::Png => note(
                 ui,

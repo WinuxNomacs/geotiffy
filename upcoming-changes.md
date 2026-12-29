@@ -38,9 +38,9 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    a GeoTIFF, PROJ kept the datum of WGS 84 (and others that are ensembles) in its plain form for that thread, since both forms had one key in its cache. Comparisons of `Crs` by
    `==`, in the window, the engine and Python, then said that equal systems differ. Corrected at its root: `keep_ensembles_apart` in `crates/gdal-src/build.rs` gives each form a key of
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
-10. Under way: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
-   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; part 1, the engine, commands and Python, and part 2, the window and projects, are done; part 3, writing a raster as tiles, is next).
-11. The review before the release, and 0.2.0.
+10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
+   ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
+11. Next: the review before the release, and 0.2.0.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -1866,6 +1866,13 @@ Projects (version 11): `tiles` in `LayerContent::File`; a name that leads out of
 Python: `Layer(tiles=...)`. A layer keeps the tiles found when it was opened until "Reload". Tiles that are named but are not the whole folder have overviews of their own,
 `geotiffy-tiles-<mark>.ovr`, which stay in the folder when no project uses them any more. Checked on Windows (1962 Rust tests, 276 Python, and the real window with
 eleven made-up tiles) and Linux (1958 and 288).
+
+**Part 3 is done (2026-12-28), and with it the phase.** `convert_split` and `join_split` in `crates/core/src/split.rs` (tests: `core/tests/split.rs`, against the one file
+that `convert` or `join` makes). `--split PIXELS` and `--tile-name` for `convert`, `merge` and `stack`, since the command `split` cuts features; `split=` and `tile_name=` in Python;
+"A folder of tiles" at "Make:" in the panel "Export". Tiles are named by column and row from the top left (`ortho_c02_r11.tif`), those without data are left out, and only a new
+or empty folder is written. When pixels change, the whole result is made first and then cut, since what stands for no data and a stretched range follow from all pixels.
+Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 s for one file. When the folder becomes a layer and is large, its overviews are written into it
+(`geotiffy-tiles.ovr`), as beside any large file. Checked on Windows (1977 Rust tests, 278 Python, and the real window) and Linux (1973 and 290).
 
 ## Request: thermal images of DJI's drones
 

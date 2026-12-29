@@ -38,7 +38,7 @@ pub(crate) const MASK_OVERVIEWS: &str = ".msk";
 const MADE_FOR: &str = "GEOTIFFY_TILES";
 
 /// Every tile is opened once to see what it is, and named in the file that GDAL reads.
-const MOST_TILES: usize = 20_000;
+pub(crate) const MOST_TILES: usize = 20_000;
 
 const BAND_END: &str = "</VRTRasterBand>";
 const END: &str = "</VRTDataset>\n";

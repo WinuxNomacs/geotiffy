@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 use geotiffy_core::{
     BareGround, ConvertOptions, FillGaps, Formula, GroundFilter, Index, Joining, Levels, Light,
     Live, Named, Outlook, Part, Patches, Recipe, Reclassification, Row, Standing, Statistic, Task,
-    Terrain, Under, index_formula as formula_of_index, write_bare_ground,
+    Terrain, Tiling, Under, convert_split, index_formula as formula_of_index, join_split,
+    write_bare_ground,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -18,6 +19,13 @@ use crate::raster::{self, Named as Given, Opened, Raster, Source};
 use crate::{Error, PolygonFile, failed, job, read_polygons};
 
 type Progress = Option<Py<PyAny>>;
+
+/// The side of the tiles that a result is cut into, and what their names begin with.
+type Split = (usize, Option<String>);
+
+fn tiling((side, name): Split) -> Tiling {
+    Tiling { side, name }
+}
 
 fn note(outlook: geotiffy_core::Result<Outlook>) -> Option<String> {
     let accuracy = outlook.ok()?.accuracy?;
@@ -32,6 +40,7 @@ pub fn convert(
     result: PathBuf,
     options: Options,
     fill: Option<(usize, Option<usize>)>,
+    split: Option<Split>,
     progress: Progress,
 ) -> PyResult<Option<String>> {
     raster.open.with(py, |open| {
@@ -43,7 +52,13 @@ pub fn convert(
             ..options.read()?
         };
         job::run(progress, |on_progress| {
-            geotiffy_core::convert(&open.raster, &result, &options, on_progress)
+            let source = &open.raster;
+            match split.map(tiling) {
+                None => geotiffy_core::convert(source, &result, &options, on_progress),
+                Some(tiling) => {
+                    convert_split(source, &result, &tiling, &options, on_progress).map(|_| ())
+                }
+            }
         })?;
         Ok((options.crs.as_ref())
             .and_then(|_| note(geotiffy_core::preview(&open.raster, &options))))
@@ -57,6 +72,7 @@ pub fn join(
     as_bands: bool,
     result: PathBuf,
     options: Options,
+    split: Option<Split>,
     progress: Progress,
 ) -> PyResult<Option<String>> {
     let joining = match as_bands {
@@ -67,8 +83,11 @@ pub fn join(
     py.detach(|| {
         let options = options.read()?;
         let sources = opened(&sources)?;
-        job::run(progress, |on_progress| {
-            geotiffy_core::join(&sources, joining, &result, &options, on_progress)
+        job::run(progress, |on_progress| match split.map(tiling) {
+            None => geotiffy_core::join(&sources, joining, &result, &options, on_progress),
+            Some(tiling) => {
+                join_split(&sources, joining, &result, &tiling, &options, on_progress).map(|_| ())
+            }
         })?;
         let outlook = geotiffy_core::preview_joined(&sources, joining, &options);
         Ok(note(outlook))

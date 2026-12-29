@@ -437,10 +437,16 @@ def convert(
     result: str,
     options: _Options,
     fill: tuple[int, int | None] | None,
+    split: tuple[int, str | None] | None,
     progress: _Progress | None,
 ) -> str | None: ...
 def join(
-    sources: list[_Source], as_bands: bool, result: str, options: _Options, progress: _Progress | None
+    sources: list[_Source],
+    as_bands: bool,
+    result: str,
+    options: _Options,
+    split: tuple[int, str | None] | None,
+    progress: _Progress | None,
 ) -> str | None: ...
 def calculate(
     formula: str, files: list[tuple[str, _Source]], result: str, options: _Options, progress: _Progress | None

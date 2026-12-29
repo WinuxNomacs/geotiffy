@@ -60,6 +60,7 @@ mod scene;
 mod sections;
 mod shading;
 mod shape_tools;
+mod split;
 mod styling;
 mod surveyed;
 mod terrain;

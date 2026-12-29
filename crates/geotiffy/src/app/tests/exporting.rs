@@ -528,3 +528,66 @@ fn an_export_can_take_the_pixels_of_another_layer() {
     window.get_by_label_contains("30 x 20 pixels of 10, 1 band");
     window.get_by_label("System:");
 }
+
+#[test]
+fn an_export_as_tiles_makes_a_folder_that_becomes_one_layer() {
+    let (folder, path) = file(|path| test_files::write(path, "ZSTD"));
+    let mut window = open_export(&path);
+    choose(&mut window, "Make:", "A folder of tiles");
+    wait(&mut window, "what will be made", is_quiet);
+    // The usual side is more than the whole file.
+    window.get_by_label_contains("1 tile, each up to 50000 m wide.");
+    assert!(window.query_by_label("Format:").is_none());
+    app(&mut window).exporting.making.set_tile_size(128);
+    window.run_steps(2);
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("6 tiles, 3 across and 2 down, each up to 1280 m wide.");
+    let button = window.get_by_label("Export as tiles");
+    assert!(!button.accesskit_node().is_disabled());
+    let order = app(&mut window).order_for(Maker::Export).unwrap();
+    assert_eq!(order.suggested_name(), "map tiles");
+    let context = window.ctx.clone();
+    // Someone who is used to files may type the ending of one.
+    let chosen = folder.path().join("delivery.tif");
+    app(&mut window).write(Maker::Export, order, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the tiles", is_quiet);
+    assert_eq!(names(&folder), ["delivery", "map.tif"]);
+    assert!(folder.path().join("delivery/map_c3_r2.tif").is_file());
+    window.get_by_label_contains("Exported 6 tiles to ");
+    assert_eq!(layers(&mut window), ["delivery", "map"]);
+    let (before, after) = (info(&path), info(&folder.path().join("delivery")));
+    assert_eq!(before.placement, after.placement);
+
+    // Too many are said before anything is written.
+    choose(&mut window, "Layer:", "map");
+    choose(&mut window, "Make:", "A folder of tiles");
+    write_in(&mut window, "Pixel size:", "0.05");
+    app(&mut window).exporting.making.set_tile_size(16);
+    window.run_steps(2);
+    wait(&mut window, "what will be made", is_quiet);
+    window.get_by_label_contains("choose larger ones");
+    let button = window.get_by_label("Export as tiles");
+    assert!(button.accesskit_node().is_disabled());
+}
+
+#[test]
+fn merged_layers_are_exported_as_tiles_too() {
+    let (folder, first) = file(|path| test_files::write(path, "ZSTD"));
+    let second = folder.path().join("again.tif");
+    fs::copy(&first, &second).unwrap();
+    let mut window = open(&[&first, &second]);
+    open_panel(&mut window, "map", "Export");
+    choose(&mut window, "Use:", "Several layers, merged");
+    choose(&mut window, "Make:", "A folder of tiles");
+    app(&mut window).exporting.making.set_tile_size(200);
+    window.run_steps(2);
+    wait(&mut window, "what will be made", is_quiet);
+    let order = app(&mut window).order_for(Maker::Export).unwrap();
+    assert_eq!(order.suggested_name(), "merged tiles");
+    let context = window.ctx.clone();
+    let chosen = folder.path().join("both");
+    app(&mut window).write(Maker::Export, order, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the tiles", is_quiet);
+    assert!(folder.path().join("both/merged_c2_r1.tif").is_file());
+    window.get_by_label_contains("Exported 2 tiles to ");
+}

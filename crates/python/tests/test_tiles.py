@@ -82,3 +82,33 @@ def test_tiles_of_a_layer_lie_in_its_folder(tiles, hills, tmp_path):
         geotiffy.Layer(tiles, tiles="west.tif")
     with pytest.raises(ValueError, match="tiles are those of a folder"):
         geotiffy.Layer(basemap="openstreetmap", tiles=["west.tif"])
+
+
+def test_a_raster_is_written_as_a_folder_of_tiles_that_opens_with_the_same_values(hills, heights, tmp_path):
+    with geotiffy.open(hills) as whole:
+        whole.convert(tmp_path / "tiles", split=128, tile_name="north")
+        bounds = whole.bounds
+    tiles = geotiffy.open(tmp_path / "tiles")
+    assert (tiles.bounds, tiles.left_out) == (bounds, ())
+    rows, columns = (-(-size // 128) for size in heights.shape)
+    assert len(tiles.tiles) == rows * columns
+    assert (tmp_path / "tiles" / "north_c1_r1.tif").is_file()
+    np.testing.assert_array_equal(tiles.read(), heights)
+
+    # And two files at once, which are the same again.
+    names = [tmp_path / "west.tif", tmp_path / "east.tif"]
+    tiles.convert(names[0], area=(500000, 4982000, 501500, 4983000))
+    tiles.convert(names[1], area=(501500, 4982000, 503000, 4983000))
+    geotiffy.merge(names, tmp_path / "merged", split=200)
+    np.testing.assert_array_equal(geotiffy.open(tmp_path / "merged").read(), heights)
+
+    with (
+        geotiffy.open(hills) as whole,
+        pytest.raises(geotiffy.Error, match="holds files already, and a folder is never replaced"),
+    ):
+        whole.convert(tmp_path / "tiles", split=128, overwrite=True)
+
+
+def test_a_name_for_tiles_needs_tiles(hills, tmp_path):
+    with geotiffy.open(hills) as whole, pytest.raises(ValueError, match="split makes them"):
+        whole.convert(tmp_path / "one.tif", tile_name="north")
