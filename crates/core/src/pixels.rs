@@ -267,7 +267,7 @@ impl NewRaster {
             .into_iter()
             .fold(blank.width as u64, |all, it| all.saturating_mul(it as u64));
         let size = (blank.width, blank.height);
-        check_room(&new, size, bytes, blank.compression)?;
+        check_room(new.free_space(), size, bytes, blank.compression)?;
 
         let pixels = new.path().with_file_name("geotiffy-pixels");
         let is_photograph = colours == 3 && blank.numbers == Numbers::UInt8;

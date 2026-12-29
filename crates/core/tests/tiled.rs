@@ -13,13 +13,13 @@ use geotiffy_core::{
 };
 use tempfile::TempDir;
 
-const SIDE: usize = 40;
-const CORNER: (f64, f64) = (500_000.0, 5_200_000.0);
-const PIXEL: f64 = 0.5;
+pub const SIDE: usize = 40;
+pub const CORNER: (f64, f64) = (500_000.0, 5_200_000.0);
+pub const PIXEL: f64 = 0.5;
 
 /// How a tile hides pixels.
 #[derive(Clone, Copy, PartialEq)]
-enum Hiding {
+pub enum Hiding {
     Nothing,
     Value(f64),
     /// By a band of its own.
@@ -28,18 +28,18 @@ enum Hiding {
     Mask,
 }
 
-struct Tile {
+pub struct Tile {
     /// Its first pixel.
-    at: (usize, usize),
-    size: (usize, usize),
-    pixel: f64,
-    epsg: u32,
-    bands: usize,
-    hiding: Hiding,
+    pub at: (usize, usize),
+    pub size: (usize, usize),
+    pub pixel: f64,
+    pub epsg: u32,
+    pub bands: usize,
+    pub hiding: Hiding,
     /// Within the tile, counted from its corner.
-    holes: fn(usize, usize) -> bool,
+    pub holes: fn(usize, usize) -> bool,
     /// What makes its values differ from those of the others.
-    more: f64,
+    pub more: f64,
 }
 
 impl Default for Tile {
@@ -58,19 +58,19 @@ impl Default for Tile {
 }
 
 /// The value of a band at a pixel of the whole.
-fn value(band: usize, x: usize, y: usize) -> f64 {
+pub fn value(band: usize, x: usize, y: usize) -> f64 {
     ((x * 3 + y * 7) % 90 + band * 20) as f64
 }
 
 impl Tile {
-    fn at(column: usize, row: usize) -> Tile {
+    pub fn at(column: usize, row: usize) -> Tile {
         Tile {
             at: (column * SIDE, row * SIDE),
             ..Tile::default()
         }
     }
 
-    fn write<T: gdal::raster::GdalType + Copy>(&self, path: &Path, number: fn(f64) -> T) {
+    pub fn write<T: gdal::raster::GdalType + Copy>(&self, path: &Path, number: fn(f64) -> T) {
         let driver = DriverManager::get_driver_by_name("GTiff").unwrap();
         let has_opacity = self.hiding == Hiding::Opacity;
         let bands = self.bands + usize::from(has_opacity);
@@ -139,7 +139,7 @@ fn folder_of_heights(tiles: &[Tile]) -> TempDir {
     folder
 }
 
-fn go_on(_: f64) -> ControlFlow<()> {
+pub fn go_on(_: f64) -> ControlFlow<()> {
     ControlFlow::Continue(())
 }
 
@@ -153,7 +153,7 @@ fn whole(raster: &Raster) -> Window {
 }
 
 /// Every value, with none where the raster has no data, by GDAL's own mask.
-fn values(raster: &Raster, path: &Path) -> Vec<Option<f64>> {
+pub fn values(raster: &Raster, path: &Path) -> Vec<Option<f64>> {
     let window = whole(raster);
     let mut all = Vec::new();
     // Written anew by our own tools, so that what hides pixels is read as they read it.
