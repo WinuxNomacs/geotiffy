@@ -10,7 +10,7 @@ from typing import Literal, TypeAlias, Unpack
 from . import _engine
 from ._basics import Path, Progress, tell, to_corners, to_count, to_path, to_whole
 from ._crs import AnyCrs, definition
-from ._options import Changes, wanted
+from ._options import Changes, to_split, wanted
 from ._raster import Raster, Statistic, Terrain, to_over, to_source, to_within
 from ._results import Section, Sections, SectionVolumes, arrays
 
@@ -19,7 +19,13 @@ Part: TypeAlias = Literal["blue", "green", "red", "red_edge", "nir"]
 
 
 def merge(
-    sources: Iterable[Raster | Path], path: Path, *, bands: Iterable[int] | None = None, **options: Unpack[Changes]
+    sources: Iterable[Raster | Path],
+    path: Path,
+    *,
+    bands: Iterable[int] | None = None,
+    split: int | None = None,
+    tile_name: str | None = None,
+    **options: Unpack[Changes],
 ) -> None:
     """Makes one file of several. Each lies over those before it, which show through where it holds no data.
 
@@ -29,22 +35,30 @@ def merge(
     otherwise. The files need the same number of bands and the same kind of number.
 
     bands: those to keep, counted from 1, in their new order.
+    split, tile_name: make a folder of tiles instead of one file, as for `Raster.convert`.
     options: see `Changes`.
     """
     request, progress = wanted("merge", options, to_bands(bands))
-    tell(_engine.join(to_sources(sources), False, to_path(path), request, progress))
+    tell(_engine.join(to_sources(sources), False, to_path(path), request, to_split(split, tile_name), progress))
 
 
 def stack(
-    sources: Iterable[Raster | Path], path: Path, *, bands: Iterable[int] | None = None, **options: Unpack[Changes]
+    sources: Iterable[Raster | Path],
+    path: Path,
+    *,
+    bands: Iterable[int] | None = None,
+    split: int | None = None,
+    tile_name: str | None = None,
+    **options: Unpack[Changes],
 ) -> None:
     """Makes the bands of several files the bands of one, in the order of the files.
 
     bands: those to keep, counted from 1 through all files, in their new order.
+    split, tile_name: make a folder of tiles instead of one file, as for `Raster.convert`.
     options: see `Changes`.
     """
     request, progress = wanted("stack", options, to_bands(bands))
-    tell(_engine.join(to_sources(sources), True, to_path(path), request, progress))
+    tell(_engine.join(to_sources(sources), True, to_path(path), request, to_split(split, tile_name), progress))
 
 
 def sections(

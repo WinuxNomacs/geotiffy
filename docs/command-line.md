@@ -108,6 +108,7 @@ such a folder too, and works as if the files were one: `geotiffy volume tiles/ .
   `geotiffy-tiles-` and a number, which the window makes.
 - The tiles are never changed: [`edit`](#edit) refuses a folder, so make one file of it with `convert` first. A result cannot take the place of a
   file in the folder that is read.
+- [`convert --split`](#tiles-instead-of-one-file) writes such a folder from one file.
 
 ## info
 
@@ -719,6 +720,7 @@ How to store it:
   value changes by more than `--tolerance`. `webp` takes three bands, and keeps one that says how opaque they are, which `jpeg` turns
   into a mask. `webp-lossless` does the same without losing anything. Older programs cannot read either.
 - `--layout`: `tiles` (the default), `strips`, or `cog` for a cloud-optimized GeoTIFF with overviews.
+- `--split PIXELS`: makes a new folder of GeoTIFF tiles instead of one file: see [below](#tiles-instead-of-one-file).
 - `--overwrite`: replaces an existing result. Without it, that is an error.
 - `--record`: writes into the result how it was made: the tool, its settings, the date and the names of the files read, without their
   folders. See [how a file was made](#how-a-file-was-made).
@@ -732,6 +734,26 @@ moved into place when it is complete, so a failure or Ctrl+C leaves an existing 
 is killed or the computer loses power does that folder stay behind. It can be deleted.
 
 A file that holds several images is refused, since only the first would be copied.
+
+### Tiles instead of one file
+
+```
+geotiffy convert ortho.tif delivery --split 5000 [--tile-name site] [the other options]
+geotiffy merge north.tif south.tif delivery --split 5000
+```
+
+With `--split`, `convert`, `merge` and `stack` write a [folder of tiles](#a-folder-of-tiles), for programs that cannot take one large file. The
+tiles together hold the same pixels as the one file would, and every command opens the folder as one raster.
+
+- The number is the side of a tile in pixels of the result, 16 or more. The tiles at the right and at the bottom can be smaller.
+- They are named by their column and row, counted from 1 from the top left: `ortho_c02_r11.tif`. The names begin with that of the first
+  file, or with `--tile-name`.
+- Tiles without any data are not written. A note on stderr says how many tiles there are, and how many were left out.
+- The result is a new folder, or an empty one: one that holds anything is never replaced, so `--overwrite` is refused. It gets its name when all
+  tiles are written and checked, so a failure or Ctrl+C leaves no half of it.
+- At most 20,000 tiles are made, as many as can be opened as one. The source has to say where it lies, and must not be turned.
+- When pixels change, and not only how they are stored, the whole result is written beside the folder first, and deleted at the end. The disk
+  needs room for both.
 
 ### Other kinds of file
 

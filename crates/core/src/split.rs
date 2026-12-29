@@ -9,6 +9,7 @@ use crate::convert::{
 };
 use crate::engine::Setting;
 use crate::error::{Error, Result};
+use crate::formats::RasterFormat;
 use crate::job::OnProgress;
 use crate::made_by::Setting as Said;
 use crate::new_file::NewFolder;
@@ -69,7 +70,7 @@ impl Tiling {
 }
 
 /// Writes a folder of tiles made from `source` as [`crate::convert`] would make one file. Every tile is checked, and the folder
-/// takes its name when all are written. One that holds anything is never replaced, whatever the options say.
+/// takes its name when all are written, which cannot be that of a file, such as `site.tif`. One that holds anything is never replaced, whatever the options say.
 pub fn convert_split(
     source: &Raster,
     folder: &Path,
@@ -109,7 +110,12 @@ fn make(
     options: &ConvertOptions,
     on_progress: OnProgress,
 ) -> Result<TilesMade> {
-    let options = &options.for_file(Path::new("tile.tif"))?;
+    if RasterFormat::of(folder).is_ok() {
+        return Err(Error::new(
+            "tiles become a folder, and this is the name of a file",
+        ));
+    }
+    let options = &options.for_format(RasterFormat::GeoTiff)?;
     let name = match &split.name {
         Some(name) => name.clone(),
         None => {

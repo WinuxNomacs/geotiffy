@@ -296,6 +296,8 @@ fn tiles_that_could_not_be_opened_as_one_are_refused() {
         let refused = problem(&raster, &tiles, &named(name));
         assert!(refused.contains("cannot begin with"), "{refused}");
     }
+    let file = problem(&raster, &folder.path().join("a.tif"), &Tiling::of(40));
+    assert!(file.contains("the name of a file"), "{file}");
     let outlook = geotiffy_core::Outlook {
         width: 16 * 200,
         height: 16 * 101,

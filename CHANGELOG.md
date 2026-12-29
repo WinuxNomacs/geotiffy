@@ -38,6 +38,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **A folder of tiles is one raster** for every command and in Python: `geotiffy volume tiles/ ...`, `geotiffy.open("tiles/")`. Files that do not fit the others
   are left out and named, with the reason. `geotiffy overviews` makes one file of overviews for all tiles. The tiles are only read. `geotiffy info --json`
   has a new field, `tiles`.
+- **A raster can be written as a folder of tiles** for programs that cannot take one large file: "A folder of tiles" at "Make:" in the panel "Export", `--split 5000`
+  for `convert`, `merge` and `stack`, and `split=5000` in Python. The tiles are GeoTIFF files named by column and row, and open again as one layer.
 - The 3D view brings the heights of any layer that says what they count from to those of the ground, when that says so too. Projects can hold
   what the heights of a raster count from (`heights_from`, also in Python), and are then refused by earlier versions.
 - **Fixed:** the same coordinate system could count as a different one, such as the `crs` of two rasters that a Python script opened on different threads.

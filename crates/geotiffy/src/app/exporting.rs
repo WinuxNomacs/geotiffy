@@ -116,12 +116,17 @@ impl Exporting {
         };
         making.show_numbers(ui, same, numbers_of(info, 1));
         ui.separator();
+        making.show_tiles(ui, model);
         making.show_storage(ui);
         ui.separator();
         let sources = used.iter().map(|it| it.source.clone()).collect();
         making.ask(self.origin.recipe(), sources, around);
         let hint = "Writes a new file and adds it to the map. Those of the layers stay as they are";
-        making.show_end(ui, "Export to a file", hint, actions);
+        let button = match making.makes_tiles() {
+            true => "Export as tiles",
+            false => "Export to a file",
+        };
+        making.show_end(ui, button, hint, actions);
     }
 
     /// Lets the user choose what the new file is made from. Returns it in the order that it is joined in.

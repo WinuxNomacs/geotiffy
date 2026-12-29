@@ -42,7 +42,7 @@ from ._editing import Editing, to_amount
 from ._flow import FlowField
 from ._heights import HeightModel, to_heights
 from ._looks import Basemap, Style, to_look, to_service, warn_of
-from ._options import Changes, Compression, Layout, Place, XyzText, storing, wanted
+from ._options import Changes, Compression, Layout, Place, XyzText, storing, to_split, wanted
 
 if TYPE_CHECKING:
     from ._vector import Vector
@@ -460,21 +460,35 @@ class Raster:
             progress=progress,
         )
 
-    def convert(self, path: Path, *, bands: Iterable[int] | None = None, **options: Unpack[Changes]) -> None:
+    def convert(
+        self,
+        path: Path,
+        *,
+        bands: Iterable[int] | None = None,
+        split: int | None = None,
+        tile_name: str | None = None,
+        **options: Unpack[Changes],
+    ) -> None:
         """Makes a new file of it, of the kind that the ending of its name says: see `Changes`. Without options, a copy with
         Deflate compression.
 
             dsm.convert("small.tif", pixel_size=0.5, compression="zstd")
             dsm.convert("field.tif", polygons="field.geojson", crs=25832)
             dsm.convert("points.xyz", xyz={"separator": ",", "header": True})
+            dsm.convert("tiles", split=5000)
 
         All changes happen in one go, so that pixels are resampled once at most. The file gets its name after it was checked.
 
         bands: those to keep, counted from 1, in their new order.
+        split: makes a folder of GeoTIFF tiles instead of one file, each with sides of this many pixels. They are named by
+            their column and row from the top left, as `site_c02_r11.tif`, and `geotiffy.open` opens the folder as one raster.
+            Tiles without any data are left out. A folder that holds anything is never replaced.
+        tile_name: what the names of the tiles begin with, when it is not to be the name of the file.
         options: see `Changes`.
         """
         request, progress = wanted("convert", options, self._some(bands))
-        tell(_engine.convert(self._engine, to_path(path), request, None, progress))
+        tiles = to_split(split, tile_name)
+        tell(_engine.convert(self._engine, to_path(path), request, None, tiles, progress))
 
     def fill(
         self,
@@ -494,7 +508,7 @@ class Raster:
         """
         request, progress = wanted("fill", options, self._some(bands))
         filling = (to_count(distance), None if smooth is None else to_count(smooth))
-        tell(_engine.convert(self._engine, to_path(path), request, filling, progress))
+        tell(_engine.convert(self._engine, to_path(path), request, filling, None, progress))
 
     def reclassify(
         self,

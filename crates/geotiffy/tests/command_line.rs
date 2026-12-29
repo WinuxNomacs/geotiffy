@@ -4063,6 +4063,47 @@ fn viewshed_says_what_an_eye_sees_and_writes_it() {
 }
 
 #[test]
+fn split_writes_a_folder_of_tiles_that_opens_as_the_same_raster() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let (site, tiles) = (at("site.tif"), at("tiles"));
+    test_files::write_surface(Path::new(&site), (70, 40), 1.0, |x, y| (x * y) as f32);
+    let split = ["convert", &site, &tiles, "--split", "32"];
+    let (code, text, errors) = run(&split);
+    assert_eq!((code, &*text), (Some(0), ""), "{errors}");
+    assert!(errors.contains("note: 6 tiles written to "), "{errors}");
+    assert!(Path::new(&tiles).join("site_c3_r2.tif").is_file());
+    let (code, _, errors) = run(&["compare", &site, &tiles]);
+    assert_eq!(code, Some(0), "{errors}");
+
+    // Never over what is there, and `--overwrite` promises nothing else.
+    let (code, _, errors) = run(&split);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("holds files already"), "{errors}");
+    assert_eq!(run(&[&split[..], &["--overwrite"]].concat()).0, Some(2));
+    let (code, _, errors) = run(&["convert", &site, &at("b.tif"), "--tile-name", "b"]);
+    assert_eq!(code, Some(2), "{errors}");
+
+    let merged = ["merge", &site, &site, &at("merged"), "--split=50"];
+    let (code, _, errors) = run(&[&merged[..], &["--tile-name", "both"]].concat());
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(errors.contains("2 tiles written to "), "{errors}");
+    assert!(folder.path().join("merged/both_c2_r1.tif").is_file());
+
+    let points = at("points.geojson");
+    let text = r#"{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[9,45]}}]}"#;
+    fs::write(&points, text).unwrap();
+    let (code, _, errors) = run(&["convert", &points, &at("no"), "--split", "32"]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("--split is for rasters"), "{errors}");
+}
+
+#[test]
 fn flow_fills_hollows_and_writes_where_water_runs_and_what_drains_through_each_pixel() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

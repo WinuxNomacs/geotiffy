@@ -65,6 +65,7 @@ the same pixels, bands and coordinate system. `surface.tiles` names them. Files 
 `geotiffy.LeftOutTiles`, and `surface.left_out` gives the `path` and `reason` of each. Every tool reads such a raster, and `build_overviews` writes one
 file for all tiles into their folder. It is only read: `surface.convert("whole.tif")` makes one file of it to edit.
 [The guide to the command line](command-line.md#a-folder-of-tiles) says more on what fits, and on tiles that overlap.
+`surface.convert("tiles", split=5000)` writes such a folder, as `merge` and `stack` with `split` do.
 
 ## Write
 
@@ -102,6 +103,7 @@ A new file gets its name once all of its pixels are stored and checked. After an
 ```python
 surface.convert("small.tif", crs=4326, pixel_size=0.0001, compression="zstd")
 surface.convert("fields.tif", polygons="fields.geojson")           # without data outside the fields
+surface.convert("delivery", split=5000)                            # a folder of tiles with sides of 5000 pixels
 surface.terrain("slope", "slope.tif", percent=True)
 surface.contours("lines.shp", 5)
 surface.reclassify("classes.tif", [(None, 100, 1), (100, 200, 2), (200, None, 3)])

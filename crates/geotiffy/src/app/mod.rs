@@ -3107,13 +3107,16 @@ impl App {
             return;
         };
         let (kind, endings) = order.kind();
+        let makes_tiles = order.makes_tiles();
         let title = match maker {
+            Maker::Export if makes_tiles => "Name a new folder for the tiles",
             Maker::Export => "Export to a file",
             Maker::Analysis => "Write to a file",
         };
-        let mut dialog = rfd::FileDialog::new()
-            .set_file_name(order.suggested_name())
-            .add_filter(kind, endings);
+        let mut dialog = rfd::FileDialog::new().set_file_name(order.suggested_name());
+        if !makes_tiles {
+            dialog = dialog.add_filter(kind, endings);
+        }
         if let Some(frame) = frame {
             dialog = dialog.set_parent(frame);
         }

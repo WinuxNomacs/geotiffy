@@ -141,6 +141,10 @@ places! {
         choose(window, "Tool:", "Convert heights");
     };
     tab_goes_around_the_export: "Close the panel Export", |window| open_panel(window, "map", "Export");
+    tab_goes_around_the_export_as_tiles: "Tile size:", |window| {
+        open_panel(window, "map", "Export");
+        choose(window, "Make:", "A folder of tiles");
+    };
     tab_goes_around_the_edits_of_a_raster: "Close the panel Edit", |window| open_panel(window, "map", "Edit");
     tab_goes_around_the_edits_of_outlines: "Close the panel Edit", |window| open_panel(window, "areas", "Edit");
     tab_goes_around_a_table_that_is_edited: "Feature 2", |window| {
