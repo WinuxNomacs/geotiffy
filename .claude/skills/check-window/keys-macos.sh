@@ -33,7 +33,7 @@ edit() {
     ax press "Layer edited" >/dev/null && sleep 0.5 && ax press "Edit of edited" >/dev/null && sleep 1
     ax set "Value:" 400 >/dev/null
     read -r x y w h <<<"$(ax frame Map)"
-    swift "$here/click-macos.swift" $((x + w / 2)) $((y + h / 2))
+    swift "$here/click-macos.swift" "$pid" $((x + w / 2)) $((y + h / 2))
     sleep 1
     ax press "Change the pixels" >/dev/null
     sleep 1
