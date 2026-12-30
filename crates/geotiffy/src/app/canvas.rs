@@ -1071,6 +1071,21 @@ pub(super) fn shortcut(context: &egui::Context, modifiers: Modifiers, key: Key) 
     context.format_shortcut(&KeyboardShortcut::new(modifiers, key))
 }
 
+/// The keys of "Redo". On macOS as other programs there; Ctrl+Y works too.
+pub(super) fn redo_shortcut(context: &egui::Context) -> String {
+    match context.os() {
+        egui::os::OperatingSystem::Mac => {
+            shortcut(context, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z)
+        }
+        _ => shortcut(context, Modifiers::COMMAND, Key::Y),
+    }
+}
+
+/// The key held for more: Ctrl, and the symbol of the Command key on macOS.
+pub(super) fn command_key(context: &egui::Context) -> String {
+    context.format_modifiers(Modifiers::COMMAND)
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui::os::OperatingSystem;
@@ -1086,5 +1101,11 @@ mod tests {
         let mac = shortcut(&context, Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
         assert!(!mac.contains("Ctrl"), "{mac}");
         assert!(mac.contains('⌘') || mac.contains("Cmd"), "{mac}");
+        // Also in the hints of the panels.
+        assert_eq!(redo_shortcut(&context), mac);
+        assert!(mac.contains(&command_key(&context)), "{mac}");
+        context.set_os(OperatingSystem::Windows);
+        assert_eq!(redo_shortcut(&context), "Ctrl+Y");
+        assert_eq!(command_key(&context), "Ctrl");
     }
 }

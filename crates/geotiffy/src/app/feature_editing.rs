@@ -11,6 +11,7 @@ use geotiffy_core::{
     VectorEdit, VectorEditing,
 };
 
+use super::canvas::{redo_shortcut, shortcut};
 use super::files::LayerFile;
 use super::jobs::{Job, Progress};
 use super::layers::Action;
@@ -135,17 +136,22 @@ pub struct FeatureEdits {
 /// The "Editing:" row of the panels "Table" and "Edit": undo, redo, save and stop.
 pub fn show_steps(ui: &mut Ui, layer: LayerId, edits: &FeatureEdits, actions: &mut Vec<Action>) {
     let step = |step| Action::EditFeatures(layer, step);
+    let context = ui.ctx().clone();
+    let keys = |key| shortcut(&context, Modifiers::COMMAND, key);
     ui.horizontal_wrapped(|ui| {
         ui.label("Editing:");
         let undo = ui
             .add_enabled(edits.can_undo(), egui::Button::new("Undo"))
-            .on_hover_text("Take the last edit back (Ctrl+Z)");
+            .on_hover_text(format!("Take the last edit back ({})", keys(Key::Z)));
         if undo.clicked() {
             actions.push(step(FeatureStep::Undo));
         }
         let redo = ui
             .add_enabled(edits.can_redo(), egui::Button::new("Redo"))
-            .on_hover_text("Make the edit again that was taken back (Ctrl+Y)");
+            .on_hover_text(format!(
+                "Make the edit again that was taken back ({})",
+                redo_shortcut(&context)
+            ));
         if redo.clicked() {
             actions.push(step(FeatureStep::Redo));
         }
@@ -155,7 +161,7 @@ pub fn show_steps(ui: &mut Ui, layer: LayerId, edits: &FeatureEdits, actions: &m
                 "{why}. \"Save as\" in the menu of the layer writes a new file."
             )),
             None => save
-                .on_hover_text("Write the edits into the file (Ctrl+S)")
+                .on_hover_text(format!("Write the edits into the file ({})", keys(Key::S)))
                 .on_disabled_hover_text("Nothing to save yet, or an edit is still being made."),
         };
         if save.clicked() {

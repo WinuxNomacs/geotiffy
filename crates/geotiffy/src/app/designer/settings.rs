@@ -1,12 +1,13 @@
 //! The column on the right of the page "Layouts": the settings of the item chosen, or of the page when none is.
 
-use eframe::egui::{self, RichText, Ui};
+use eframe::egui::{self, Key, Modifiers, RichText, Ui};
 use geotiffy_core::{
     Align, Atlas, Crs, DEGREES, Expression, FRAME_WIDTHS, Frame, ItemContent, LayerData, LayerId,
     MARGINS, MOST_COLUMNS, MapPlace, Marks, North, Others, PAGE_SIDES, Paper, TEXT_SIZES,
     USUAL_MARGIN, Units,
 };
 
+use super::super::canvas::shortcut;
 use super::super::decorating::{grid_settings, name_list, north_name};
 use super::super::panels::{name, name_field};
 use super::super::table::sentence;
@@ -158,9 +159,12 @@ impl App {
             ),
         );
         ui.add_space(8.0);
+        let copy = shortcut(ui.ctx(), Modifiers::COMMAND, Key::D);
         small(
             ui,
-            "Click an item to choose it, drag it to move it, and its handles to size it. Arrow keys move it, Delete takes it away, Ctrl+D copies it.",
+            format!(
+                "Click an item to choose it, drag it to move it, and its handles to size it. Arrow keys move it, Delete takes it away, {copy} copies it."
+            ),
         );
         ui.add_space(8.0);
         self.show_atlas_settings(ui);

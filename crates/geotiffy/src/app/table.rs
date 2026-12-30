@@ -12,6 +12,7 @@ use geotiffy_core::{
     VectorEdit,
 };
 
+use super::canvas::command_key;
 use super::feature_editing::{FeatureEdits, FeatureStep, show_steps};
 use super::identify::{Ring, shown};
 use super::jobs::{Job, Progress};
@@ -545,13 +546,17 @@ impl Table {
             self.show_editing(ui, layer, &features, (edits, &vector.selected), actions);
         }
         if shows_selecting {
+            let click = format!(
+                "Select by clicking on a feature. {} adds to the selection, Shift takes out of it",
+                command_key(ui.ctx())
+            );
             ui.horizontal_wrapped(|ui| {
                 ui.label("Pick on the map:");
                 for (by, text, hint) in [
                     (
                         PickBy::Click,
                         "Click",
-                        "Select by clicking on a feature. Ctrl adds to the selection, Shift takes out of it",
+                        click.as_str(),
                     ),
                     (
                         PickBy::Rectangle,

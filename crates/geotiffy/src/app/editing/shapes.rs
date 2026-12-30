@@ -10,6 +10,7 @@ use geotiffy_core::{
     VectorEdit, convert_points,
 };
 
+use crate::app::canvas::command_key;
 use crate::app::feature_editing::{FeatureStep, Ground, show_steps};
 use crate::app::layers::{Action, note, warning};
 use crate::app::measuring::{self, Kind, Measuring};
@@ -337,6 +338,10 @@ impl App {
         {
             warning(ui, "The outline crosses itself.");
         }
+        let moving = format!(
+            "Click on a feature to select it, with {} to add it. Drag the selected ones to move them.",
+            command_key(ui.ctx())
+        );
         let hint = match tools.tool {
             None if count == 0 => "Choose \"Add\" to draw features on the map.",
             None => {
@@ -351,9 +356,7 @@ impl App {
             Some(Tool::Corners) => {
                 "Click on a feature to select it. Drag a corner of a selected one, click on its edge to add a corner, Delete removes the one under the pointer."
             }
-            Some(Tool::Move) => {
-                "Click on a feature to select it, with Ctrl to add it. Drag the selected ones to move them."
-            }
+            Some(Tool::Move) => &moving,
         };
         ui.add(egui::Label::new(egui::RichText::new(hint).weak().small()).wrap());
         if was_on.is_none() && self.editing.shapes.is_on() {

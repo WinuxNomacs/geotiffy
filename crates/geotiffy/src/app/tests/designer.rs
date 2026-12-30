@@ -57,6 +57,20 @@ fn designing() -> (TempDir, Window) {
     (folder, window)
 }
 
+#[test]
+fn the_hint_on_items_names_the_keys_of_the_system() {
+    let (_folder, mut window) = designing();
+    // The window has the symbol of the key, from a font of the system, which tests leave out.
+    for (system, keys) in [
+        (egui::os::OperatingSystem::Windows, "Ctrl+D copies it"),
+        (egui::os::OperatingSystem::Mac, "Cmd+D copies it"),
+    ] {
+        window.ctx.set_os(system);
+        window.run_steps(2);
+        window.get_by_label_contains(keys);
+    }
+}
+
 fn layout(window: &mut Window) -> geotiffy_core::PrintLayout {
     let app = app(window);
     app.layouts[app.designer.chosen].clone()
