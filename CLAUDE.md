@@ -73,6 +73,7 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   with kittest, which presses where a widget was when it was found: after opening a panel that fills in (the panel "Style" measures its raster),
   wait for `is_quiet` before clicking in it, or the click misses, mostly on Linux.
   A panic "No glyph for" U+1F525 in one is egui's warning that two widgets share an ID, and so their state: give one of them a scope with `ui.push_id`.
+- `crates/scene`: draws the 3D view with wgpu: on the window's device, or on one it asks for when the command line or Python wants a picture.
 - `crates/geotiffy/src/app/sizes.rs`: what the window shows and takes sizes in, metric or US. Every size worked out by a tool goes through it, and a
   field for a size is a `Typed`. The engine's `measures.rs` has the units, and reports take one of its `Measures`.
 - `crates/geotiffy/src/app/heights.rs`: what heights count from, in the window. In its tests no model is ever downloaded or found on the computer:
