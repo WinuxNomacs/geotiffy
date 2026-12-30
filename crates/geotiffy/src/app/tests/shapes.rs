@@ -3,7 +3,9 @@
 use super::*;
 use crate::app::editing::shapes::Tool;
 use crate::app::feature_editing::FeatureStep;
-use geotiffy_core::{FeatureCorner, Features, NewFeature, ShapeCorners, ShapeKind, VectorEdit};
+use geotiffy_core::{
+    FeatureCorner, Features, Holds, NewFeature, ShapeCorners, ShapeKind, VectorEdit,
+};
 
 /// Four fields and a well, with the panel "Edit" on their features. In the order of the file: south, north, east, South, well.
 fn open_fields_to_edit() -> (TempDir, PathBuf, Window) {
@@ -475,11 +477,22 @@ fn what_is_pasted_while_a_column_is_removed_does_not_get_values_in_the_wrong_col
             ground: None,
         }
     };
+    for name in ["second", "third"] {
+        let vectors = &mut app(&mut window).vectors;
+        let edits = vectors.get_mut(&layer).unwrap().edits.as_mut().unwrap();
+        let add = VectorEdit::AddColumn {
+            name: name.to_owned(),
+            holds: Holds::Text,
+        };
+        edits.start(&context, FeatureStep::Edit(add));
+        wait(&mut window, "the column", is_quiet);
+    }
     let vectors = &mut app(&mut window).vectors;
     let edits = vectors.get_mut(&layer).unwrap().edits.as_mut().unwrap();
+    // One for the second column, which is the third by the time that it is taken.
     let remove = VectorEdit::RemoveColumn { column: 0 };
     edits.start(&context, FeatureStep::Edit(remove));
-    edits.start(&context, new(vec![(0, "a".to_owned())]));
+    edits.start(&context, new(vec![(1, "a".to_owned())]));
     edits.start(&context, new(Vec::new()));
     wait(&mut window, "the edits", is_quiet);
 
