@@ -283,7 +283,7 @@ def test_forks_of_a_process_that_had_not_drawn_in_3d_draw_in_3d_and_are_refused_
         assert lines == ["[0, 0] [True, True] 255"]
 
 
-def test_forks_that_load_the_package_themselves_draw_in_3d(tmp_path, source):
+def test_forks_that_load_the_package_themselves_draw_in_3d_and_are_refused_on_macos(tmp_path, source):
     script = """
 import os, sys
 children = []
@@ -291,11 +291,16 @@ for _ in range(2):
     child = os.fork()
     if child == 0:
         import geotiffy
-        print(geotiffy.open_project(sys.argv[1]).picture(120, view=1)[40, 60, 3], flush=True)
+        try:
+            print(geotiffy.open_project(sys.argv[1]).picture(120, view=1)[40, 60, 3], flush=True)
+        except geotiffy.Error as error:
+            print("refused" if "this process was forked, and macOS" in str(error) else error, flush=True)
         os._exit(0)
     children.append(child)
 print([os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) for child in children])
 """
     arguments = [sys.executable, "-c", script, str(kept_in_3d(tmp_path, source))]
     done = subprocess.run(arguments, capture_output=True, text=True, timeout=120, check=False)
-    assert done.stdout.splitlines() == ["255", "255", "[0, 0]"], done.stderr
+    # Metal lost the device of one of them on GitHub's Mac.
+    each = "refused" if sys.platform == "darwin" else "255"
+    assert done.stdout.splitlines() == [each, each, "[0, 0]"], done.stderr

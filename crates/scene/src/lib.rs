@@ -34,10 +34,8 @@ pub struct Card {
 /// others only when it has no adapter: a fork of a process that started Mesa's OpenGL damaged its memory when it
 /// started it again, and Vulkan's drivers started again in a fork drew.
 pub fn card(software: bool) -> Result<Card, String> {
-    if UNFORKABLE_IN
-        .get()
-        .is_some_and(|&process| process != std::process::id())
-    {
+    let is_fork_of_it = |&process: &u32| process != std::process::id();
+    if is_bare_fork() || UNFORKABLE_IN.get().is_some_and(is_fork_of_it) {
         return Err(FORKED.to_owned());
     }
     let every = match cfg!(windows) {
@@ -96,17 +94,33 @@ pub fn card(software: bool) -> Result<Card, String> {
 pub const NO_ADAPTER: &str = "the 3D view needs a graphics adapter, and none was found: on Linux without a graphics card, \
                               install Mesa, whose software drivers draw without one";
 
-/// The process that started graphics drivers other than Vulkan's, which a fork of it does not start again. On macOS, the
-/// one that called [`loaded`].
+/// The process that started graphics drivers other than Vulkan's, which a fork of it does not start again.
 static UNFORKABLE_IN: OnceLock<u32> = OnceLock::new();
 
-/// To be called where processes can be forked, once this library is loaded and before any fork. On macOS, a fork cannot count
-/// on Metal even when its parent never drew: of several forks that drew at once, all but the last lost their device, and one
-/// was ended by the Objective-C runtime (seen on macOS 26.7.3). So [`card`] refuses there in every fork.
-pub fn loaded() {
-    if cfg!(target_os = "macos") {
-        UNFORKABLE_IN.get_or_init(std::process::id);
-    }
+/// Whether this is a fork on macOS, which has not started a program since. Such a process cannot count on Metal, whether or not
+/// its parent drew or had even loaded this library: of several that drew at once, some lost their device, and one was ended by
+/// the Objective-C runtime (seen on macOS 26.7.3 and on GitHub's machines). The system marks a process that starts a program,
+/// and a fork does not inherit the mark.
+#[cfg(target_os = "macos")]
+fn is_bare_fork() -> bool {
+    /// `PROC_FLAG_EXEC` in `sys/proc_info.h`.
+    const STARTED_A_PROGRAM: u32 = 0x4000;
+    let mut about = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+    let size = size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // SAFETY: the system writes at most `size` bytes, which is what there is room for, and every field is a whole number, so that
+    // zeros are valid too.
+    let (written, about) = unsafe {
+        let process = libc::getpid();
+        let place = about.as_mut_ptr().cast();
+        let written = libc::proc_pidinfo(process, libc::PROC_PIDTBSDINFO, 0, place, size);
+        (written, about.assume_init())
+    };
+    written == size && about.pbi_flags & STARTED_A_PROGRAM == 0
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_bare_fork() -> bool {
+    false
 }
 
 /// What is said in a fork of such a process.
