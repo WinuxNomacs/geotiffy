@@ -4154,15 +4154,18 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
 
 **Back on the Windows machine, before the tag**
 
-- **The release workflow, first:** started by hand on `release/0.2.0` at 9ee3715, [run 52819812522](https://github.com/WinuxNomacs/geotiffy/actions/runs/52819812522).
+- **The release workflow, first:** started by hand on `release/0.2.0` at bf56bdc, [run 52838012535](https://github.com/WinuxNomacs/geotiffy/actions/runs/52838012535).
   It is the only check of signing, notarizing and the 3D tests of Python on GitHub's Mac, and it had not passed when the work moved to Windows: no tag before it does.
-  A run before it (52808882994) stayed in the queue for an hour without a machine, with no cause found here, and was cancelled. See how it stands with
-  `gh run view 52819812522`. After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
+  Two runs before it (52808882994 and 52819812522) stayed in the queue without a machine and were cancelled: GitHub had a backlog in assigning machines on 2026-12-30,
+  see githubstatus.com. See how it stands with `gh run view 52838012535`. After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
 - **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
   `windows-sys` in `Cargo.lock`. They are as before, so the workflow has to run again on the corrected branch. With that, 2048 Rust and 281 Python tests pass on Windows,
   2044 and 294 in the el9 container (forks still draw in 3D there), and the real window works on Windows and in WSL (Wayland and X11).
-- The rehearsal of the upgrade from 0.1.0, with the installer and with settings and projects written by it. 0.1.0 was only made for Windows and Linux.
+- **Done on 2026-12-30: the rehearsal of the upgrade from 0.1.0, on Windows, without its installer.** The published 0.1.0 wrote 18 projects, with every kind of style, and the
+  picture of each. 0.2.0 opens them all and draws the same pixels, in Python and on the command line, also after saving them again. Settings and a project from the window of
+  0.1.0 open in that of 0.2.0 with the places of the panels, the recent files, the folders and an added service of map tiles as they were.
+- Not rehearsed: installing 0.2.0 over the published 0.1.0. The workflow upgrades from a trial 0.0.1 on a throwaway machine, with the same installer.
 - The tag, which needs the user's yes.
 
 Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
