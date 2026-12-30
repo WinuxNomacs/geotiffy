@@ -41,7 +41,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
 11. In progress (2026-12-28): the review before the release, and 0.2.0. The review is done: everything since 0.1.0 was read in eight areas, and what was found is corrected and
-   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. Next: [on the user's Mac](#next-on-the-users-mac-and-then-the-release), then the release.
+   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. The check on the user's Mac is done too (2026-12-30). Next: [on the Windows machine](#next-on-the-users-mac-and-then-the-release), then the release.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -4149,9 +4149,15 @@ What it was to check:
 4. The branch `release/0.2.0`: the version in `Cargo.toml` and the lock, the changelog's "Unreleased", and the README's status and file names. Follow the skill
    `package-release`.
 
+**The branch `release/0.2.0`** (2026-12-30, pushed, not merged yet): the version, the lock, the changelog, the README, `THIRD-PARTY.txt` (which named the old `zbus`)
+and macOS among the labels of the Python package. On the Mac, all tests pass on it and a trial disk image opens and works.
+
 **Back on the Windows machine, before the tag**
 
-- The Linux tests in the el9 container, if code changed on the Mac.
+- Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
+- The Windows tests, since code changed on the Mac: `crates/scene/src/lib.rs`, `crates/python/src/lib.rs` and hints in the window. On Linux, forks still draw in 3D
+  (`test_forked.py`), and the window in WSL works with the new `zbus`.
+- The Linux tests in the el9 container: code changed on the Mac.
 - The rehearsal of the upgrade from 0.1.0, with the installer and with settings and projects written by it. 0.1.0 was only made for Windows and Linux.
 - The tag, which needs the user's yes.
 

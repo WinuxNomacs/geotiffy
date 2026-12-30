@@ -7,14 +7,14 @@ GeoTIFFs made simple: open, fix, analyse and map them on Windows, Linux and macO
 It views, edits and analyses GeoTIFF files, reads and writes PNG, JPEG, WebP, ERDAS Imagine, ASCII grid, GeoPackage and XYZ text files, reads JPEG 2000, JPEG XL, SRTM (`.hgt`) and MBTiles files, and makes map tiles, as a native desktop app, a command line for
 automation, and an SDK for Rust and Python, all on the same engine.
 
-**Status: the first release.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)
+**Status: an early version, 0.2.** Commands, their JSON and the Python interface can still change before 1.0, and the [changelog](CHANGELOG.md)
 then says so. What comes next is in [upcoming-changes.md](upcoming-changes.md).
 
 ## Install
 
 The files are on the page of the [latest release](https://github.com/WinuxNomacs/geotiffy/releases/latest). All of them hold the same
-single program, with nothing else to install. Those for Windows and Linux are for 64-bit Intel and AMD processors, that for macOS (from the
-release after 0.1.0 on) for Apple silicon.
+single program, with nothing else to install. Those for Windows and Linux are for 64-bit Intel and AMD processors, that for macOS
+for Apple silicon.
 
 | File | For |
 |---|---|
@@ -37,12 +37,12 @@ lets no installer do this for you.
 programs and opens projects with a double-click, once these have run:
 
 ```
-tar -xzf geotiffy-0.1.0-linux-x64.tar.gz -C ~/.local --strip-components=1
+tar -xzf geotiffy-0.2.0-linux-x64.tar.gz -C ~/.local --strip-components=1
 update-mime-database ~/.local/share/mime
 update-desktop-database ~/.local/share/applications
 ```
 
-To remove it there, delete the files that `tar -tzf geotiffy-0.1.0-linux-x64.tar.gz` lists.
+To remove it there, delete the files that `tar -tzf geotiffy-0.2.0-linux-x64.tar.gz` lists.
 
 **On macOS,** open the disk image and drag Geotiffy to Applications. Projects then open with it from the Finder; for a `.tif`, choose
 "Open With" and Geotiffy, or "Get Info", Geotiffy under "Open with" and "Change All". The commands are inside the application; to have
@@ -57,7 +57,7 @@ sudo ln -s /Applications/Geotiffy.app/Contents/MacOS/geotiffy /usr/local/bin/geo
 `Get-FileHash` in PowerShell). With [GitHub's command line](https://cli.github.com), this proves that it was built from the code here:
 
 ```
-gh attestation verify geotiffy-0.1.0-windows-x64.msi --repo WinuxNomacs/geotiffy
+gh attestation verify geotiffy-0.2.0-windows-x64.msi --repo WinuxNomacs/geotiffy
 ```
 
 ## The jobs
