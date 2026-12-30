@@ -52,12 +52,12 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **After the release**
 
+- **First: point clouds** (LAS, LAZ), chosen by the user on 2026-12-30: a surface made from one, of all points or the ground only, and a picture of its colours
+  ([plan](#planning-point-clouds), with the user's three decisions). Without a view of the points themselves.
 - Thermal images of DJI's drones as temperatures ([request](#request-thermal-images-of-djis-drones)), ported from the user's own `dji-thermal-cli`. Its place in the order is open.
 - Where a mission takes its photos, as estimated points along the routes (the user, 2026-12-27: "plan it for a future phase"). A mission says only the
   distance or time between photos, not the places.
 - Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
-- Point clouds (LAS, LAZ), first only a surface made from one, without a view of the points. The libraries have to be vetted
-  ([what is known](#later-3d)). It goes early, as the other main result of photogrammetry.
 - Moved here on 2026-12-26, to be built when users ask: the conversions of "More formats" ([its part 5](#planning-more-formats): palette and RGB, black or
   white borders, pansharpening), of which the borders come first if asked for; remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
   styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
@@ -1871,6 +1871,58 @@ that `convert` or `join` makes). `--split PIXELS` and `--tile-name` for `convert
 or empty folder is written. When pixels change, the whole result is made first and then cut, since what stands for no data and a stretched range follow from all pixels.
 Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 s for one file. When the folder becomes a layer and is large, its overviews are written into it
 (`geotiffy-tiles.ovr`), as beside any large file. Checked on Windows (1977 Rust tests, 278 Python, and the real window) and Linux (1973 and 290).
+
+## Planning: point clouds
+
+Planned on 2026-12-30, while 0.2.0 waited for its release workflow. Nothing is built yet. Starts after the release.
+
+**The user's decisions (2026-12-30)**
+
+- **Opening** a LAS or LAZ file, or dropping it on the window, offers to make a surface: a short form with good values filled in, which writes a GeoTIFF. That is a
+  layer like any other, for every tool and job.
+- **Surfaces:** of all points, or only of those classified as ground. A cloud without ground points says so, and names the job "Clean to bare ground", which works on the
+  finished surface. Geotiffy does not classify points itself.
+- **Colours are included:** "too useful not to include as the color provides the visual representation needed to identify objects. If necessary add the phases necessary to do
+  it right." So the colours of the points become a picture on the same pixels as the surface, as a part of its own.
+
+**What was found**
+
+- **Libraries** (crates.io, GitHub and osv.dev, 2026-12-30): `las` 0.11.3 (2026-12-15, MIT, allows no unsafe code) with `laz` 0.14.0 (2026-11-15, Apache-2.0) for the compressed
+  kind. Each has one main maintainer; both had releases every few months in 2026, and neither has an advisory. They bring `byteorder`, `chrono`, `log`, `num-traits`, `thiserror` and
+  `uuid`. `laz` is fuzzed since 0.14.0, and reads with little unsafe code. Its two open bugs that matter (79, 80) are reported in writing, which Geotiffy would not do.
+  `copc-rs` had its last release in May 2025 and is not needed: `las` reads COPC files, which are also ordinary LAZ files.
+  Our own reader of plain LAS would be small, but LAZ is what is delivered, and its decompression is not small. So: `las` with `laz`, pinned.
+- **To check first:** `las` sets memory aside by sizes from the header of a file in several places (`crs.rs`, `raw/header.rs`, `copc.rs`). Rasters are untrusted input
+  here, and so are clouds: malformed files are tried before anything is built on it, and sizes are checked before the library sees them where needed.
+- **What real files look like** (headers of 360 local files, of drone surveys): LAZ, version 1.2 with format 3, or 1.4 with format 7, both with colours; thousandths of the
+  unit; around 60 to 280 points in a square unit. One whole cloud has about 15 million points. The other 359 are the pieces of a single cloud in Entwine's tiles, with
+  levels of detail: a folder of that kind is not a set of neighbours, so it must not be taken for one.
+- **What there is to build on:** "Interpolation" makes a surface from points on triangles or by distance, but keeps all in memory and takes at most 10 million. A cloud needs
+  another way: read once, in pieces, into the pixels. "Fill gaps" (`gaps.rs`), `NewFile`, `job.rs`, overviews and "Convert heights" are used as they are.
+
+**Design**
+
+- **The engine** gets `point_cloud.rs`: what a file holds (points, area, density, classes, colours, system), and the writing of a surface or a picture. No type of the libraries in its
+  public API. Points are read in pieces and gathered by pixel; where the result does not fit in memory, by strips of it, so memory stays bounded whatever the size of the file.
+- **A pixel gets** the highest, mean or lowest height of its points. Which one the form starts with is decided by measuring on synthetic clouds with noise, not by taste. Points marked
+  as noise (classes 7 and 18) or as withheld are always left out.
+- **Pixel size:** worked out from the density, so that nearly every pixel has points, and rounded to a plain number. Small gaps are filled, large ones stay without data, and the
+  form says how large a gap is filled.
+- **The system** comes from the file, as WKT or GeoTIFF keys, with that of the heights. Without one, the user is asked, as for a table of points.
+- **For 3D later:** nothing here stands in the way of a view of the points. The reader in pieces is what it would need too.
+
+**Parts**
+
+1. **Reading:** the libraries, malformed files, what a file holds; `geotiffy info` on a cloud, and Python.
+2. **A surface:** the gridding, all points or ground only, gaps; the command and Python. Compared with a reference made by PDAL's `writers.gdal`, with the tolerance written in the
+   test (PDAL only on the developer's machine, never a dependency).
+3. **Colours:** a picture with red, green, blue and see-through where no point lies. A pixel takes the colour of the points that make its surface, so that a roof's colour is not mixed
+   with that of the ground beneath it. Colours are stored in 16 bits, and some programs write only 8 into them: found from all values, not guessed from the first. Gaps are filled as
+   those of the surface, so both cover the same pixels.
+4. **The window:** opening and dropping, the form, both results as layers with the picture over the surface, and the shaded and 3D views of them; the guide and the README.
+
+**Left to decide when each part starts:** several LAZ files that are neighbours as one surface (likely, as with folders of tiles), and whether Entwine folders are read or refused with a
+pointer to the whole file.
 
 ## Request: thermal images of DJI's drones
 
