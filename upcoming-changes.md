@@ -4159,9 +4159,9 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
   A run before it (52808882994) stayed in the queue for an hour without a machine, with no cause found here, and was cancelled. See how it stands with
   `gh run view 52819812522`. After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
-- The Windows tests, since code changed on the Mac: `crates/scene/src/lib.rs`, `crates/python/src/lib.rs` and hints in the window. On Linux, forks still draw in 3D
-  (`test_forked.py`), and the window in WSL works with the new `zbus`.
-- The Linux tests in the el9 container: code changed on the Mac.
+- **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
+  `windows-sys` in `Cargo.lock`. They are as before, so the workflow has to run again on the corrected branch. With that, 2048 Rust and 281 Python tests pass on Windows,
+  2044 and 294 in the el9 container (forks still draw in 3D there), and the real window works on Windows and in WSL (Wayland and X11).
 - The rehearsal of the upgrade from 0.1.0, with the installer and with settings and projects written by it. 0.1.0 was only made for Windows and Linux.
 - The tag, which needs the user's yes.
 
