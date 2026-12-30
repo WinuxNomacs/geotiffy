@@ -274,6 +274,28 @@ def test_a_fork_of_a_process_that_drew_with_opengl_is_refused_with_why_and_its_p
     assert lines == ["refused", "refused", "[0, 0] [False, False] 255"]
 
 
-def test_forks_of_a_process_that_had_not_drawn_in_3d_draw_in_3d(tmp_path, source):
+def test_forks_of_a_process_that_had_not_drawn_in_3d_draw_in_3d_and_are_refused_on_macos(tmp_path, source):
     lines = forked_after(kept_in_3d(tmp_path, source), tmp_path, parent_first=False)
-    assert lines == ["[0, 0] [True, True] 255"]
+    if sys.platform == "darwin":
+        # Metal lost the device of all but one of the forks that drew at once.
+        assert lines == ["refused", "refused", "[0, 0] [False, False] 255"]
+    else:
+        assert lines == ["[0, 0] [True, True] 255"]
+
+
+def test_forks_that_load_the_package_themselves_draw_in_3d(tmp_path, source):
+    script = """
+import os, sys
+children = []
+for _ in range(2):
+    child = os.fork()
+    if child == 0:
+        import geotiffy
+        print(geotiffy.open_project(sys.argv[1]).picture(120, view=1)[40, 60, 3], flush=True)
+        os._exit(0)
+    children.append(child)
+print([os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) for child in children])
+"""
+    arguments = [sys.executable, "-c", script, str(kept_in_3d(tmp_path, source))]
+    done = subprocess.run(arguments, capture_output=True, text=True, timeout=120, check=False)
+    assert done.stdout.splitlines() == ["255", "255", "[0, 0]"], done.stderr

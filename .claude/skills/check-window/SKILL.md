@@ -343,7 +343,24 @@ false in full screen: the script looks for the windows of the menu bar's height 
 it (AccessKit). It works only on the frontmost window: keep other windows from coming to the front meanwhile. Accessibility's own click
 does not reach the map, so `click-macos.swift` clicks as a mouse does. The "..." of a layer has no name of its own either: take the frame of a
 widget with a name (`frame File`), work out from a first picture where the "..." lies from there, in points (a picture has twice as many pixels
-on a Retina screen), click it with `click-macos.swift`, then `press Style` for an entry of the menu that opened.
+on a Retina screen), click it with `click-macos.swift <pid> <x> <y>`, then `press Style` for an entry of the menu that opened.
+
+The scripts press no key and click nowhere unless the program is in front there: a question of another program, such as a firewall's, must
+not be answered by them. Little Snitch asks when the program first uses the network (a background map, a height model), and holds the connection
+until the user answers, so that the program says "the service took too long to answer". Leave the question to the user, never run what
+uses the network beside a script that clicks, and move the window away from a question that waits: `WINDOW_AT="600 60"` for `view3d-macos.sh`.
+
+The settings and two of the jobs, with the files of `make_jobs.py` (below), one at a time:
+
+```bash
+bash .claude/skills/check-window/jobs-macos.sh "$out" "$jobs" settings
+bash .claude/skills/check-window/jobs-macos.sh "$out" "$jobs" page
+bash .claude/skills/check-window/jobs-macos.sh "$out" "$jobs" stockpiles
+```
+
+Expect "0 failed" each time: "Units:" as the region of the Mac says (`settings-units.png`), the light theme (`settings-light.png`,
+`settings-map.png`), the paper of that region (`page-paper.png`), the page in "Layouts" (`page-end.png`), the volumes of two piles
+(`stockpiles-measured.png`), and `page-result.pdf` and `stockpiles-result.html`, saved through the system's dialog.
 
 ### The 3D view
 
@@ -380,7 +397,7 @@ bash .claude/skills/check-window/view3d-macos.sh "$out" "$out/hills.tif" "$out/l
 ```
 
 The script presses "3D" through Accessibility, clicks the map with `click-macos.swift` (a pressed button keeps the keys), and presses keys
-through System Events' `key code`. Expect "still open: good", "log: 0 lines" and: the 2D map (`3d-2d.png`), the hills tilted under a grey
+through System Events' `key code`. Expect "still open: good", "log: 0 lines", "0 failed" and: the 2D map (`3d-2d.png`), the hills tilted under a grey
 sky with the compass at the bottom right (`3d.png`), turned with "height" in the status bar and the compass turned too (`3d-turned.png`),
 north up again (`3d-north.png`), without the light (`3d-unlit.png`), tilted with the sky lighter at the top (`3d-tilted.png`), nearer
 (`3d-nearer.png`), further north (`3d-ahead.png`), back as at first (`3d-home.png`), the values of a click below the middle in "Results"

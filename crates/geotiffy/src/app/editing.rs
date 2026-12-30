@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Key, Modifiers, Ui};
 
-use super::canvas::shortcut;
+use super::canvas::{redo_shortcut, shortcut};
 use geotiffy_core::{
     Change, Crs, Cut, Edit, Editing, LayerId, Level, MOST_ROUNDS, RasterInfo, Saving, Spot,
     WIDEST_KEEPING_EDGES,
@@ -746,11 +746,7 @@ impl Editor {
     pub fn show_undo(&self, ui: &mut Ui, layer: LayerId, actions: &mut Vec<Action>) {
         let context = ui.ctx().clone();
         let keys = |modifiers, key| shortcut(&context, modifiers, key);
-        // On macOS, as other programs there; Ctrl+Y works too.
-        let redo = match context.os() {
-            egui::os::OperatingSystem::Mac => keys(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z),
-            _ => keys(Modifiers::COMMAND, Key::Y),
-        };
+        let redo = redo_shortcut(&context);
         let undo = keys(Modifiers::COMMAND, Key::Z);
         let buttons = [
             ("Undo", self.can_undo(layer), undo, Step::Undo),

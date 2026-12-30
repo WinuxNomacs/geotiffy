@@ -13,10 +13,17 @@ rm -f "$GEOTIFFY_SETTINGS"
 log="$out/3d.log"
 target/release/geotiffy view "$2" >"$log" 2>&1 &
 pid=$!
+failures=0
 ax() { osascript "$here/ax-macos.applescript" "$pid" "$@"; }
 # A key by its key code (System Events), which reaches the program as a real key does.
-key() { osascript -e "tell application \"System Events\" to key code $1"; sleep 0.5; }
-click() { swift "$here/click-macos.swift" "$1" "$2"; sleep 0.5; }
+key() {
+    osascript -e "tell application \"System Events\"
+        if unix id of (first process whose frontmost is true) is not $pid then error \"another program is in front\"
+        key code $1
+    end tell" || failures=$((failures + 1))
+    sleep 0.5
+}
+click() { swift "$here/click-macos.swift" "$pid" "$1" "$2" || failures=$((failures + 1)); sleep 0.5; }
 size() { osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to set size of window 1 to {$1, $2}"; }
 shot() { screencapture -x -o -l "$window" "$out/$1.png" && echo "$1: $(sips -g pixelWidth -g pixelHeight "$out/$1.png" | awk '/pixel/ { printf "%s ", $2 }')"; }
 window=
@@ -28,7 +35,10 @@ for _ in $(seq 1 60); do
 done
 if [ -z "$window" ]; then
     echo "no window whose title ends in Geotiffy (without the permission to record the screen, titles are hidden)"
+    failures=$((failures + 1))
 else
+    # WINDOW_AT="600 60" moves the window, away from another program's question that waits on the screen.
+    [ -n "${WINDOW_AT:-}" ] && osascript -e "tell application \"System Events\" to tell (first process whose unix id is $pid) to set position of window 1 to {${WINDOW_AT/ /, }}"
     sleep 3
     shot 3d-2d
     ax press 3D; sleep 5
@@ -83,5 +93,8 @@ if kill -0 "$pid" 2>/dev/null; then
 else
     wait "$pid"
     echo "ended by itself, exit code $?"
+    failures=$((failures + 1))
 fi
 echo "log: $(wc -l <"$log" | tr -d ' ') lines"
+echo "$failures failed"
+[ "$failures" = 0 ]

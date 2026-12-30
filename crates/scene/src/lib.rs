@@ -96,10 +96,24 @@ pub fn card(software: bool) -> Result<Card, String> {
 pub const NO_ADAPTER: &str = "the 3D view needs a graphics adapter, and none was found: on Linux without a graphics card, \
                               install Mesa, whose software drivers draw without one";
 
-/// The process that started graphics drivers other than Vulkan's, which a fork of it does not start again.
+/// The process that started graphics drivers other than Vulkan's, which a fork of it does not start again. On macOS, the
+/// one that called [`loaded`].
 static UNFORKABLE_IN: OnceLock<u32> = OnceLock::new();
 
+/// To be called where processes can be forked, once this library is loaded and before any fork. On macOS, a fork cannot count
+/// on Metal even when its parent never drew: of several forks that drew at once, all but the last lost their device, and one
+/// was ended by the Objective-C runtime (seen on macOS 26.7.3). So [`card`] refuses there in every fork.
+pub fn loaded() {
+    if cfg!(target_os = "macos") {
+        UNFORKABLE_IN.get_or_init(std::process::id);
+    }
+}
+
 /// What is said in a fork of such a process.
+#[cfg(target_os = "macos")]
+pub const FORKED: &str = "this process was forked, and macOS has graphics drivers that cannot start again in a fork: draw \
+                          in 3D in processes started with multiprocessing's \"spawn\"";
+#[cfg(not(target_os = "macos"))]
 pub const FORKED: &str = "this process was forked from one that had drawn in 3D with graphics drivers that cannot start \
                           again in a fork: draw in 3D in processes started with multiprocessing's \"spawn\" or \
                           \"forkserver\", or only after forking";

@@ -4127,7 +4127,20 @@ what each correction does is in its commit, and what users notice is in the chan
 Everything is merged into `main` and pushed, and no other branch holds unfinished work. A fresh clone of 87e229c built and passed
 all tests on Windows (2026-12-30). What came after it only changed files that were there already, and passed in the working folder.
 
-**On the Mac**
+**On the Mac: done on 2026-12-30** (Apple M4 Pro, macOS 26.7.3, branches `fix-zbus-advisories` and `mac-check`)
+
+- **Tests:** all 2046 Rust tests and 293 Python tests pass there (2 Python tests are skipped), clippy, ruff and mypy are clean.
+- **Found and corrected:**
+  - Drawing in 3D in a forked Python process, which was untested on macOS: of several forks that drew at once, all but the last lost their graphics device,
+    and one was ended by the system. They are refused now, with the way out ("spawn", which is what `multiprocessing` uses there by itself).
+  - Hints in "Table", "Edit" and "Layouts" named Ctrl on macOS too. They name the keys of the system.
+  - RUSTSEC-2026-0740 and RUSTSEC-2026-0741, published on 2026-12-29, in `zbus` and `zvariant`: only the program for Linux has them. In `Cargo.lock`.
+- **The real window:** the map, a layer of features, a project and the start page; quitting and the menu's keys (12 of 12); the 3D view; "Settings", whose units fit
+  the region; the light theme; "Make a page to print" and "Measure stockpiles" with their files. New script: `jobs-macos.sh`.
+- **Not tried:** the download of a height model or map tiles from the real servers. The Mac's firewall (Little Snitch) asks the user first. Its tests, against
+  a server of their own, pass. By hand, when the user chooses: the trackpad on the 2D map.
+
+What it was to check:
 
 1. `cargo xtask fetch`, `cargo nextest run --release --locked`, then the Python tests as `CLAUDE.md` says. The parts that only run there: the region of the system
    (`region.rs`), which chooses the paper and the units at first, and the folder that downloaded height models go to.

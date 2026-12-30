@@ -14,7 +14,8 @@ on run argv
 				set n to name of e
 			end try
 			if n is not missing value and (n as text) is wanted then
-				if doing is "press" then
+				-- The label of a list has the name of the list, and comes first.
+				if doing is "press" and (role of e) is not "AXStaticText" then
 					perform action "AXPress" of e
 					return "pressed " & wanted
 				else if doing is "has" then
