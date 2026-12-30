@@ -4154,6 +4154,10 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
 
 **Back on the Windows machine, before the tag**
 
+- **The release workflow, first:** started by hand on `release/0.2.0` at 9ee3715, [run 52819812522](https://github.com/WinuxNomacs/geotiffy/actions/runs/52819812522).
+  It is the only check of signing, notarizing and the 3D tests of Python on GitHub's Mac, and it had not passed when the work moved to Windows: no tag before it does.
+  A run before it (52808882994) stayed in the queue for an hour without a machine, with no cause found here, and was cancelled. See how it stands with
+  `gh run view 52819812522`. After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
 - The Windows tests, since code changed on the Mac: `crates/scene/src/lib.rs`, `crates/python/src/lib.rs` and hints in the window. On Linux, forks still draw in 3D
   (`test_forked.py`), and the window in WSL works with the new `zbus`.
