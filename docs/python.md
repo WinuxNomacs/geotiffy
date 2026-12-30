@@ -919,6 +919,8 @@ warnings.simplefilter("ignore", geotiffy.InexactConversion)
 - A process that was forked (as `multiprocessing` does on some systems) opens its files itself. A raster that is sent to another process is
   opened again there.
 - On Linux, a forked process draws in 3D with Vulkan. A process forked from one that had drawn in 3D with other graphics drivers (OpenGL,
-  where Vulkan has none, or Metal on macOS) cannot, and says so, since those do not start again in a fork: start the processes that draw in
-  3D with `multiprocessing`'s "spawn" or "forkserver", or draw in 3D only after forking.
+  where Vulkan has none) cannot, and says so, since those do not start again in a fork: start the processes that draw in 3D with
+  `multiprocessing`'s "spawn" or "forkserver", or draw in 3D only after forking.
+- On macOS, no process forked after `import geotiffy` draws in 3D, and it says so. `multiprocessing` starts processes with "spawn" there
+  unless told otherwise, and those draw.
 - It works beside rasterio and GDAL in one script: each has its own copy of GDAL, and neither changes the settings of the other.

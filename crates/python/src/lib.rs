@@ -190,6 +190,12 @@ mod _engine {
     #[pymodule_export]
     use super::writing::NewRaster;
 
+    #[pymodule_init]
+    fn init(_module: &Bound<'_, PyModule>) -> PyResult<()> {
+        geotiffy_scene::loaded();
+        Ok(())
+    }
+
     /// The version of GDAL inside the package.
     #[pyfunction]
     fn engine_version() -> String {
