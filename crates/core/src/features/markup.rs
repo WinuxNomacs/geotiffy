@@ -1161,7 +1161,7 @@ impl Building {
                     }
                 }
             }
-            columns.push(Column { name, holds });
+            columns.push(Column::new(name, holds));
             entries.push(column);
         }
         let styled = self.look_of.iter().filter(|&&look| look != NO_LOOK).count();

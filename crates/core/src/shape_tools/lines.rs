@@ -50,7 +50,7 @@ impl Features {
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.2)
         })?;
-        let segments = segments_of(&others);
+        let segments = segments_of(&others, false);
         let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
         let made = each_row(
             &rows,
@@ -126,14 +126,17 @@ impl Features {
         let others = Other::of(self, other, other_among, &mut |done| {
             on_progress(done * 0.2)
         })?;
-        let segments = segments_of(&others);
         let in_degrees = self.info().crs.as_ref().is_some_and(Crs::is_geographic);
+        // Features that go on past the 180th meridian are not cut there, so the lines have to be found beyond it.
+        let goes_on =
+            (self.info().extent.as_ref()).is_some_and(|it| it.west < -180.0 || it.east > 180.0);
+        let segments = segments_of(&others, in_degrees && goes_on);
         let made = each_row(
             &rows,
             &mut |done| on_progress(0.2 + done * 0.8),
             || Ok(()),
             |(), row| {
-                let shapes = placed(self, row, in_degrees);
+                let shapes = self.shape_corners(row);
                 let mut pieces: Vec<Vec<ShapeCorners>> = Vec::new();
                 let mut is_cut = false;
                 for shape in &shapes {
@@ -225,7 +228,7 @@ fn coord(corner: &FeatureCorner) -> Coord {
 }
 
 /// A corner at this place, with the heights between those of the ends of its edge.
-fn between(
+pub(super) fn between(
     from: &FeatureCorner,
     to: &FeatureCorner,
     along: f64,
@@ -240,15 +243,26 @@ fn between(
     }
 }
 
-fn segments_of(others: &Other) -> Segments {
+/// With `around`, each is there again one turn around the world to the east and to the west.
+fn segments_of(others: &Other, around: bool) -> Segments {
+    let turns: &[f64] = match around {
+        true => &[0.0, -360.0, 360.0],
+        false => &[0.0],
+    };
     let mut all = Vec::new();
     for place in 0..others.len() {
         if let Some(lines) = lines_of(others.shape(place)) {
             for line in &lines.0 {
-                all.extend(
-                    line.lines()
-                        .map(|it| GeomWithData::new(bounds_of(&it), (place, it))),
-                );
+                all.extend(line.lines().flat_map(|it| {
+                    turns.iter().map(move |turn| {
+                        let east = |it: Coord| Coord {
+                            x: it.x + turn,
+                            y: it.y,
+                        };
+                        let it = Line::new(east(it.start), east(it.end));
+                        GeomWithData::new(bounds_of(&it), (place, it))
+                    })
+                }));
             }
         }
     }

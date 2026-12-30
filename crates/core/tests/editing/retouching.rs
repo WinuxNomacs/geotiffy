@@ -1161,3 +1161,30 @@ fn smoothing_that_keeps_edges_works_in_the_unit_of_the_band_and_refuses_what_it_
     assert!(refused.contains("classes"), "{refused}");
     assert!(!editing.can_undo());
 }
+
+#[test]
+fn a_file_whose_pixels_were_copied_is_only_replaced_once_the_copy_is_taken_back() {
+    let (folder, path) = folder_with(|path| {
+        write_building(path);
+        test_files::lie_at(path, 32631, &PLACED);
+    });
+    let survey = folder.path().join("survey.tif");
+    fs::copy(&path, &survey).unwrap();
+    let copy = Change::CopyFrom {
+        file: survey.clone(),
+        bands: Vec::new(),
+        meets_edge: false,
+    };
+    let mut editing = start(&path);
+    edit(
+        &mut editing,
+        &change(Spot::Pixel { column: 5, row: 5 }, Change::Values(vec![7.0])),
+    );
+    edit(&mut editing, &change(Spot::Everywhere, copy));
+    let save = |editing: &Editing| editing.save_as(&survey, true, false, &mut go_on);
+
+    let refused = save(&editing).unwrap_err().to_string();
+    assert!(refused.contains("it is the file being read"), "{refused}");
+    assert!(editing.undo());
+    save(&editing).unwrap();
+}

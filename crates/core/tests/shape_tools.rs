@@ -1051,3 +1051,220 @@ fn a_polygon_around_the_world_is_not_taken_for_one_across_the_180th_meridian() {
     let area = area(&read(&saved), 0);
     assert!((area - 358.0 * 120.0).abs() < 1e-3, "{area}");
 }
+
+/// The corners of each ring of each shape of a feature, with their heights.
+fn with_heights(features: &Features, row: usize) -> Vec<Vec<(f64, f64, f64)>> {
+    (features.shape_corners(row).iter())
+        .flat_map(|shape| &shape.rings)
+        .map(|ring| ring.iter().map(|it| (it.x, it.y, it.height)).collect())
+        .collect()
+}
+
+/// The features after they are saved as GeoJSON and read again.
+fn through_geojson(features: &Features, folder: &Path) -> Features {
+    let saved = folder.join("through.geojson");
+    features
+        .save(&saved, None, None, true, &mut go_on())
+        .unwrap();
+    read(&saved)
+}
+
+#[test]
+fn shapes_beyond_the_180th_meridian_keep_their_places_and_heights_in_geojson() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = layer(
+        folder.path(),
+        "beyond.geojson",
+        None,
+        &[
+            // All of it lies beyond: it only moves around the world.
+            (
+                r#"{"type": "Polygon", "coordinates": [[[190.123456789, 10.123456789, 5], [191, 10, 6], [191, 11, 7], [190.123456789, 10.123456789, 5]]]}"#,
+                "{}",
+            ),
+            // Cut in the middle of two edges, where the heights are 15 and 25.
+            (
+                r#"{"type": "Polygon", "coordinates": [[[179.123456789, 0, 10], [180.876543211, 0, 20], [180.876543211, 1, 30], [179.123456789, 1, 20], [179.123456789, 0, 10]]]}"#,
+                "{}",
+            ),
+            // It runs along the meridian before it goes on.
+            (
+                r#"{"type": "LineString", "coordinates": [[179, 0, 1], [180, 0, 2], [180, 1, 3], [181, 1, 4]]}"#,
+                "{}",
+            ),
+            (
+                r#"{"type": "LineString", "coordinates": [[180, 0, 1], [180, 1, 2], [181, 1, 3]]}"#,
+                "{}",
+            ),
+        ],
+    );
+
+    let back = through_geojson(&read(&path), folder.path());
+
+    // Written with 15 digits, which is 1e-12 of a degree.
+    let has = |ring: &[(f64, f64, f64)], wanted: (f64, f64, f64)| {
+        ring.iter().any(|it| {
+            (it.0 - wanted.0).abs() < 1e-11
+                && (it.1 - wanted.1).abs() < 1e-11
+                && (it.2 - wanted.2).abs() < 1e-6
+        })
+    };
+    let moved = with_heights(&back, 0);
+    assert_eq!(moved.len(), 1);
+    assert!(
+        has(&moved[0], (-169.876543211, 10.123456789, 5.0)),
+        "{moved:?}"
+    );
+    let cut = with_heights(&back, 1);
+    assert_eq!(cut.len(), 2, "{cut:?}");
+    let (west, east) = match has(&cut[0], (180.0, 0.0, 15.0)) {
+        true => (&cut[0], &cut[1]),
+        false => (&cut[1], &cut[0]),
+    };
+    for wanted in [
+        (179.123456789, 0.0, 10.0),
+        (179.123456789, 1.0, 20.0),
+        (180.0, 0.0, 15.0),
+        (180.0, 1.0, 25.0),
+    ] {
+        assert!(has(west, wanted), "{wanted:?} in {west:?}");
+    }
+    for wanted in [
+        (-179.123456789, 0.0, 20.0),
+        (-179.123456789, 1.0, 30.0),
+        (-180.0, 0.0, 15.0),
+        (-180.0, 1.0, 25.0),
+    ] {
+        assert!(has(east, wanted), "{wanted:?} in {east:?}");
+    }
+    assert_eq!(
+        with_heights(&back, 2),
+        [
+            vec![(179.0, 0.0, 1.0), (180.0, 0.0, 2.0), (180.0, 1.0, 3.0)],
+            vec![(-180.0, 1.0, 3.0), (-179.0, 1.0, 4.0)],
+        ]
+    );
+    assert_eq!(
+        with_heights(&back, 3),
+        [vec![
+            (-180.0, 0.0, 1.0),
+            (-180.0, 1.0, 2.0),
+            (-179.0, 1.0, 3.0)
+        ]]
+    );
+}
+
+#[test]
+fn parts_of_a_feature_that_meet_around_the_world_are_joined_in_geojson() {
+    let folder = tempfile::tempdir().unwrap();
+    let both = r#"{"type": "MultiPolygon", "coordinates": [[[[179, 0], [181, 0], [181, 1], [179, 1], [179, 0]]], [[[-181, 0], [-179, 0], [-179, 1], [-181, 1], [-181, 0]]]]}"#;
+    let path = layer(folder.path(), "both.geojson", None, &[(both, "{}")]);
+
+    let back = through_geojson(&read(&path), folder.path());
+
+    assert_eq!(back.shape_corners(0).len(), 2);
+    assert!((area(&back, 0) - 2.0).abs() < 1e-9, "{}", area(&back, 0));
+    let wrong = back.check_shapes(None, &mut go_on()).unwrap();
+    assert_eq!(wrong, []);
+}
+
+#[test]
+fn a_hole_stays_in_its_outline_however_far_it_is_from_the_first_corner() {
+    let folder = tempfile::tempdir().unwrap();
+    // From 140 degrees east to 31 degrees west, in a projection around 150 degrees east.
+    let path = layer(
+        folder.path(),
+        "far.geojson",
+        None,
+        &[(
+            r#"{"type": "Polygon", "coordinates": [[[140, 0], [200, 0], [260, 0], [329, 0], [329, 60], [260, 60], [200, 60], [140, 60], [140, 0]], [[322, 10], [322, 30], [326, 30], [326, 10], [322, 10]]]}"#,
+            "{}",
+        )],
+    );
+    let wide = read(&path);
+    let projected = wide
+        .reproject(&Crs::from_epsg(3832).unwrap(), None, &mut go_on())
+        .unwrap()
+        .features;
+
+    let back = projected
+        .reproject(&Crs::from_epsg(4326).unwrap(), None, &mut go_on())
+        .unwrap()
+        .features;
+
+    let rings = with_heights(&back, 0);
+    let west = |ring: &[(f64, f64, f64)]| ring.iter().map(|it| it.0).fold(f64::MAX, f64::min);
+    assert!((west(&rings[0]) - 140.0).abs() < 1e-6, "{rings:?}");
+    assert!((west(&rings[1]) - 322.0).abs() < 1e-6, "{rings:?}");
+}
+
+#[test]
+fn a_split_cuts_only_where_the_lines_are_also_across_the_180th_meridian() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = layer(
+        folder.path(),
+        "across.geojson",
+        None,
+        &[
+            (
+                r#"{"type": "LineString", "coordinates": [[175, 0.5], [185, 0.5]]}"#,
+                "{}",
+            ),
+            (
+                r#"{"type": "Polygon", "coordinates": [[[175, 0], [185, 0], [185, 1], [175, 1], [175, 0]]]}"#,
+                "{}",
+            ),
+        ],
+    );
+    // One on each side of the meridian.
+    for (longitude, name) in [(178, "west.geojson"), (-178, "east.geojson")] {
+        let line = format!(
+            r#"{{"type": "LineString", "coordinates": [[{longitude}, -1], [{longitude}, 2]]}}"#
+        );
+        let cutting = layer(folder.path(), name, None, &[(&line, "{}")]);
+
+        let made = read(&path)
+            .split(&read(&cutting), None, None, &mut go_on())
+            .unwrap()
+            .features;
+
+        assert_eq!(made.len(), 4, "{name}");
+        let mut areas = [area(&made, 2), area(&made, 3)];
+        areas.sort_by(f64::total_cmp);
+        assert!(
+            (areas[0] - 3.0).abs() < 1e-6 && (areas[1] - 7.0).abs() < 1e-6,
+            "{name}: {areas:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hole_that_is_not_inside_its_outline_takes_nothing_from_what_is_joined() {
+    let folder = tempfile::tempdir().unwrap();
+    // A hole beside the outline is taken as a polygon, as when the shape is fixed, and one in a hole as an island.
+    for (polygon, covers) in [
+        (
+            r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[20, 0], [30, 0], [30, 10], [20, 10], [20, 0]]]}"#,
+            200.0,
+        ),
+        (
+            r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[1, 1], [9, 1], [9, 9], [1, 9], [1, 1]], [[2, 2], [8, 2], [8, 8], [2, 8], [2, 2]]]}"#,
+            72.0,
+        ),
+        // A right one, whose hole touches the outline.
+        (
+            r#"{"type": "Polygon", "coordinates": [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[0, 5], [5, 1], [5, 9], [0, 5]]]}"#,
+            80.0,
+        ),
+    ] {
+        let path = layer(
+            folder.path(),
+            "holes.geojson",
+            Some(32632),
+            &[(polygon, "{}")],
+        );
+        let joined = read(&path).dissolve(&[], None, &mut go_on());
+        let area = area(&joined.unwrap().features, 0);
+        assert!((area - covers).abs() < 1e-6, "{area}, not {covers}");
+    }
+}

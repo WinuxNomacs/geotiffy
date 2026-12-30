@@ -41,7 +41,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
 11. In progress (2026-12-28): the review before the release, and 0.2.0. The review is done: everything since 0.1.0 was read in eight areas, and what was found is corrected and
-   merged ([results](#the-review-before-020-what-it-found)). Next: the tests on the user's Mac, then the branch `release/0.2.0` with the rehearsal of the upgrade from 0.1.0.
+   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. Next: [on the user's Mac](#next-on-the-users-mac-and-then-the-release), then the release.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -4110,10 +4110,40 @@ what each correction does is in its commit, and what users notice is in the chan
 - **Checked on 2026-12-28:** on Windows all 2033 Rust tests and 281 Python tests pass, in the el9 container 2029 and 293. `clip`, `dissolve` and `around` are as
   fast as before, within 5%. The real window works on Windows and in WSL (Wayland and X11).
 - **Not tested:** that the previews of pages are not known by an address, and an MBTiles file whose view never ends was not run on the old code, where it hangs.
+- **A second reading, of the corrections (2026-12-30):** three fresh reviewers found 21 faults, most of them reproduced, and nearly all are corrected, most with a test
+  each, and merged. All 2047 Rust tests and 281 Python tests pass on Windows, 2043 and 293 in the el9 container. The worst: volumes were wrong after `calculate` or `around` onto another grid, GeoJSON lost the heights of shapes beyond the 180th
+  meridian, and a hole could land on the wrong side of the world. **Left as they are, all from before or rare:**
+  - A polygon around a pole, from a polar projection into GeoJSON, becomes a flat ring without a message. It needs an edge along the meridian to the pole.
+  - Live layers that read each other in more than 1000 ways, or more than 16 deep, can be made in the window, and only saving the project refuses them.
+  - A file of two bands of heights in feet that name no unit still counts in metres after `convert --crs` onto a grid in metres. One band is right.
+  - Swapping the names of two columns of a GeoPackage in one edit is refused when saved. Whole numbers beyond 2^53 in a GeoJSON are read as numbers.
 - **The scripts of `check-window`** fail with an exit code now when a step fails. `press-buttons.ps1` had stopped halfway without one: it typed 30, which is feet
   since the units of the United States, and less than a pixel.
 
 - For the release itself: the README still says "the first release" and names files with 0.1.0.
+
+### Next: on the user's Mac, and then the release
+
+Everything is merged into `main` and pushed, and no other branch holds unfinished work. A fresh clone of 87e229c built and passed
+all tests on Windows (2026-12-30). What came after it only changed files that were there already, and passed in the working folder.
+
+**On the Mac**
+
+1. `cargo xtask fetch`, `cargo nextest run --release --locked`, then the Python tests as `CLAUDE.md` says. The parts that only run there: the region of the system
+   (`region.rs`), which chooses the paper and the units at first, and the folder that downloaded height models go to.
+2. The real window with the skill `check-window`, its part for macOS. In "Settings" in the menu "File", "Units:" fits the region of the Mac.
+3. What fails is corrected on a branch, and noted here.
+4. The branch `release/0.2.0`: the version in `Cargo.toml` and the lock, the changelog's "Unreleased", and the README's status and file names. Follow the skill
+   `package-release`.
+
+**Back on the Windows machine, before the tag**
+
+- The Linux tests in the el9 container, if code changed on the Mac.
+- The rehearsal of the upgrade from 0.1.0, with the installer and with settings and projects written by it. 0.1.0 was only made for Windows and Linux.
+- The tag, which needs the user's yes.
+
+Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
+No test needs them.
 
 ## Done: see it while you change it
 

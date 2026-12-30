@@ -6,7 +6,7 @@ use std::path::Path;
 
 use gdal::Dataset;
 use gdal::vector::{LayerAccess, OGRwkbGeometryType};
-use geotiffy_core::{Entry, Features, LineFile, ShapeKind};
+use geotiffy_core::{Entry, Features, Holds, LineFile, ShapeKind, VectorEdit, VectorEditing};
 
 fn go_on() -> impl FnMut(f64) -> ControlFlow<()> {
     |_| ControlFlow::Continue(())
@@ -517,4 +517,98 @@ fn no_file_that_the_features_were_made_from_is_ever_replaced() {
 
     assert!(refused.to_string().contains("read"), "{refused}");
     assert_eq!(fs::read_to_string(&path).unwrap(), one);
+}
+
+#[test]
+fn a_name_cut_at_a_space_can_be_added_to_a_shapefile_and_never_clashes() {
+    let folder = tempfile::tempdir().unwrap();
+    let one = collection(&[feature(POINT, r#"{"Height of tower": 3, "Height of": 5}"#)]);
+    let features = write(folder.path(), "towers.geojson", &one);
+    let shp = folder.path().join("towers.shp");
+
+    let said = features.not_kept(LineFile::Shapefile, None).unwrap();
+    (features.save(&shp, None, None, false, &mut go_on())).unwrap();
+    let mut editing = VectorEditing::new(&read(&shp));
+    let add = VectorEdit::AddColumn {
+        name: "Height of mast".to_owned(),
+        holds: Holds::Number,
+    };
+    editing.edit(&add).unwrap();
+    editing.save(&mut go_on()).unwrap();
+
+    assert!(
+        said[0].contains(r#""Height of tower" becomes "Height of""#),
+        "{said:?}"
+    );
+    assert!(
+        said[1].contains(r#""Height of" becomes "Height_2""#)
+            || said[1].contains(r#""Height of" becomes "Height o_2""#),
+        "{said:?}"
+    );
+    assert_eq!(
+        column_names(&read(&shp)),
+        ["Height of", "Height o_2", "Height o_3"]
+    );
+}
+
+#[test]
+fn what_dates_become_is_said_of_every_layer_and_follows_the_name_of_the_column() {
+    let folder = tempfile::tempdir().unwrap();
+    let plain = collection(&[feature(POINT, r#"{"a": 1}"#)]);
+    let dated = collection(&[feature(POINT, r#"{"flown": "2026-05-01"}"#)]);
+    let plain = write(folder.path(), "plain.geojson", &plain);
+    let dated = write(folder.path(), "dated.geojson", &dated);
+    let said = |features: &Features| features.not_kept(LineFile::GeoPackage, None).unwrap();
+    let of = |name: &str| vec![format!(r#"in "{name}", dates and times become texts"#)];
+
+    let layers = [("plain".to_owned(), &plain), ("dated".to_owned(), &dated)];
+    let merged = Features::merge(&layers, &mut go_on()).unwrap();
+    assert_eq!(said(&merged), of("flown"));
+
+    let mut editing = VectorEditing::new(&dated);
+    let rename = VectorEdit::RenameColumn {
+        column: 0,
+        name: "day".to_owned(),
+    };
+    editing.edit(&rename).unwrap();
+    assert_eq!(said(editing.features()), of("day"));
+    editing
+        .edit(&VectorEdit::RemoveColumn { column: 0 })
+        .unwrap();
+    let add = VectorEdit::AddColumn {
+        name: "day".to_owned(),
+        holds: Holds::Text,
+    };
+    editing.edit(&add).unwrap();
+    assert_eq!(said(editing.features()), Vec::<String>::new());
+}
+
+#[test]
+fn a_new_column_of_long_identifiers_keeps_all_of_their_digits() {
+    let folder = tempfile::tempdir().unwrap();
+    let package = |id: i64| {
+        let path = folder.path().join(format!("{id}.gpkg"));
+        let one = collection(&[feature(POINT, r#"{"id": 1}"#)]);
+        let features = write(folder.path(), "one.geojson", &one);
+        let mut editing = VectorEditing::new(&features);
+        for text in [id.to_string(), "id + 0".to_owned()] {
+            let calculate = VectorEdit::Calculate {
+                column: match text.contains('+') {
+                    true => "sum".to_owned(),
+                    false => "long".to_owned(),
+                },
+                expression: text,
+                among: None,
+            };
+            editing.edit(&calculate).unwrap();
+        }
+        let made = editing.features();
+        made.save(&path, None, None, false, &mut go_on()).unwrap();
+        read(&path)
+    };
+    let long = package(9_007_199_254_740_993);
+    assert_eq!(long.entry(0, 1), Some(Entry::Whole(9_007_199_254_740_993)));
+    // Others stay numbers, which can get a fraction later.
+    assert_eq!(long.info().columns[2].holds, Holds::Number);
+    assert_eq!(package(12).info().columns[1].holds, Holds::Number);
 }

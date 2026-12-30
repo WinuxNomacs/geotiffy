@@ -268,9 +268,10 @@ impl Features {
         let mut columns: Vec<crate::features::Column> = Vec::new();
         for column in layers.iter().flat_map(|(_, layer)| &layer.info.columns) {
             match columns.iter_mut().find(|it| it.name == column.name) {
-                Some(found) if found.holds == column.holds => {}
                 Some(found) => {
+                    found.foreign = found.foreign.or(column.foreign);
                     found.holds = match (found.holds, column.holds) {
+                        (one, other) if one == other => one,
                         (Holds::Whole | Holds::Number, Holds::Whole | Holds::Number) => {
                             Holds::Number
                         }
@@ -284,10 +285,7 @@ impl Features {
             .chain((2..).map(|it| format!("layer_{it}")))
             .find(|name| columns.iter().all(|column| &column.name != name))
             .expect("there are endless names");
-        columns.push(crate::features::Column {
-            name: named,
-            holds: Holds::Text,
-        });
+        columns.push(crate::features::Column::new(named, Holds::Text));
         let mut put = Vec::new();
         for (name, layer) in layers {
             let name: std::sync::Arc<str> = name.as_str().into();
@@ -360,7 +358,7 @@ impl Features {
         for column in &other.info.columns {
             columns.push(crate::features::Column {
                 name: free_name(&columns, &column.name),
-                holds: column.holds,
+                ..column.clone()
             });
         }
         let values_in = |layer: &Features, row: Option<usize>| -> Vec<Entries> {
@@ -427,10 +425,10 @@ impl Features {
                 Added::Whole(values) => (Holds::Whole, Entries::Whole(values)),
                 Added::Number(values) => (Holds::Number, Entries::Number(values)),
             };
-            columns.push(crate::features::Column {
-                name: free_name(&columns, &name),
+            columns.push(crate::features::Column::new(
+                free_name(&columns, &name),
                 holds,
-            });
+            ));
             entries.push(values);
         }
         let mut put = Vec::with_capacity(rows.len());
@@ -960,7 +958,7 @@ impl VectorEditing {
 
     /// What is typed in a column, as one entry of it, and whether it was rounded.
     pub(super) fn typed(&self, column: usize, value: &str) -> Result<(Entries, usize)> {
-        let super::Column { name, holds } = &self.now.info.columns[column];
+        let super::Column { name, holds, .. } = &self.now.info.columns[column];
         let typed = value.trim();
         let parsed = match holds {
             _ if value.is_empty() => crate::Value::Null,

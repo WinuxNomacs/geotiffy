@@ -14,7 +14,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and saved one after the other. A removed column that comes back with "Undo" can be saved again. A file that cannot be saved says which value is why.
 - **Fixed: tools for points, lines and polygons.** Polygons that overlap or cross themselves keep all that they cover in `fix`, `dissolve`, `clip`,
   `difference`, `intersection` and `buffer`. Shapes across the 180th meridian stay whole when they change their coordinate system, are found by
-  `select --location`, and are cut there in a GeoJSON file, as its standard asks. Identifiers of more than 12 digits join, compare and copy with
+  `select --location`, and are cut there in a GeoJSON file, as its standard asks, with their heights. Identifiers of more than 12 digits join, compare and copy with
   all of their digits. `polygons --enclosed` is no longer slow on many areas, and can be stopped.
 - **Jobs, step by step:** "Jobs" on the toolbar opens a panel that leads through a job, from the layers to a report. "Check accuracy" compares a surface
   with surveyed points, and says whether a largest RMSE that was asked for is met. "Measure stockpiles" gives cubic metres and tonnes. "Compare
@@ -53,6 +53,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Fixed:** the same coordinate system could count as a different one, such as the `crs` of two rasters that a Python script opened on different threads.
 - **Fixed:** the scroll bar below a table in a panel no longer lies over its last row, which could not be clicked.
 - **Fixed:** "Back" on the toolbar works as soon as the map stands still, where it stayed grey until the mouse moved.
+- **Fixed:** `calculate` and `around` with `--crs` or `--like` keep the unit of heights in feet that no file names, and do not say that heights count from
+  what only the new coordinate system names.
 - **Fixed: heights in feet through a new coordinate system.** `convert --crs` turned a file whose system names heights in feet into metres
   and kept the name of the feet, so its heights were 3.28 times too low. Heights in feet that name no unit now name it when they come onto a
   grid in metres. `calculate` and `lineup --unchanged` keep the unit of the heights where the result is measured in it.

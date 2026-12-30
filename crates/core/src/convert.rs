@@ -264,6 +264,20 @@ impl ConvertOptions {
         }
     }
 
+    /// The same, for heights that count from what the system `own` says: they stay as they are, so the result does not say that
+    /// they count from what the new system names.
+    pub(crate) fn crs_of_result(&self, own: Option<&Crs>) -> Result<Option<Cow<'_, Crs>>> {
+        Ok(match self.wanted_crs() {
+            Some(wanted) if wanted.heights().is_some() => {
+                match own.and_then(Crs::heights) == wanted.heights() {
+                    true => Some(Cow::Borrowed(wanted)),
+                    false => Some(Cow::Owned(wanted.without_heights()?)),
+                }
+            }
+            wanted => wanted.map(Cow::Borrowed),
+        })
+    }
+
     /// What a tool records that reads these files with these options, and then those its options name.
     pub(crate) fn recording(&self, tool: &str, sources: &[&Raster]) -> Recording {
         let read = sources
@@ -703,17 +717,7 @@ impl<'a> Plan<'a> {
 
         // Where the pixels lie.
         options.check_like()?;
-        // The heights stay as they are, so the result does not say that they count from what the new system names.
-        let wanted = match options.wanted_crs() {
-            Some(wanted) if wanted.heights().is_some() => {
-                let own = info.crs.as_ref().and_then(Crs::heights);
-                match own == wanted.heights() {
-                    true => Some(Cow::Borrowed(wanted)),
-                    false => Some(Cow::Owned(wanted.without_heights()?)),
-                }
-            }
-            wanted => wanted.map(Cow::Borrowed),
-        };
+        let wanted = options.crs_of_result(info.crs.as_ref())?;
         let new_crs = match (&info.crs, wanted.as_deref()) {
             (Some(own), Some(new)) => Conversion::between(own, new)?.map(|_| new),
             (None, Some(_)) => {

@@ -364,3 +364,30 @@ fn surfaces_without_a_system_are_compared_in_the_unit_of_the_later_one() {
         assert_eq!(area.cut, 0.0);
     }
 }
+
+#[test]
+fn surfaces_without_a_system_whose_values_are_no_lengths_are_compared_as_they_are() {
+    let folder = TempDir::new().unwrap();
+    let write = |name: &str, height: f32, unit: Option<&str>| {
+        let path = folder.path().join(name);
+        test_files::write_numbers(&path, (100, 100), &[height; 100 * 100]);
+        if let Some(unit) = unit {
+            test_files::measure_in(&path, unit);
+        }
+        PlacedRaster::new(Raster::open(&path).unwrap(), None).unwrap()
+    };
+    let (before, after) = (
+        write("a.tif", 10.0, Some("mGal")),
+        write("b.tif", 12.0, None),
+    );
+    let ruler = Ruler::new(None).unwrap();
+    let line = [(20.0, -50.0), (80.0, -50.0)];
+    let sections = Sections::across(&line, &ruler, 30.0, 10.0, 1.0).unwrap();
+    let values = sections
+        .values(&[(&before, 1), (&after, 1)], &mut go_on)
+        .unwrap();
+    let compared = sections.compare(&values, 0, 1).unwrap();
+    for area in &compared.areas {
+        assert!(close(area.fill, 20.0, 1e-6), "{area:?}");
+    }
+}

@@ -691,6 +691,23 @@ fn stopping_or_failing_leaves_what_was_there_and_nothing_beside_it() {
 }
 
 #[test]
+fn a_file_of_tiles_that_never_ends_saying_what_it_is_is_given_up() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("endless.mbtiles");
+    let grey = test_files::png(256, 256, |_, _| [90, 90, 90]);
+    test_files::write_mbtiles(&file, &[], &[(3, 4, 4, grey)]);
+    let database = folder.path().join("endless.db");
+    fs::rename(&file, &database).unwrap();
+    let endless = "CREATE VIEW metadata AS SELECT 'format' AS name, 'png' AS value UNION ALL SELECT * FROM (WITH RECURSIVE on_and_on(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM on_and_on) SELECT 'n' || i, 'v' FROM on_and_on)";
+    test_files::change_database(&database, &["DROP TABLE metadata", endless], false);
+    fs::rename(&database, &file).unwrap();
+
+    let refused = Raster::open(&file).err().unwrap().to_string();
+
+    assert!(refused.contains("a view without an end"), "{refused}");
+}
+
+#[test]
 fn a_damaged_or_other_file_of_tiles_is_a_message() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("a.mbtiles");

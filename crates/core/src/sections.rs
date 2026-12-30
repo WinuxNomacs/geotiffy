@@ -225,7 +225,7 @@ impl Sections {
     }
 
     /// What to multiply the heights of each surface with: into metres, or, where no coordinate system says how long a unit of
-    /// the map is, into the unit of the first.
+    /// the map is, into the unit of the first. There, values in what is no unit of length are compared as they are.
     fn units(&self, found: &[&ProfileValues]) -> Result<Vec<f64>> {
         let unit = |it: &&ProfileValues| metres_of(it.height_unit.as_deref());
         if self.in_metres {
@@ -234,8 +234,11 @@ impl Sections {
         if (found.iter()).all(|it| it.height_unit == found[0].height_unit) {
             return Ok(vec![1.0; found.len()]);
         }
-        let first = unit(&found[0])?;
-        found.iter().map(|it| Ok(unit(it)? / first)).collect()
+        let known: Result<Vec<f64>> = found.iter().map(unit).collect();
+        Ok(match known {
+            Ok(known) => known.iter().map(|it| it / known[0]).collect(),
+            Err(_) => vec![1.0; found.len()],
+        })
     }
 
     /// The cut and fill of the surface `later` against `earlier` in each section and between them, both by their place in

@@ -144,6 +144,18 @@ pub struct FileLayer {
 pub struct Column {
     pub name: String,
     pub holds: Holds,
+    /// Set when the file that it comes from holds something else there, which a new file gets as a text or a number.
+    pub(crate) foreign: Option<Foreign>,
+}
+
+impl Column {
+    pub(crate) fn new(name: String, holds: Holds) -> Column {
+        Column {
+            name,
+            holds,
+            foreign: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,13 +220,11 @@ pub struct Features {
     look_of: Shared<Vec<u32>>,
     /// The other files that they were made from, which saving them never replaces.
     made_from: Shared<Vec<PathBuf>>,
-    /// The columns of the file that hold something else than a text or a number, by their names. A new file gets those.
-    foreign: Shared<Vec<(String, Foreign)>>,
 }
 
 /// What a column holds that is read as a text or as a number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Foreign {
+pub(crate) enum Foreign {
     Date,
     Truth,
     Other,
@@ -796,9 +806,10 @@ fn open_with(
             definitions.len()
         )));
     }
-    let columns: Vec<Column> = (definitions.iter())
+    let mut columns: Vec<Column> = (definitions.iter())
         .map(|field| Column {
             name: printable(&field.name()),
+            foreign: None,
             holds: match field.field_type() {
                 OGRFieldType::OFTInteger | OGRFieldType::OFTInteger64 => Holds::Whole,
                 OGRFieldType::OFTReal => Holds::Number,
@@ -806,27 +817,24 @@ fn open_with(
             },
         })
         .collect();
-    let foreign: Vec<(String, Foreign)> = (definitions.iter().zip(&columns).enumerate())
-        .filter_map(|(index, (field, column))| {
-            // SAFETY: the definitions belong to the layer, which outlives the calls, and it has a field of this number.
-            let is_truth = unsafe {
-                let field = gdal_sys::OGR_FD_GetFieldDefn(layer.defn().c_defn(), index as i32);
-                gdal_sys::OGR_Fld_GetSubType(field) == gdal_sys::OGRFieldSubType::OFSTBoolean
-            };
-            let foreign = match field.field_type() {
-                OGRFieldType::OFTInteger if is_truth => Foreign::Truth,
-                OGRFieldType::OFTString
-                | OGRFieldType::OFTInteger
-                | OGRFieldType::OFTInteger64
-                | OGRFieldType::OFTReal => return None,
-                OGRFieldType::OFTDate | OGRFieldType::OFTTime | OGRFieldType::OFTDateTime => {
-                    Foreign::Date
-                }
-                _ => Foreign::Other,
-            };
-            Some((column.name.clone(), foreign))
-        })
-        .collect();
+    for (index, (field, column)) in definitions.iter().zip(&mut columns).enumerate() {
+        // SAFETY: the definitions belong to the layer, which outlives the calls, and it has a field of this number.
+        let is_truth = unsafe {
+            let field = gdal_sys::OGR_FD_GetFieldDefn(layer.defn().c_defn(), index as i32);
+            gdal_sys::OGR_Fld_GetSubType(field) == gdal_sys::OGRFieldSubType::OFSTBoolean
+        };
+        column.foreign = match field.field_type() {
+            OGRFieldType::OFTInteger if is_truth => Some(Foreign::Truth),
+            OGRFieldType::OFTString
+            | OGRFieldType::OFTInteger
+            | OGRFieldType::OFTInteger64
+            | OGRFieldType::OFTReal => None,
+            OGRFieldType::OFTDate | OGRFieldType::OFTTime | OGRFieldType::OFTDateTime => {
+                Some(Foreign::Date)
+            }
+            _ => Some(Foreign::Other),
+        };
+    }
     let mut reading = Reading {
         shared: vec![HashSet::new(); columns.len()],
         memory: 0,
@@ -870,7 +878,6 @@ fn open_with(
             looks: Vec::new(),
             look_of: Shared::default(),
             made_from: Shared::default(),
-            foreign: foreign.into(),
         },
     };
     let expected = layer.try_feature_count().unwrap_or(0) as usize;
@@ -903,10 +910,7 @@ impl Features {
             reading.found.ends.push(shapes);
         }
         let mut features = reading.finish();
-        features.info.columns = vec![Column {
-            name: "name".to_owned(),
-            holds: Holds::Text,
-        }];
+        features.info.columns = vec![Column::new("name".to_owned(), Holds::Text)];
         let names = outlines.list.iter().map(|it| Some(it.name.as_str().into()));
         features.entries = vec![Entries::Text(names.collect()).into()];
         Ok(features)
@@ -925,10 +929,7 @@ impl Features {
         rows: &[(Option<&str>, Option<i64>, Option<f64>)],
     ) {
         assert_eq!(rows.len(), self.len());
-        let column = |name: &str, holds: Holds| Column {
-            name: name.to_owned(),
-            holds,
-        };
+        let column = |name: &str, holds: Holds| Column::new(name.to_owned(), holds);
         self.info.columns = vec![
             column("name", Holds::Text),
             column("count", Holds::Whole),
@@ -1067,7 +1068,6 @@ impl Reading {
                 looks: Vec::new(),
                 look_of: Shared::default(),
                 made_from: Shared::default(),
-                foreign: Shared::default(),
             },
             shared: Vec::new(),
             memory: 0,

@@ -5,6 +5,8 @@ use std::collections::HashMap;
 
 use geo::bool_ops::FillRule;
 use geo::{BooleanOps, BoundingRect, Intersects, LineString, MultiLineString, MultiPolygon, Point};
+use rstar::primitives::{GeomWithData, Rectangle};
+use rstar::{RTree, RTreeObject};
 
 use super::pairing::{Other, polygons_of};
 use super::{Parts, ShapesMade, each_row, finished, placed, polygon_shapes, rows_of};
@@ -202,47 +204,234 @@ fn polygons_near(others: &Other, shapes: &[ShapeCorners]) -> Vec<geo::Polygon> {
 }
 
 /// The shapes with every longitude from -180 to 180. Those that go on past the 180th meridian, as shapes across it are held, are cut
-/// there, and what lies beyond it comes in on the other side.
+/// there, and what lies beyond it comes in on the other side. Corners keep their places and heights, and a corner where an edge is
+/// cut gets the height between its ends.
 pub(super) fn in_the_world(shapes: Vec<ShapeCorners>) -> Vec<ShapeCorners> {
-    let corners = || shapes.iter().flat_map(|shape| shape.rings.iter().flatten());
-    let (mut west, mut east) = (f64::MAX, f64::MIN);
-    let (mut south, mut north) = (f64::MAX, f64::MIN);
-    for corner in corners() {
-        (west, east) = (west.min(corner.x), east.max(corner.x));
-        (south, north) = (south.min(corner.y), north.max(corner.y));
-    }
+    let all = bounds_of_rings(shapes.iter().flat_map(|shape| &shape.rings));
     // What lies further out is no longitude.
-    if (west >= -180.0 && east <= 180.0) || west < -540.0 || east > 540.0 {
+    if (all.west >= -180.0 && all.east <= 180.0) || all.west < -540.0 || all.east > 540.0 {
         return shapes;
     }
-    let (points, others): (Vec<ShapeCorners>, Vec<ShapeCorners>) =
-        (shapes.into_iter()).partition(|shape| shape.kind == ShapeKind::Points);
     let mut made = Vec::new();
-    for turn in [0.0, -360.0, 360.0] {
-        let window = geo::Rect::new(
-            geo::Coord {
-                x: turn - 180.0,
-                y: south - 1.0,
-            },
-            geo::Coord {
-                x: turn + 180.0,
-                y: north + 1.0,
-            },
-        );
-        for mut shape in cut(&others, &MultiPolygon(vec![window.to_polygon()]), true) {
+    let mut points = Vec::new();
+    // With the turn around the world that each comes from.
+    let mut polygons: Vec<(f64, ShapeCorners)> = Vec::new();
+    for mut shape in shapes {
+        if shape.kind == ShapeKind::Points {
             for corner in shape.rings.iter_mut().flatten() {
-                corner.x = (corner.x - turn).clamp(-180.0, 180.0);
+                if corner.x.abs() > 180.0 {
+                    corner.x = super::wrapped(corner.x);
+                }
             }
-            made.push(shape);
+            points.push(shape);
+            continue;
+        }
+        let bounds = bounds_of_rings(&shape.rings);
+        let whole = (TURNS.into_iter())
+            .find(|turn| bounds.west >= turn - 180.0 && bounds.east <= turn + 180.0);
+        match (whole, shape.kind) {
+            (Some(turn), kind) => {
+                for corner in shape.rings.iter_mut().flatten() {
+                    corner.x -= turn;
+                }
+                match kind {
+                    ShapeKind::Polygon => polygons.push((turn, shape)),
+                    _ => made.push(shape),
+                }
+            }
+            (None, ShapeKind::Polygon) => {
+                let own = Own::of(std::slice::from_ref(&shape));
+                for turn in TURNS {
+                    let window = geo::Rect::new(
+                        geo::Coord {
+                            x: turn - 180.0,
+                            y: bounds.south - 1.0,
+                        },
+                        geo::Coord {
+                            x: turn + 180.0,
+                            y: bounds.north + 1.0,
+                        },
+                    );
+                    let window = MultiPolygon(vec![window.to_polygon()]);
+                    for mut piece in cut(std::slice::from_ref(&shape), &window, true) {
+                        for corner in piece.rings.iter_mut().flatten() {
+                            *corner = own.given_back(corner, turn);
+                            corner.x -= turn;
+                        }
+                        polygons.push((turn, piece));
+                    }
+                }
+            }
+            (None, _) => made.extend(
+                (shape.rings.iter())
+                    .flat_map(|line| line_in_turns(line))
+                    .map(|line| ShapeCorners {
+                        kind: ShapeKind::Line,
+                        rings: vec![line],
+                    }),
+            ),
         }
     }
-    for mut shape in points {
-        for corner in shape.rings.iter_mut().flatten() {
-            if corner.x.abs() > 180.0 {
-                corner.x = super::wrapped(corner.x);
+    made.extend(joined_turns(polygons));
+    made.extend(points);
+    made
+}
+
+/// How far around the world the longitudes of a shape can lie.
+const TURNS: [f64; 3] = [0.0, -360.0, 360.0];
+
+/// How far `geo` moves a corner at most when it cuts polygons in degrees, and a little more: a tenth of a metre.
+const MOVED: f64 = 1e-6;
+
+struct Sides {
+    west: f64,
+    east: f64,
+    south: f64,
+    north: f64,
+}
+
+fn bounds_of_rings<'a>(rings: impl IntoIterator<Item = &'a Vec<FeatureCorner>>) -> Sides {
+    let mut sides = Sides {
+        west: f64::MAX,
+        east: f64::MIN,
+        south: f64::MAX,
+        north: f64::MIN,
+    };
+    for corner in rings.into_iter().flatten() {
+        (sides.west, sides.east) = (sides.west.min(corner.x), sides.east.max(corner.x));
+        (sides.south, sides.north) = (sides.south.min(corner.y), sides.north.max(corner.y));
+    }
+    sides
+}
+
+/// The corners and edges that polygons had before `geo` cut them, which moves corners a little and leaves heights behind.
+struct Own<'a> {
+    corners: RTree<GeomWithData<[f64; 2], FeatureCorner>>,
+    shapes: &'a [ShapeCorners],
+}
+
+impl Own<'_> {
+    fn of(shapes: &[ShapeCorners]) -> Own<'_> {
+        let corners = (shapes.iter())
+            .flat_map(|shape| shape.rings.iter().flatten())
+            .map(|corner| GeomWithData::new([corner.x, corner.y], *corner))
+            .collect();
+        Own {
+            corners: RTree::bulk_load(corners),
+            shapes,
+        }
+    }
+
+    /// The corner as it was, or as it lies on the edge that was cut there, inside this turn around the world.
+    fn given_back(&self, corner: &FeatureCorner, turn: f64) -> FeatureCorner {
+        let (west, east) = (turn - 180.0, turn + 180.0);
+        let nearest = (self.corners.nearest_neighbor([corner.x, corner.y])).filter(|own| {
+            let [x, y] = *own.geom();
+            (x - corner.x).hypot(y - corner.y) <= MOVED
+        });
+        let mut back = match nearest {
+            Some(own) => own.data,
+            None => {
+                let place = (corner.x, corner.y);
+                let edge = (self.shapes.iter())
+                    .flat_map(|shape| &shape.rings)
+                    .filter(|ring| !ring.is_empty())
+                    .map(|ring| nearest_edge(ring, place))
+                    .min_by(|one, other| one.3.total_cmp(&other.3));
+                match edge {
+                    Some((from, to, along, _)) => {
+                        let on_edge = |from: f64, to: f64| from + along * (to - from);
+                        let at = (on_edge(from.x, to.x), on_edge(from.y, to.y));
+                        super::lines::between(&from, &to, along, at)
+                    }
+                    None => *corner,
+                }
+            }
+        };
+        for side in [west, east] {
+            if (corner.x - side).abs() <= MOVED {
+                back.x = side;
             }
         }
-        made.push(shape);
+        back.x = back.x.clamp(west, east);
+        back
+    }
+}
+
+/// The pieces of a line in each turn around the world, brought into the first. What runs along the 180th meridian stays with
+/// what comes before it.
+fn line_in_turns(line: &[FeatureCorner]) -> Vec<Vec<FeatureCorner>> {
+    let mut pieces = Vec::new();
+    let mut piece: Vec<FeatureCorner> = line.first().copied().into_iter().collect();
+    let mut turn: Option<f64> = None;
+    let mut finish = |piece: Vec<FeatureCorner>, turn: Option<f64>| {
+        let mut piece = piece;
+        for corner in &mut piece {
+            corner.x -= turn.unwrap_or(0.0);
+        }
+        pieces.push(piece);
+    };
+    for pair in line.windows(2) {
+        let (from, to) = (pair[0], pair[1]);
+        let mut cuts: Vec<(f64, FeatureCorner)> = [-180.0, 180.0]
+            .into_iter()
+            .filter(|side| (from.x < *side && to.x > *side) || (from.x > *side && to.x < *side))
+            .map(|side| {
+                let along = (side - from.x) / (to.x - from.x);
+                let at = (side, from.y + along * (to.y - from.y));
+                (along, super::lines::between(&from, &to, along, at))
+            })
+            .collect();
+        cuts.sort_by(|one, other| one.0.total_cmp(&other.0));
+        let mut start = from;
+        for end in cuts.into_iter().map(|it| it.1).chain([to]) {
+            let runs_along = start.x == end.x && end.x.abs() == 180.0;
+            let its = (!runs_along).then(|| 360.0 * ((start.x + end.x) / 720.0).round());
+            if its.is_some() && turn.is_some() && its != turn {
+                finish(std::mem::replace(&mut piece, vec![start]), turn);
+            }
+            turn = its.or(turn);
+            piece.push(end);
+            start = end;
+        }
+    }
+    finish(piece, turn);
+    pieces
+}
+
+/// The polygons of one feature that came from several turns around the world, with those joined that lie over each other now.
+fn joined_turns(polygons: Vec<(f64, ShapeCorners)>) -> Vec<ShapeCorners> {
+    let boxes = (polygons.iter().enumerate())
+        .map(|(at, (_, shape))| {
+            let it = bounds_of_rings(&shape.rings);
+            GeomWithData::new(
+                Rectangle::from_corners([it.west, it.south], [it.east, it.north]),
+                at,
+            )
+        })
+        .collect();
+    let index: RTree<GeomWithData<Rectangle<[f64; 2]>, usize>> = RTree::bulk_load(boxes);
+    let mut is_met = vec![false; polygons.len()];
+    for it in &index {
+        let meets = index
+            .locate_in_envelope_intersecting(it.geom().envelope())
+            .any(|other| polygons[other.data].0 != polygons[it.data].0);
+        is_met[it.data] = meets;
+    }
+    let (mut met, mut made) = (Vec::new(), Vec::new());
+    for ((_, shape), is_met) in polygons.into_iter().zip(is_met) {
+        match is_met {
+            true => met.push(shape),
+            false => made.push(shape),
+        }
+    }
+    if !met.is_empty() {
+        let own = Own::of(&met);
+        let mut joined = polygon_shapes(&geo::unary_union(&Parts::of(&met).polygons.0));
+        for corner in (joined.iter_mut()).flat_map(|shape| shape.rings.iter_mut().flatten()) {
+            *corner = own.given_back(corner, 0.0);
+        }
+        made.extend(joined);
     }
     made
 }
@@ -327,7 +516,7 @@ fn with_heights(line: &[FeatureCorner], piece: &LineString) -> Vec<FeatureCorner
                     ..**corner
                 };
             }
-            let (from, to, along) = nearest_edge(line, (place.x, place.y));
+            let (from, to, along, _) = nearest_edge(line, (place.x, place.y));
             let between = |from: f64, to: f64| from + along * (to - from);
             FeatureCorner {
                 x: place.x,
@@ -339,8 +528,12 @@ fn with_heights(line: &[FeatureCorner], piece: &LineString) -> Vec<FeatureCorner
         .collect()
 }
 
-/// The edge of the line nearest the place, and how far along it the place lies, from 0 at its start to 1 at its end.
-fn nearest_edge(line: &[FeatureCorner], (x, y): (f64, f64)) -> (FeatureCorner, FeatureCorner, f64) {
+/// The edge of the line nearest the place, how far along it the place lies, from 0 at its start to 1 at its end, and the square of how
+/// far from it.
+fn nearest_edge(
+    line: &[FeatureCorner],
+    (x, y): (f64, f64),
+) -> (FeatureCorner, FeatureCorner, f64, f64) {
     let mut nearest = (line[0], line[0], 0.0, f64::MAX);
     for pair in line.windows(2) {
         let (from, to) = (pair[0], pair[1]);
@@ -356,5 +549,5 @@ fn nearest_edge(line: &[FeatureCorner], (x, y): (f64, f64)) -> (FeatureCorner, F
             nearest = (from, to, along, distance);
         }
     }
-    (nearest.0, nearest.1, nearest.2)
+    nearest
 }

@@ -67,6 +67,10 @@ impl About {
         if found != Some(2) {
             return Err(Error::new(NO_TILES));
         }
+        // GDAL reads all of them on a connection of its own, which has no limit.
+        database
+            .prepare("SELECT count(*) FROM metadata")?
+            .first(&[])?;
         let mut format = database.prepare("SELECT value FROM metadata WHERE name = 'format'")?;
         let format = format.first(&[])?.and_then(|row| row.text(0));
         // Each is found in the index at once, which one statement for both is not.

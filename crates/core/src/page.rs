@@ -1363,20 +1363,30 @@ fn paper_scale(ruler: &Ruler, place: (f64, f64), units_per_point: f64) -> Option
 
 /// How long a point of paper is in units of the map where the map is so many times smaller than the earth, sought from a
 /// length to begin with. That may be of a view as wide as the earth, whose scale says little of the scale nearer by, so it
-/// is measured again at what each measure gives. `None` without a known place on the earth.
+/// is measured again at what each measure gives. The way over the earth between two places on a parallel has a longest, so no
+/// view may be as wide as the scale asks: then it is that of a short way there. `None` without a known place on the earth.
 fn units_at_scale(ruler: &Ruler, place: (f64, f64), from: f64, scale: f64) -> Option<f64> {
     // A wide map reaches beyond where its coordinate system places anything, and a narrower one does not.
     let mut units = (std::iter::successors(Some(from), |units| Some(units / 2.0)).take(64))
         .find(|&units| paper_scale(ruler, place, units).is_some())?;
+    let short = units / 1024.0;
+    let mut change = f64::INFINITY;
     for _ in 0..32 {
-        let next = units * scale / paper_scale(ruler, place, units)?;
-        let is_there = (next / units - 1.0).abs() < 1e-9;
+        let Some(measured) = paper_scale(ruler, place, units) else {
+            change = f64::INFINITY;
+            break;
+        };
+        let next = units * scale / measured;
+        change = (next / units - 1.0).abs();
         units = next;
-        if is_there {
+        if change < 1e-9 {
             break;
         }
     }
-    Some(units)
+    match change < 1e-3 {
+        true => Some(units),
+        false => Some(short * scale / paper_scale(ruler, place, short)?),
+    }
 }
 
 /// The part of a picture that begins at a pixel, at most so large.

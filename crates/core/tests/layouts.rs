@@ -1566,3 +1566,36 @@ fn a_tab_in_a_text_of_a_page_keeps_the_words_beside_it_apart() {
     assert!(only("Hills\tprinted") == only("Hills printed"));
     assert!(only("Hillsprinted") != only("Hills printed"));
 }
+
+/// Along a parallel far from the equator, the way over the earth between two places has a longest. A scale that asks for more
+/// than it once made the map endlessly wide, with nothing on it.
+#[test]
+fn a_map_at_a_small_scale_far_from_the_equator_still_shows_the_earth() {
+    let (_folder, _file, mut project) = hills();
+    project.crs = Some(Crs::from_epsg(4326).unwrap());
+    let web = geotiffy_core::Web::new(None);
+    let width = |scale: f64| {
+        let place = MapPlace::Area {
+            west: 5.0,
+            east: 15.0,
+            south: 57.5,
+            north: 62.5,
+        };
+        let mut content = map_item("Map 1", place);
+        if let ItemContent::Map(map) = &mut content {
+            map.scale = Some(scale);
+        }
+        let layout = page(vec![whole_page(content)]);
+        let printed = project.print_item(&layout, 0, &printing(&web, 72), &mut go_on);
+        printed.unwrap().area.unwrap().width()
+    };
+    for scale in [2e8, 2.5e8, 8e8] {
+        // 254 mm on paper at the length of a degree along 60 degrees north, 55.8 km.
+        let expected = 0.254 * scale / 55_800.0;
+        let width = width(scale);
+        assert!(
+            (width / expected - 1.0).abs() < 0.01,
+            "{scale}: {width}, not {expected}"
+        );
+    }
+}

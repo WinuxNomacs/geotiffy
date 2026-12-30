@@ -179,6 +179,8 @@ pub fn show_steps(ui: &mut Ui, layer: LayerId, edits: &FeatureEdits, actions: &m
 
 struct Working {
     saves: bool,
+    /// Whether columns can have other numbers after it.
+    moves_columns: bool,
     progress: Progress,
     job: Job<Worked>,
 }
@@ -259,7 +261,7 @@ impl FeatureEdits {
     }
 
     /// Takes a step. While another one is being taken, it comes after it when it still means the same then: features have
-    /// their numbers after a save, and new features need none.
+    /// their numbers after a save, and new features need none. Columns have others after one was removed or came back.
     pub fn start(&mut self, context: &egui::Context, step: FeatureStep) {
         if let Some(working) = &self.working {
             let edit = match &step {
@@ -267,10 +269,17 @@ impl FeatureEdits {
                 _ => None,
             };
             match edit {
-                Some(VectorEdit::Add { .. }) => self.waiting.push_back(step),
+                Some(VectorEdit::Add { features })
+                    if !working.moves_columns || features.iter().all(|it| it.values.is_empty()) =>
+                {
+                    self.waiting.push_back(step)
+                }
                 Some(_) if working.saves && self.waiting.is_empty() => self.waiting.push_back(step),
                 Some(_) => {
                     self.note = Some("An edit made meanwhile was not taken: make it again.".into())
+                }
+                None if matches!(step, FeatureStep::Save) && !working.saves => {
+                    self.waiting.push_back(step)
                 }
                 None => {}
             }
@@ -281,6 +290,12 @@ impl FeatureEdits {
         };
         self.said = None;
         let saves = matches!(step, FeatureStep::Save);
+        let moves_columns = matches!(
+            step,
+            FeatureStep::Edit(VectorEdit::RemoveColumn { .. })
+                | FeatureStep::Undo
+                | FeatureStep::Redo
+        );
         let progress = Progress::default();
         let watched = progress.clone();
         let job = Job::start(context, move || {
@@ -289,6 +304,7 @@ impl FeatureEdits {
         });
         self.working = Some(Working {
             saves,
+            moves_columns,
             progress,
             job,
         });
