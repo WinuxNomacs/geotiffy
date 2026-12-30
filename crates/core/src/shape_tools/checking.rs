@@ -8,8 +8,8 @@ use geo::algorithm::validation::{
 use geo::line_intersection::{LineIntersection, line_intersection};
 use geo::orient::Direction;
 use geo::{BooleanOps, Line, MultiPolygon, Orient, Polygon, Validation, unary_union};
-use rstar::RTree;
-use rstar::primitives::GeomWithData;
+use rstar::primitives::{GeomWithData, Rectangle};
+use rstar::{AABB, RTree};
 
 use super::noding::{bounds_of, envelope_of};
 use super::{Parts, ShapesMade, each_row, polygon_shapes, rows_of};
@@ -98,10 +98,10 @@ fn of_lines(problem: &InvalidMultiLineString) -> String {
 }
 
 /// Whether a ring of the polygon meets itself anywhere but at the ends of edges that follow each other, or crosses another. Rings
-/// that touch at a place do not cross.
-pub(super) fn crosses_itself(polygon: &Polygon) -> bool {
+/// that touch at a place do not cross. A hole outside the outline or inside another hole counts too.
+pub(super) fn is_tangled(polygon: &Polygon) -> bool {
     // Each edge with its ring, its place in the ring, and how many the ring has.
-    let edges: Vec<_> = (std::iter::once(polygon.exterior()).chain(polygon.interiors()))
+    let edges = (std::iter::once(polygon.exterior()).chain(polygon.interiors()))
         .enumerate()
         .flat_map(|(ring, line)| {
             let edges: Vec<Line> = line.lines().filter(|it| it.start != it.end).collect();
@@ -110,8 +110,8 @@ pub(super) fn crosses_itself(polygon: &Polygon) -> bool {
                 .map(move |(at, edge)| GeomWithData::new(bounds_of(&edge), (edge, ring, at, count)))
         })
         .collect();
-    let index = RTree::bulk_load(edges);
-    index.iter().any(|one| {
+    let index: Edges = RTree::bulk_load(edges);
+    let crosses = index.iter().any(|one| {
         let (edge, ring, at, count) = one.data;
         index
             .locate_in_envelope_intersecting(envelope_of(&edge))
@@ -131,11 +131,43 @@ pub(super) fn crosses_itself(polygon: &Polygon) -> bool {
                     }
                 }
             })
-    })
+    });
+    crosses || (1..=polygon.interiors().len()).any(|hole| is_astray(hole, polygon, &index))
+}
+
+/// The edges of a polygon, each with its ring, its place in the ring, and how many the ring has.
+type Edges = RTree<GeomWithData<Rectangle<[f64; 2]>, (Line, usize, usize, usize)>>;
+
+/// Whether a hole, counted from 1, lies outside the outline or inside another hole, where no rings cross: seen from how often
+/// what lies east of a place of it meets each ring.
+fn is_astray(hole: usize, polygon: &Polygon, edges: &Edges) -> bool {
+    let Some(edge) = (polygon.interiors()[hole - 1].lines()).find(|it| it.start != it.end) else {
+        return false;
+    };
+    // The middle of an edge, since corners may touch other rings.
+    let (x, y) = (
+        f64::midpoint(edge.start.x, edge.end.x),
+        f64::midpoint(edge.start.y, edge.end.y),
+    );
+    let mut is_inside: HashMap<usize, bool> = HashMap::new();
+    let east = AABB::from_corners([x, y], [f64::MAX, y]);
+    for found in edges.locate_in_envelope_intersecting(east) {
+        let (edge, ring, ..) = found.data;
+        let (from, to) = (edge.start, edge.end);
+        if ring != hole
+            && (from.y > y) != (to.y > y)
+            && from.x + (y - from.y) / (to.y - from.y) * (to.x - from.x) > x
+        {
+            let it = is_inside.entry(ring).or_default();
+            *it = !*it;
+        }
+    }
+    let is_in = |ring: &usize| is_inside.get(ring).copied().unwrap_or(false);
+    !is_in(&0) || is_inside.iter().any(|(&ring, &inside)| ring != 0 && inside)
 }
 
 /// The polygons that a polygon covers, whose rings neither cross themselves nor each other: what its rings go around an odd
-/// number of times together, as GEOS's MakeValid by linework has it.
+/// number of times together. GEOS's MakeValid by linework gives the same for most.
 pub(super) fn mended(polygon: &Polygon) -> MultiPolygon {
     (polygon.union(&MultiPolygon(Vec::new()))).orient(Direction::Default)
 }

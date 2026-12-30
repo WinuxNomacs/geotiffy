@@ -20,7 +20,7 @@ use crate::made_by::{Setting as Said, name_of};
 use crate::numbers::Numbers;
 use crate::patches::Patches;
 use crate::placed::Affine;
-use crate::raster::{BandInfo, Raster, check_block_size};
+use crate::raster::{BandInfo, Raster, check_block_size, foot_of};
 use crate::reclassify::Reclassification;
 use crate::relief::{Ground, metres_of};
 use crate::sheets::{Grid, Joining, Sheet, arrange, same_pixels};
@@ -666,7 +666,13 @@ impl Working {
         let reach = reach.ok_or_else(|| {
             Error::new("no pixel can have a value: the files do not overlap where the formula needs them all")
         })?;
-        let crs = options.wanted_crs().or(first.info().crs.as_ref());
+        let own = first.info().crs.as_ref();
+        let wanted = options.crs_of_result(own)?;
+        let new_crs = match (own, wanted.as_deref()) {
+            (Some(own), Some(new)) => Conversion::between(own, new)?.map(|_| new),
+            (_, new) => new,
+        };
+        let crs = new_crs.or(own);
         let (window, fill) = kept(options.cut.as_ref(), grid, crs)?;
         // On the pixels of another file, the result has all of them, also where it has no data.
         let window = match options.like {
@@ -720,6 +726,24 @@ impl Working {
             Some(crs) => Some(crs.reference()?),
             None => None,
         };
+        // Heights that name no unit count in that of their system, which the result names where its own says another.
+        let keeps_unit = match &self.rule {
+            WorkRule::Formula(program) => program.keeps_unit(),
+            WorkRule::Around(_) => !self.has_classes && !self.numbers.is_whole(),
+            _ => false,
+        };
+        let of_crs = inputs[0].about().unit_of_crs;
+        let unit = match (&crs, new_crs) {
+            (Some(crs), Some(_))
+                if keeps_unit
+                    && of_crs != foot_of(crs)
+                    && (inputs.iter().map(Input::about))
+                        .all(|it| it.unit.is_none() && it.unit_of_crs == of_crs) =>
+            {
+                Some(of_crs.unwrap_or("m"))
+            }
+            _ => None,
+        };
         let mut rule = self.rule;
         if resampling.is_some() {
             // The pixels are no longer those of the file.
@@ -763,7 +787,7 @@ impl Working {
                 gaps: None,
                 work: Some(Work {
                     rule,
-                    unit: self.unit,
+                    unit: unit.map_or(self.unit, str::to_owned),
                     conversions: (inputs.iter().map(|input| input.about().conversion)).collect(),
                 }),
                 fill,

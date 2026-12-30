@@ -457,6 +457,12 @@ impl<'a> Bound<'a> {
                     (Value::Whole(one), Value::Number(places)) if places.round() >= 0.0 => {
                         Value::Whole(one)
                     }
+                    (Value::Whole(one), Value::Number(places)) if places.abs() <= 15.0 => {
+                        let step = 10i128.pow(-places.round() as u32);
+                        let half = step / 2 * i128::from(one.signum());
+                        let rounded = (i128::from(one) + half) / step * step;
+                        i64::try_from(rounded).map_or(number(rounded as f64), Value::whole)
+                    }
                     (Value::Number(one), Value::Number(places)) if places.abs() <= 15.0 => {
                         let scale = 10f64.powi(places.round() as i32);
                         number((one * scale).round() / scale)
@@ -1393,6 +1399,13 @@ mod tests {
         use Value::{Number, Truth, Whole};
         let large = 9_007_199_254_740_993;
         assert_eq!(values("9007199254740993")[0], Whole(large));
+        for (text, rounded) in [
+            ("round(9007199254740993, -3)", 9_007_199_254_741_000),
+            ("round(-9007199254740993, -2)", -9_007_199_254_741_000),
+            ("round(9007199254740993, -1)", 9_007_199_254_740_990),
+        ] {
+            assert_eq!(values(text)[0], Value::whole(rounded), "{text}");
+        }
         assert_eq!(
             values("9007199254740992")[0],
             Number(9_007_199_254_740_992.0)

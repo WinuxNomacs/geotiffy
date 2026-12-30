@@ -3,7 +3,7 @@
 use super::*;
 use crate::app::editing::shapes::Tool;
 use crate::app::feature_editing::FeatureStep;
-use geotiffy_core::{FeatureCorner, Features, ShapeKind, VectorEdit};
+use geotiffy_core::{FeatureCorner, Features, NewFeature, ShapeCorners, ShapeKind, VectorEdit};
 
 /// Four fields and a well, with the panel "Edit" on their features. In the order of the file: south, north, east, South, well.
 fn open_fields_to_edit() -> (TempDir, PathBuf, Window) {
@@ -453,4 +453,36 @@ fn what_is_drawn_while_an_edit_is_still_being_made_is_added_after_it() {
     assert_eq!(corners(&now, 7).len(), 1);
     assert!(is_near(corners(&now, 7)[0], at(24.0, 2.0), 0.01));
     assert_eq!(selected(&mut window), [7]);
+}
+
+/// The values of what is pasted name columns by their numbers, which others have once one is gone.
+#[test]
+fn what_is_pasted_while_a_column_is_removed_does_not_get_values_in_the_wrong_columns() {
+    let (_folder, _path, mut window) = open_fields_to_edit();
+    let layer = app(&mut window).editing.features().unwrap();
+    let context = window.ctx.clone();
+    let count = features(&mut window).len();
+    let new = |values: Vec<(usize, String)>| {
+        let shapes = vec![ShapeCorners {
+            kind: ShapeKind::Points,
+            rings: vec![vec![FeatureCorner::at(20.0, 2.0)]],
+        }];
+        FeatureStep::Shapes {
+            edit: VectorEdit::Add {
+                features: vec![NewFeature { shapes, values }],
+            },
+            select: Vec::new(),
+            ground: None,
+        }
+    };
+    let vectors = &mut app(&mut window).vectors;
+    let edits = vectors.get_mut(&layer).unwrap().edits.as_mut().unwrap();
+    let remove = VectorEdit::RemoveColumn { column: 0 };
+    edits.start(&context, FeatureStep::Edit(remove));
+    edits.start(&context, new(vec![(0, "a".to_owned())]));
+    edits.start(&context, new(Vec::new()));
+    wait(&mut window, "the edits", is_quiet);
+
+    let now = features(&mut window);
+    assert_eq!(now.len(), count + 1, "only the one without values");
 }

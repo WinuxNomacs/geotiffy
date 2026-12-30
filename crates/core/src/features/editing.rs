@@ -288,10 +288,7 @@ impl VectorEditing {
                 self.check_name(name, None)?;
                 self.check_memory(self.now.len() * Entries::per_row(*holds))?;
                 let mut after = self.layout();
-                (after.columns).push(Column {
-                    name: name.clone(),
-                    holds: *holds,
-                });
+                (after.columns).push(Column::new(name.clone(), *holds));
                 after
                     .entries
                     .push(Entries::empty(*holds, self.now.len()).into());
@@ -395,6 +392,25 @@ impl VectorEditing {
         };
         let mut texts = Texts::default();
         let mut rounded = 0;
+        // A new column for whole numbers so large that others would change them, as identifiers are, holds whole ones.
+        let holds = match (target, holds) {
+            (None, Holds::Number) => {
+                let mut is_large = false;
+                let is_whole = rows.iter().all(|&row| match bound.value(row) {
+                    Value::Whole(_) => {
+                        is_large = true;
+                        true
+                    }
+                    Value::Number(one) => one.fract() == 0.0 && one.abs() < 9.2e18,
+                    _ => true,
+                });
+                match is_whole && is_large {
+                    true => Holds::Whole,
+                    false => Holds::Number,
+                }
+            }
+            _ => holds,
+        };
         let mut values = Entries::empty(holds, 0);
         for &row in &rows {
             let value = bound.value(row);
@@ -406,10 +422,7 @@ impl VectorEditing {
             put(&mut entries, &as_rows(&rows), &values);
             self.check_memory(entries.memory())?;
             let mut after = self.layout();
-            after.columns.push(Column {
-                name: name.to_owned(),
-                holds,
-            });
+            after.columns.push(Column::new(name.to_owned(), holds));
             after.entries.push(entries.into());
             after.ids.push(self.next_id);
             let changed = (0..features.len())

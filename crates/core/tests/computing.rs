@@ -5,6 +5,7 @@ use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
+use gdal::spatial_ref::SpatialRef;
 use geotiffy_core::{
     Area, Compression, ConvertOptions, Crs, Cut, FillGaps, Fit, Formula, Layout, Like, Named,
     Numbers, Patches, Range, Raster, Reclassification, Resampling, Row, Shape, Task, Window,
@@ -1150,4 +1151,42 @@ fn a_formula_whose_result_is_measured_like_its_inputs_keeps_their_unit() {
     }
     // The other may count in anything.
     assert_eq!(unit("one - silent", &[&one, &silent]), None);
+}
+
+/// Written on a grid whose system says another unit or another zero, heights that name neither stay what they were.
+#[test]
+fn heights_worked_out_on_another_grid_keep_their_unit_and_do_not_take_its_zero() {
+    let (_folder, at) = folder();
+    let (feet, metres) = (at("feet.tif"), at("metres.tif"));
+    // Colorado's central zone in US survey feet, a UTM zone in metres.
+    test_files::write_hills(&feet, 2232, (3_000_000.0, 1_700_000.0), (30.0, -30.0));
+    test_files::write_hills(&metres, 26913, CORNER, (10.0, -10.0));
+    // With heights of NAVD88 in feet.
+    let compound = SpatialRef::from_definition("EPSG:26913+6360").unwrap();
+    let compound = Crs::from_projjson(&compound.to_projjson().unwrap()).unwrap();
+    let in_utm = ConvertOptions {
+        crs: Some(Crs::from_epsg(26913).unwrap()),
+        ..Default::default()
+    };
+    let around = Task::Around {
+        band: 1,
+        statistic: geotiffy_core::Statistic::Mean,
+        within: 40.0,
+    };
+    for task in [formula("a + 1"), around] {
+        let (_result, made) = attempt(&task, &[&feet], &in_utm).unwrap();
+        assert_eq!(made.info().bands[0].unit.as_deref(), Some("US survey foot"));
+
+        let on_other = ConvertOptions {
+            crs: Some(compound.clone()),
+            ..Default::default()
+        };
+        let (_result, made) = attempt(&task, &[&metres], &on_other).unwrap();
+        let info = made.info();
+        assert_eq!(info.bands[0].height_unit().unwrap_or("m"), "m");
+        assert_eq!(info.crs.as_ref().unwrap().heights(), None);
+    }
+    // What is no height any more names no unit.
+    let (_result, made) = attempt(&formula("a * a"), &[&feet], &in_utm).unwrap();
+    assert_eq!(made.info().bands[0].unit, None);
 }

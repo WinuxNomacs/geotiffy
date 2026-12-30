@@ -308,15 +308,20 @@ pub(crate) fn around_rows(
             let shift = usual(values);
             let source =
                 rows.start.saturating_sub(circle.down)..(rows.end + circle.down).min(height);
-            let mut sums = vec![[0.0; 3]; source.len() * (width + 1)];
+            let mut sums = vec![[0.0; 4]; source.len() * (width + 1)];
             for (line, y) in source.clone().enumerate() {
                 let sums = &mut sums[line * (width + 1)..][..width + 1];
                 for x in 0..width {
                     let value = values[y * width + x] - shift;
-                    let [count, sum, squares] = sums[x];
+                    let [count, sum, squares, others] = sums[x];
                     sums[x + 1] = match value.is_nan() {
-                        true => [count, sum, squares],
-                        false => [count + 1.0, sum + value, squares + value * value],
+                        true => [count, sum, squares, others],
+                        false => [
+                            count + 1.0,
+                            sum + value,
+                            squares + value * value,
+                            others + f64::from(value != 0.0),
+                        ],
                     };
                 }
             }
@@ -334,6 +339,10 @@ pub(crate) fn around_rows(
                         let sums = &sums[(line - source.start) * (width + 1)..];
                         let (before, after) = (sums[first], sums[last + 1]);
                         count += after[0] - before[0];
+                        // Every value of the span is the usual one.
+                        if after[3] == before[3] {
+                            continue;
+                        }
                         let of_span = after[2] - before[2];
                         // After a huge value in the row, little or nothing of a span is left in the difference: it is
                         // summed on its own. So it is after one that is not finite.

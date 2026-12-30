@@ -110,13 +110,13 @@ pub(crate) struct Parts {
 impl Parts {
     /// Heights are left behind: `geo` is flat. The outlines of polygons turn counter-clockwise and their holes clockwise,
     /// whichever way a file has them, since a union in `geo` takes the way the first one turns for all of them. A polygon whose
-    /// rings cross themselves or each other is taken as those that it covers, since `geo` would lose parts of it.
+    /// rings cross themselves or each other, or with a hole that is not inside it, is taken as those that it covers, since `geo` would lose parts of it.
     pub(crate) fn of(shapes: &[ShapeCorners]) -> Parts {
         let mut parts = Parts::as_they_are(shapes);
-        if parts.polygons.0.iter().any(checking::crosses_itself) {
+        if parts.polygons.0.iter().any(checking::is_tangled) {
             parts.polygons = MultiPolygon(
                 (parts.polygons.0.into_iter())
-                    .flat_map(|polygon| match checking::crosses_itself(&polygon) {
+                    .flat_map(|polygon| match checking::is_tangled(&polygon) {
                         true => checking::mended(&polygon).0,
                         false => vec![polygon],
                     })

@@ -49,14 +49,20 @@ impl Naming {
 }
 
 /// What a file calls columns of these names: as they are, or else cut short, or with a number after them, so that no two are
-/// called the same. Those that are `kept` come first.
+/// called the same. Those that are `kept` come first. A name cut at a space ends before it, as a Shapefile gives it back.
 pub(super) fn written_names(naming: Naming, names: &[&str], kept: &[bool]) -> Vec<String> {
     let key = |name: &str| match naming {
         Naming::Any => name.to_owned(),
         Naming::AnyCase | Naming::Short(_) => name.to_lowercase(),
     };
     let cut = |name: &str, less: usize| match naming {
-        Naming::Short(most) => name[..name.floor_char_boundary(most - less)].to_owned(),
+        Naming::Short(most) => {
+            let cut = &name[..name.floor_char_boundary(most - less)];
+            match cut.trim_end_matches(' ') {
+                "" => cut.to_owned(),
+                cut => cut.to_owned(),
+            }
+        }
         Naming::Any | Naming::AnyCase => name.to_owned(),
     };
     let mut taken = std::collections::HashSet::new();
@@ -227,9 +233,9 @@ impl Features {
             (Foreign::Truth, "true and false become 1 and 0"),
             (Foreign::Other, "lists and other values become texts"),
         ] {
-            let named: Vec<String> = (self.foreign.iter())
-                .filter(|(name, foreign)| *foreign == what && self.column_named(name).is_some())
-                .map(|(name, _)| format!("\"{}\"", printable(name)))
+            let named: Vec<String> = (self.info.columns.iter())
+                .filter(|column| column.foreign == Some(what))
+                .map(|column| format!("\"{}\"", printable(&column.name)))
                 .collect();
             if !named.is_empty() {
                 lost.push(format!("in {}, {change}", named.join(", ")));

@@ -1,7 +1,9 @@
 //! Tools that turn each feature into others: points at its middle, its outlines, its parts, more corners, another
 //! coordinate system.
 
-use geo::{Centroid, Distance, Geodesic, Geometry, GeometryCollection, InteriorPoint, Point};
+use geo::{
+    Centroid, Distance, Geodesic, Geometry, GeometryCollection, InteriorPoint, Intersects, Point,
+};
 
 use super::{Local, Parts, ShapesMade, each_row, finished, point_shapes, rows_of};
 use crate::crs::{Conversion, Crs};
@@ -399,33 +401,57 @@ fn go_on_past_180(
     };
     let mut first = 0;
     for shape in shapes {
-        let outline = first;
+        let mut outline = 0..0;
         for ring in &shape.rings {
             let corners = first..first + ring.len();
             first = corners.end;
             if shape.kind == ShapeKind::Points || corners.is_empty() {
                 continue;
             }
-            let mut shift = match shape.kind == ShapeKind::Polygon && corners.start > outline {
-                // A hole lies on the side of its outline that is nearer to its first corner.
-                true => {
-                    let gap = places[outline].0 - places[corners.start].0;
-                    360.0 * (gap / 360.0).round()
-                }
-                false => 0.0,
-            };
-            let start = shift;
+            let mut shift = 0.0;
             let mut shifts = vec![shift];
             for corner in corners.clone().skip(1) {
                 shift += turn(corner - 1, corner, places);
                 shifts.push(shift);
             }
-            if shape.kind == ShapeKind::Polygon && shift != start {
-                continue;
+            let is_polygon = shape.kind == ShapeKind::Polygon;
+            if !is_polygon || shift == 0.0 {
+                for (corner, shift) in corners.clone().zip(shifts) {
+                    places[corner].0 += shift;
+                }
             }
-            for (corner, shift) in corners.zip(shifts) {
-                places[corner].0 += shift;
+            if is_polygon && outline.is_empty() {
+                outline = corners;
+            } else if is_polygon {
+                let shift = turn_inside(&places[outline.clone()], &places[corners.clone()]);
+                for place in &mut places[corners] {
+                    place.0 += shift;
+                }
             }
         }
     }
+}
+
+/// The degrees that bring a hole into its outline, a number of whole turns around the world.
+fn turn_inside(outline: &[(f64, f64)], hole: &[(f64, f64)]) -> f64 {
+    let sides = |places: &[(f64, f64)]| {
+        (places.iter()).fold((f64::MAX, f64::MIN), |(west, east), it| {
+            (west.min(it.0), east.max(it.0))
+        })
+    };
+    let ((west, east), (hole_west, hole_east)) = (sides(outline), sides(hole));
+    let nearest = 360.0 * ((west + east - hole_west - hole_east) / 720.0).round();
+    let fits: Vec<f64> = [nearest, nearest - 360.0, nearest + 360.0]
+        .into_iter()
+        .filter(|turn| hole_west + turn >= west - 1e-9 && hole_east + turn <= east + 1e-9)
+        .collect();
+    if fits.len() > 1 {
+        let outline = geo::Polygon::new(geo::LineString::from(outline.to_vec()), Vec::new());
+        let (x, y) = hole[0];
+        let inside = |turn: &&f64| outline.intersects(&geo::Point::new(x + **turn, y));
+        if let Some(turn) = fits.iter().find(inside) {
+            return *turn;
+        }
+    }
+    fits.first().copied().unwrap_or(nearest)
 }
