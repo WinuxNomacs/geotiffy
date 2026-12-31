@@ -18,7 +18,7 @@ function Test-That([string]$what, [bool]$isTrue) {
 Add-Type @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
 public static class Holders {
-  [StructLayout(LayoutKind.Sequential)] struct Unique { public int Id; public long Started; }
+  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Unique { public int Id; public long Started; }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public Unique Process;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
     public int Type; public uint Status; public uint Session; [MarshalAs(UnmanagedType.Bool)] public bool Restartable; }
