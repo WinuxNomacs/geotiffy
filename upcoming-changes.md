@@ -40,15 +40,15 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    its own. Tests in `crs.rs` and `core/tests/tiled.rs`, seen failing with PROJ as released. Not reported to PROJ: that is the user's to decide.
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
-11. In progress (2026-12-28): the review before the release, and 0.2.0. The review is done: everything since 0.1.0 was read in eight areas, and what was found is corrected and
-   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. The check on the user's Mac is done too (2026-12-30). Next: [on the Windows machine](#next-on-the-users-mac-and-then-the-release), then the release.
+11. ~~The review before the release, and 0.2.0~~: published on 2026-12-31, on GitHub and PyPI. The review: everything since 0.1.0 was read in eight areas, and what was found is corrected and
+   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. The check on the user's Mac is done too (2026-12-30). How the release went is [below](#next-on-the-users-mac-and-then-the-release).
+12. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
 
-**Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
+**Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
 - Done 2026-12-28: `zbus` 5.19.1 corrects RUSTSEC-2026-0724, so `Cargo.lock` has it and `deny.toml` has no exception any more.
 - Signed programs for Windows: the user applies to the SignPath Foundation, which takes only projects that have been released. 0.1.0 is, so this need
   not wait for 0.2.0. Starts once they accept.
-- Everything in "Up next".
 
 **After the release**
 
@@ -4265,7 +4265,8 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
   picture of each. 0.2.0 opens them all and draws the same pixels, in Python and on the command line, also after saving them again. Settings and a project from the window of
   0.1.0 open in that of 0.2.0 with the places of the panels, the recent files, the folders and an added service of map tiles as they were.
 - Installing 0.2.0 over 0.1.0 was tried on GitHub's machines on 2026-12-31, with the installer of 0.1.0 built on 2026-12-19, not the published file.
-- **Next: the tag `v0.2.0` on `main`, which needs the user's yes.** Its date in the changelog is 2026-12-31: correct it when the tag comes later. Then the user publishes the draft.
+- **Published on 2026-12-31:** the user gave the yes for the tag and for publishing. [Run 52979428198](https://github.com/WinuxNomacs/geotiffy/actions/runs/52979428198) passed. GitHub had no free Mac at first and gave up on that job after 15 minutes
+  ("not acquired by Runner"), so it was started again alone (`gh run rerun <run> --failed`), which keeps the files of the others. All seven files have the right checksums and a proof of origin from the tag, and the package installs from PyPI.
 
 Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
 No test needs them.
