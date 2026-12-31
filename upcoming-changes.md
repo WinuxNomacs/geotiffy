@@ -4175,7 +4175,8 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
     same way of Windows, before the upgrade. The test as it was lost 14 of 43 machines, the corrected one none of 20, with three rounds on each (run 52914619984). No longer tried in one go: the
     upgrade over an open window, which passed with these packages before.
   - Tried on the way: a 0.1.0 built by the workflow on 2026-12-19 is upgraded to 0.2.0 by its installer, for one user and for everyone.
-  - Next: the whole workflow once more on `release/0.2.0`. No tag before it passes.
+  - **[Run 52915468080](https://github.com/WinuxNomacs/geotiffy/actions/runs/52915468080) on 2026-12-31, at 72c4467, passed entirely:** 2048 Rust and 281 Python tests on Windows, 2044 and 294 on Linux,
+    2046 and 293 on macOS, the disk image notarized, and the installer's test. The packages were looked at: all seven are there with the right checksums, and those for Windows and Linux start and say 0.2.0.
   After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
 - **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
@@ -4185,7 +4186,7 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
   picture of each. 0.2.0 opens them all and draws the same pixels, in Python and on the command line, also after saving them again. Settings and a project from the window of
   0.1.0 open in that of 0.2.0 with the places of the panels, the recent files, the folders and an added service of map tiles as they were.
 - Installing 0.2.0 over 0.1.0 was tried on GitHub's machines on 2026-12-31, with the installer of 0.1.0 built on 2026-12-19, not the published file.
-- The tag, which needs the user's yes.
+- **Next: the tag `v0.2.0` on `main`, which needs the user's yes.** Its date in the changelog is 2026-12-31: correct it when the tag comes later. Then the user publishes the draft.
 
 Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
 No test needs them.
