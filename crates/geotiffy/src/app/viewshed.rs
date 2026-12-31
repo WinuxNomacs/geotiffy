@@ -18,7 +18,8 @@ use super::overlay::{Grid, Overlay};
 use super::sizes::{self, area_text, metres_of};
 use super::sources::Source;
 use super::styling::choice;
-use super::summing::{Subject, note_feet};
+use super::summing::{Subject, note_heights};
+use super::waiting::Waiting;
 
 /// The most cells of the picture over the map along a side, and of the surface in 3D.
 const PICTURE: usize = 1024;
@@ -306,6 +307,15 @@ impl Viewing {
         self.looked.as_ref()
     }
 
+    /// What is being worked out for the map.
+    pub fn waiting(&self) -> Option<Waiting<'_>> {
+        self.running.as_ref().map(|it| Waiting {
+            progress: &it.progress,
+            about: None,
+            place: self.fixed,
+        })
+    }
+
     /// The tool is no longer in use: what follows the pointer stops, and what was clicked stays.
     pub fn rest(&mut self) {
         self.pointer = None;
@@ -376,7 +386,7 @@ impl Viewing {
             ui,
             "What an eye above the ground sees: move the pointer over the map, and click to keep the eye there. It follows the curvature of the earth.",
         );
-        note_feet(ui, subject);
+        note_heights(ui, subject);
         heights(ui, &mut self.eye_height, &mut self.target_height);
         let far = match self.is_near {
             true => "A distance",

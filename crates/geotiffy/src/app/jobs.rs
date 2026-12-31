@@ -237,8 +237,9 @@ pub fn place(file: &LayerFile, map: Option<&Crs>) -> Result<Position, String> {
 }
 
 /// How far a job is. Shared by the thread that does it and the window, which can stop it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Progress {
+    begun: Instant,
     /// The bits of a number from 0 to 1.
     done: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
@@ -247,7 +248,24 @@ pub struct Progress {
     held: Arc<AtomicBool>,
 }
 
+impl Default for Progress {
+    fn default() -> Self {
+        Progress {
+            begun: Instant::now(),
+            done: Arc::default(),
+            stop: Arc::default(),
+            #[cfg(test)]
+            held: Arc::default(),
+        }
+    }
+}
+
 impl Progress {
+    /// How long ago the job began.
+    pub fn has_taken(&self) -> Duration {
+        self.begun.elapsed()
+    }
+
     /// Keeps the job from ending before a test stops it, however slow the window is.
     #[cfg(test)]
     pub fn hold(&self) {

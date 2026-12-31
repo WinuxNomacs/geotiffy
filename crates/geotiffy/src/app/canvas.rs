@@ -14,6 +14,7 @@ use super::panels::name;
 use super::tiles::{Division, Seen};
 use super::view::{Placing, View};
 use super::views::Split;
+use super::waiting::Waiting;
 use super::{
     ANALYSE, App, EDIT, EXPORT, Leaving, MAP_TILES, TABLE, background, guide, labels, measuring,
     sizes,
@@ -356,6 +357,9 @@ impl App {
             }
         }
         if let Some(filled) = self.water_shown() {
+            if let Some(drawn) = &filled.drawn {
+                drawn.draw_shore(&painter, window, placing);
+            }
             // Where the water comes from, and where it would run out.
             let ring = egui::Stroke::new(2.0, egui::Color32::WHITE);
             if let Some(at) = placing.to_window(window, filled.asked.place) {
@@ -363,6 +367,10 @@ impl App {
             }
             if let Some(at) = placing.to_window(window, filled.water.spill.place) {
                 painter.circle(at, 5.0, egui::Color32::from_rgb(15, 50, 110), ring);
+            }
+            if let Some(at) = placing.to_window(window, filled.asked.place) {
+                let text = filled.label(sizes::measures(painter.ctx()));
+                measuring::draw_beside(&painter, window, at, &text);
             }
         }
         if let Some(looked) = self.viewshed_shown()
@@ -409,6 +417,12 @@ impl App {
                 egui::Stroke::new(2.0, egui::Color32::WHITE),
             );
             painter.circle_stroke(at, 7.5, egui::Stroke::new(1.0, egui::Color32::BLACK));
+        }
+        if let Some(waiting) = self.waiting_shown(context)
+            && let Some(at) =
+                (map.hover_pos()).or_else(|| placing.to_window(window, waiting.place?))
+        {
+            waiting.draw(ui, &painter, window, at);
         }
         if let (Some(measuring), Some(measured)) = (&self.here.measuring, &self.here.measured) {
             let text = measuring::label(sizes::measures(painter.ctx()), measuring.kind, measured);
@@ -548,6 +562,23 @@ impl App {
     pub(super) fn water_shown(&self) -> Option<&super::water::Filled> {
         let filled = self.analysing.summing.water()?;
         (self.is_analysing() && self.analysing.takes_place()).then_some(&**filled)
+    }
+
+    /// What the tool in use is working out for a place on the map, once that takes long enough to say so.
+    pub(super) fn waiting_shown(&self, context: &egui::Context) -> Option<Waiting<'_>> {
+        let analysing = &self.analysing;
+        let waiting = if !self.is_analysing() {
+            None
+        } else if analysing.takes_place() {
+            analysing.summing.waiting()
+        } else if analysing.follows_pointer() {
+            analysing.viewing.waiting()
+        } else if analysing.asks_flow() {
+            analysing.flowing.waiting()
+        } else {
+            None
+        };
+        waiting.filter(|waiting| waiting.is_late(context))
     }
 
     /// What an eye sees, while the tool for it is in use.

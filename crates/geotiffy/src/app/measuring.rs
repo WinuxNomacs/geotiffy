@@ -225,19 +225,7 @@ impl Measuring {
         }
         let last = (corners > 1).then(|| placing.to_window(window, places[corners - 1]));
         if let Some(last) = last.flatten() {
-            let font = FontId::proportional(14.0);
-            let text = painter.layout_no_wrap(text.to_owned(), font, Color32::WHITE);
-            let beside = last + vec2(14.0, 10.0);
-            // Stays in view at the right and the lower edge.
-            let most = window.max - text.size() - vec2(8.0, 6.0);
-            let corner = pos2(beside.x.min(most.x), beside.y.min(most.y));
-            let place = Align2::LEFT_TOP.anchor_size(corner, text.size());
-            painter.rect_filled(
-                place.expand2(vec2(5.0, 3.0)),
-                3.0,
-                Color32::from_black_alpha(190),
-            );
-            painter.galley(corner, text, Color32::WHITE);
+            draw_beside(painter, window, last, text);
         }
     }
 
@@ -247,6 +235,23 @@ impl Measuring {
         let moved = moved.and_then(|places| places.into_iter().collect::<Option<Vec<_>>>());
         self.places = moved.unwrap_or_default();
     }
+}
+
+/// Text on a dark plate beside a place on the window.
+pub fn draw_beside(painter: &egui::Painter, window: Rect, at: egui::Pos2, text: &str) {
+    let font = FontId::proportional(14.0);
+    let text = painter.layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+    let beside = at + vec2(14.0, 10.0);
+    // Stays in view at the right and the lower edge.
+    let most = window.max - text.size() - vec2(8.0, 6.0);
+    let corner = pos2(beside.x.min(most.x), beside.y.min(most.y));
+    let place = Align2::LEFT_TOP.anchor_size(corner, text.size());
+    painter.rect_filled(
+        place.expand2(vec2(5.0, 3.0)),
+        3.0,
+        Color32::from_black_alpha(190),
+    );
+    painter.galley(corner, text, Color32::WHITE);
 }
 
 /// In degrees, and the direction of the compass when it is known where north is.

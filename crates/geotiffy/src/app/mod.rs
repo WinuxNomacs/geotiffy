@@ -74,6 +74,7 @@ mod vectors;
 mod view;
 mod views;
 mod viewshed;
+mod waiting;
 mod water;
 mod whole_map;
 

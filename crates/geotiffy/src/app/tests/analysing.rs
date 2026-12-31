@@ -1973,7 +1973,16 @@ fn water_fills_the_hollow_clicked_on_the_map_up_to_where_it_spills_over_or_to_a_
     window.get_by_label_contains("over a pass");
     window.get_by_label("Area under the water");
     window.get_by_label("Volume under the water");
-    assert!(app(&mut window).water_shown().unwrap().drawn.is_some());
+    let filled = app(&mut window).analysing.summing.water().unwrap().clone();
+    assert_eq!(
+        filled.label(Measures::Metric),
+        "Water at 3.00\n3.00 m deep here"
+    );
+    // A line around the pool, 20 pixels of about a metre along each side.
+    let shore = filled.drawn.as_ref().unwrap().shore();
+    let length = |[from, to]: &[(f64, f64); 2]| (to.0 - from.0).hypot(to.1 - from.1);
+    let around: f64 = shore.iter().map(length).sum();
+    assert!(shore.len() == 4 && (around - 80.0).abs() < 0.5, "{around}");
     // As the engine finds it at the same place.
     let raster = geotiffy_core::Raster::open(&path).unwrap();
     let map = app(&mut window)
@@ -2031,6 +2040,101 @@ fn water_fills_the_hollow_clicked_on_the_map_up_to_where_it_spills_over_or_to_a_
     // Another tool leaves the map as it was.
     choose(&mut window, "Tool:", "Histogram");
     assert!(app(&mut window).water_shown().is_none());
+}
+
+#[test]
+fn shallow_water_shows_its_heights_as_finely_as_it_is_deep() {
+    // The pool, a thousand times as low.
+    let (_folder, path) = file(|path| {
+        test_files::write_surface(path, (40, 40), 1.0, |column, row| {
+            let inside =
+                |from: usize, to: usize| (from..to).contains(&column) && (from..to).contains(&row);
+            match (column, row) {
+                _ if inside(10, 30) => 0.0,
+                (30, 20) => 0.003,
+                _ if inside(9, 31) => 0.005,
+                _ => 0.001,
+            }
+        })
+    });
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Fill with water");
+    write_in(&mut window, "Pass over hollows less deep than:", "0");
+    click_map(&mut window, 0.0, 0.0);
+    wait(&mut window, "the water", is_quiet);
+    let filled = app(&mut window).analysing.summing.water().unwrap().clone();
+    assert_eq!(
+        filled.label(Measures::Metric),
+        "Water at 0.0030\n0.0030 m deep here"
+    );
+    window.get_by_label("0.0030, over a pass");
+    // The slider ends as far above the spill as the hollow is deep, and not metres above it.
+    let slider = window.get_by_role_and_label(egui::Role::Slider, "Water at:");
+    let most = slider.accesskit_node().max_numeric_value().unwrap();
+    assert!((most - 0.006).abs() < 1e-6, "{most}");
+}
+
+#[test]
+fn a_layer_with_as_many_bands_as_a_picture_is_said_to_hold_no_heights() {
+    let (_folder, path) = file(test_files::write_multispectral);
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Fill with water");
+    window.get_by_label_contains("its values are probably no heights");
+    choose(&mut window, "Tool:", "Water flow");
+    let ask = "Ask:";
+    choose(&mut window, ask, "Where does it flow?");
+    window.get_by_label_contains("its values are probably no heights");
+
+    let (_folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Fill with water");
+    assert!(
+        window
+            .query_by_label_contains("its values are probably no heights")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_ring_turns_at_the_pointer_while_the_way_of_the_water_is_late() {
+    let (_folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Water flow");
+    let late = |window: &mut Window| {
+        let context = window.ctx.clone();
+        (app(window).waiting_shown(&context))
+            .map(|waiting| (waiting.about, waiting.place.is_some()))
+    };
+    let turns_after_a_while = |window: &mut Window| {
+        assert_eq!(late(window), None);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        window.run_steps(1);
+        late(window)
+    };
+    // First the flow of the layer, which says how far it is.
+    app(&mut window).analysing.flowing.is_held = true;
+    let inside = in_pool(&mut window, (15.0, 15.0));
+    click_map(&mut window, inside.x, inside.y);
+    assert_eq!(
+        turns_after_a_while(&mut window),
+        Some((Some("Working out the flow"), false))
+    );
+    app(&mut window).analysing.flowing.stop();
+    app(&mut window).analysing.flowing.is_held = false;
+    wait(&mut window, "the end", is_quiet);
+    click_map(&mut window, inside.x, inside.y);
+    wait(&mut window, "the flow", is_quiet);
+
+    // Then the way from a place, under the pointer and where it was clicked.
+    app(&mut window).analysing.flowing.is_held = true;
+    let beside = in_pool(&mut window, (22.0, 36.0));
+    hover_map(&mut window, beside);
+    window.run_steps(3);
+    assert_eq!(turns_after_a_while(&mut window), Some((None, false)));
+    app(&mut window).analysing.flowing.stop();
+    app(&mut window).analysing.flowing.is_held = false;
+    wait(&mut window, "the way of the water", is_quiet);
+    assert_eq!(late(&mut window), None);
 }
 
 #[test]

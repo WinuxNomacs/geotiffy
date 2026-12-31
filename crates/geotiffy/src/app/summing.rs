@@ -27,10 +27,11 @@ use super::layers::{Action, PolygonsFor, note, warning};
 use super::making::{Around, field, shift_in, sized_field};
 use super::polygon_choice::{PolygonChoice, PolygonLayer, Polygons};
 use super::saving::Reporting;
-use super::sizes::{self, Differences, Typed, area_text, volume_text, weight_text};
+use super::sizes::{self, Differences, Typed, area_text, decimals, volume_text, weight_text};
 use super::sources::{Candidate, Pick, Source, conversion};
 use super::status::number_text;
 use super::styling::{band_name, choice, labelled};
+use super::waiting::Waiting;
 use super::water::{self, Asked, Filled};
 use changes::Compared;
 
@@ -447,6 +448,8 @@ pub struct Summing {
     pub water_place: Option<(f64, f64)>,
     /// As chosen.
     water_level: f64,
+    /// Where the water that is worked out comes from.
+    water_asked: Option<(f64, f64)>,
 }
 
 /// The band of a layer to look at.
@@ -536,6 +539,7 @@ impl Summing {
             least_depth: Typed::default(),
             water_place: None,
             water_level: 0.0,
+            water_asked: None,
         }
     }
 
@@ -1112,6 +1116,16 @@ impl Summing {
         }
     }
 
+    /// The water being worked out.
+    pub fn waiting(&self) -> Option<Waiting<'_>> {
+        let running = self.running.as_ref()?;
+        (running.about.kind == Kind::Water).then_some(Waiting {
+            progress: &running.progress,
+            about: None,
+            place: self.water_asked,
+        })
+    }
+
     /// The tool "Fill with water". The place comes from a click on the map, through `water_place`.
     pub fn show_water(
         &mut self,
@@ -1124,7 +1138,7 @@ impl Summing {
             ui,
             "Click a hollow on the map. Water from there runs down to its bottom, and fills it until it would run out. It is the water the hollow holds, not a flood: no rain, no flow and no time.",
         );
-        note_feet(ui, subject);
+        note_heights(ui, subject);
         let unit = subject.unit().map(str::to_owned);
         let least_depth = least_depth(ui, &mut self.least_depth, &subject);
         let filled = self.water().cloned();
@@ -1144,9 +1158,10 @@ impl Summing {
         }
         if let Some(filled) = filled.as_ref().filter(is_of_subject) {
             let water = &filled.water;
-            // Up to half as high again above the spill, and higher when typed.
+            // Up to as high again above the spill, and higher when typed.
             let depth = (water.spill.height - water.bottom_height).max(0.0);
-            let top = water.spill.height.max(water.level) + depth.max(1.0) / 2.0;
+            let depth = depth.max(filled.asked.least_depth).max(f64::MIN_POSITIVE);
+            let top = water.spill.height.max(water.level) + depth;
             let suffix = unit
                 .as_ref()
                 .map(|unit| format!(" {unit}"))
@@ -1155,6 +1170,7 @@ impl Summing {
             labelled(ui, "Water at:", |ui, label| {
                 let slider = egui::Slider::new(&mut self.water_level, water.bottom_height..=top)
                     .clamping(egui::SliderClamping::Never)
+                    .min_decimals(decimals(depth))
                     .suffix(suffix);
                 let response = ui.add(slider).labelled_by(label).on_hover_text(
                     "The height of the water. Above the height at which the hollow spills over, it spreads over the ground around as in a bathtub.",
@@ -1190,6 +1206,7 @@ impl Summing {
         if let Some(running) = &self.running {
             running.progress.stop();
         }
+        self.water_asked = Some(asked.place);
         let about = subject.about(Kind::Water);
         let open = subject.opener();
         let progress = Progress::default();
@@ -1552,8 +1569,23 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
     });
 }
 
-/// Says so when the heights count in feet though the file does not say it.
-pub fn note_feet(ui: &mut Ui, subject: Subject) {
+/// From so many bands on, a layer is taken for a picture: a surface has one, and rarely a second.
+const BANDS_OF_PICTURE: usize = 3;
+
+/// Warns when a layer looks like a picture and not like heights, and says so when the heights count in feet though the file does
+/// not say it.
+pub fn note_heights(ui: &mut Ui, subject: Subject) {
+    let bands = &subject.raster.info.bands;
+    let shown = (bands.iter()).filter(|band| band.role.as_deref() != Some("Alpha"));
+    let count = shown.count();
+    if count >= BANDS_OF_PICTURE {
+        warning(
+            ui,
+            &format!(
+                "This layer has {count} bands, as a photo or a multispectral image has, so its values are probably no heights. What is worked out from them then says nothing about the ground. Choose a surface or terrain model (DSM or DTM)."
+            ),
+        );
+    }
     if let Some(text) = subject.about_heights() {
         note(ui, &text);
     }
@@ -1561,7 +1593,7 @@ pub fn note_feet(ui: &mut Ui, subject: Subject) {
 
 /// The same, and when they count as metres.
 fn note_unit(ui: &mut Ui, subject: Subject) {
-    note_feet(ui, subject);
+    note_heights(ui, subject);
     if subject.unit().is_none() && subject.raster.info.crs.is_some() {
         note(
             ui,
@@ -1781,10 +1813,13 @@ fn show_water(ui: &mut Ui, filled: &Filled, unit: Option<&str>) {
     let water = &filled.water;
     let measures = sizes::measures(ui.ctx());
     let differences = Differences::new(measures, unit, water.in_metres);
-    let depth = |value: f64| (differences.shown).after(&format!("{:.2}", differences.of(value)));
+    // As fine as the water is deep, or a shallow hollow would have the same height at its bottom as at its spill.
+    let places = decimals(water.spill.height - water.bottom_height);
+    let depth =
+        |value: f64| (differences.shown).after(&format!("{:.places$}", differences.of(value)));
     // Heights are those of the file.
     let unit = unit.map(|unit| format!(" {unit}")).unwrap_or_default();
-    let height = |value: f64| format!("{value:.2}{unit}");
+    let height = |value: f64| format!("{value:.places$}{unit}");
     let way = match water.spill.outlet {
         Outlet::Pass => "over a pass",
         Outlet::Edge => "off the edge of the layer",
