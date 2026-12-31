@@ -52,9 +52,11 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
      (`flow/field.rs`), with the same results. On 11790 x 9825 pixels a way takes 0.03 s in the middle case where it took 1.9 s (artificial hills), and 0.11 s where it took 1.4 s (an
      orthophoto). The first visit of a huge hollow still takes up to about 2 s, so a ring turns at the pointer (`app/waiting.rs`).
    - **Found on the way:** the file of the user's trial is an orthophoto of reflectances, which the tools took for heights. They warn now on three or more bands.
-13. **Being built: one ground for the whole map** (the user, 2026-12-31, [plan](#planning-one-ground-for-the-whole-map)), on the branch `one-ground`. An orthophoto over its surface
-   model is how most surveys are looked at, and Geotiffy took the heights of the 3D view and of its tools from the orthophoto.
-14. **Then: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
+13. ~~One ground for the whole map~~ (the user, 2026-12-31, [plan](#planning-one-ground-for-the-whole-map)): done the same day. An orthophoto over its surface
+   model is how most surveys are looked at, and Geotiffy took the heights of the 3D view and of its tools from the orthophoto. Seen in the real window with the orthophoto
+   and the surface model of a drone survey of a forest. Code: `app/ground.rs`, `choose_heights` in `app/sources.rs`, `ground` in `project.rs`; tests: `app/tests/ground.rs`,
+   `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
+14. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1889,7 +1891,7 @@ Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 
 ## Planning: one ground for the whole map
 
 Asked for by the user on 2026-12-31, and built from the same day. On the orthophoto of a survey they expected the heights of the surface model under it to count: "as if the image was
-overlayed on 3d height/depth/terrain model, making the tops of trees/buildings/objects clear". The 3D view was nearly flat, and "Fill with water" said that there are no heights.
+overlayed on 3d height/depth/terrain model, making the tops of trees/buildings/objects clear". Built as designed below. The 3D view was nearly flat, and "Fill with water" said that there are no heights.
 
 **What was found**
 
