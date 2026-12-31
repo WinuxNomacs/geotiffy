@@ -64,6 +64,7 @@ __all__ = [
     "pair_shapes",
     "place_vector",
     "polygons",
+    "ponds",
     "print_project",
     "profile",
     "raster_layers",
@@ -659,6 +660,17 @@ def water(
     level: float | None,
     least_depth: float,
     depths: tuple[str, bool, bool] | None,
+    progress: _Progress | None,
+) -> dict[str, Any]: ...
+def ponds(
+    raster: Raster,
+    band: int,
+    kinds: _Source | None,
+    filter: tuple[float, float, float, float, float] | None,
+    drains: list[tuple[float, float]],
+    crs: str | None,
+    small: tuple[float, float],
+    result: tuple[str, bool] | None,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def viewshed(

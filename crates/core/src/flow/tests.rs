@@ -1237,3 +1237,138 @@ fn places_outside_the_layer_and_hollows_of_no_depth_are_refused() {
     });
     assert!(negative.unwrap_err().to_string().contains("0 or more"));
 }
+
+/// Where a pond is deepest and runs over, as cells, with its depth, level, area, volume and what drains through it.
+type PlainPond = ((usize, usize), [f64; 5]);
+
+/// The ponds of a layer, cell by cell, as plainly as it can be said: cells that filling raised and that touch.
+fn ponds_whole(memory: &Memory) -> Vec<PlainPond> {
+    let (width, height) = (memory.width, memory.heights.len() / memory.width);
+    let depth = |cell: usize| match memory.heights[cell].is_nan() {
+        true => 0.0,
+        false => memory.filled[cell] - memory.heights[cell],
+    };
+    let mut seen = vec![false; memory.heights.len()];
+    let mut ponds = Vec::new();
+    for start in 0..seen.len() {
+        if seen[start] || depth(start) <= 0.0 {
+            continue;
+        }
+        seen[start] = true;
+        let mut cells = vec![start];
+        let mut next = 0;
+        while next < cells.len() {
+            for (_, beside) in neighbours(cells[next], width, height) {
+                if !seen[beside] && depth(beside) > 0.0 {
+                    seen[beside] = true;
+                    cells.push(beside);
+                }
+            }
+            next += 1;
+        }
+        cells.sort_unstable();
+        let mut deepest = start;
+        let mut spill: Option<(f64, usize)> = None;
+        for &cell in &cells {
+            if depth(cell) > depth(deepest) {
+                deepest = cell;
+            }
+            let to = next_of(cell, memory.directions[cell], width, height).unwrap();
+            let drained = memory.drained[cell];
+            let is_more = |(most, at)| drained > most || (drained == most && to < at);
+            if depth(to) <= 0.0 && spill.is_none_or(is_more) {
+                spill = Some((drained, to));
+            }
+        }
+        let (drains, spill) = spill.unwrap();
+        let depths: f64 = cells.iter().map(|&cell| depth(cell)).sum();
+        let numbers = [
+            depth(deepest),
+            memory.filled[deepest],
+            cells.len() as f64 * ACROSS * DOWN,
+            depths * ACROSS * DOWN,
+            drains,
+        ];
+        ponds.push(((deepest, spill), numbers));
+    }
+    ponds.sort_by_key(|pond| pond.0);
+    ponds
+}
+
+fn nothing_around(width: usize, height: usize) -> Surroundings {
+    Surroundings {
+        pixels: (width, height),
+        columns: 1,
+        flags: vec![0],
+    }
+}
+
+const EVERY: Least = Least {
+    depth: 0.0,
+    area: 0.0,
+};
+
+fn check_ponds(heights: &[f64], width: usize, tile: (usize, usize), kept: usize) -> usize {
+    let (field, memory) = field_in(heights, width, tile, kept);
+    let around = nothing_around(width, heights.len() / width);
+    let mut source = Memory::new(heights, width);
+    let go_on = &mut |_| ControlFlow::Continue(());
+    let ponds = field
+        .ponds_of(&mut source, 1.0, EVERY, &around, go_on)
+        .unwrap();
+    assert_eq!(ponds.smaller, 0);
+    let volumes: Vec<f64> = ponds.list.iter().map(|pond| pond.volume).collect();
+    assert!(volumes.is_sorted_by(|one, two| one >= two), "{volumes:?}");
+    let mut found: Vec<PlainPond> = (ponds.list.iter())
+        .map(|pond| {
+            let cells = (cell_of(pond.deepest, width), cell_of(pond.spill, width));
+            (
+                cells,
+                [pond.depth, pond.level, pond.area, pond.volume, pond.drains],
+            )
+        })
+        .collect();
+    found.sort_by_key(|pond| pond.0);
+    assert_eq!(found, ponds_whole(&memory), "tiles of {tile:?}");
+    found.len()
+}
+
+#[test]
+fn ponds_are_every_hollow_with_its_size_in_tiles_of_any_size() {
+    let mut found = 0;
+    for seed in 1..=12 {
+        // Whole heights, of which few are many levels and ties, and many are hollows within hollows.
+        let highest = [3, 9, 60][seed as usize % 3];
+        let heights = rough(23, 17, highest, seed % 2 == 0, seed);
+        for tile in [(100, 100), (8, 8), (5, 7), (3, 2), (1, 4), (1, 1)] {
+            found += check_ponds(&heights, 23, tile, usize::MAX);
+        }
+        check_ponds(&heights, 23, (5, 5), 0);
+    }
+    assert!(found > 300, "{found}");
+}
+
+#[test]
+fn ponds_smaller_than_asked_are_only_counted() {
+    // Two hollows, 3 deep on one cell and 1 deep on four, in ground that is level.
+    let mut heights = vec![5.0; 12 * 8];
+    heights[2 * 12 + 2] = 2.0;
+    heights[5 * 12 + 5..5 * 12 + 9].fill(4.0);
+    let (field, _) = field_in(&heights, 12, (5, 5), usize::MAX);
+    let around = nothing_around(12, 8);
+    let ponds = |depth, area| {
+        let mut source = Memory::new(&heights, 12);
+        let least = Least { depth, area };
+        let go_on = &mut |_| ControlFlow::Continue(());
+        let ponds = field
+            .ponds_of(&mut source, 1.0, least, &around, go_on)
+            .unwrap();
+        let depths: Vec<f64> = ponds.list.iter().map(|pond| pond.depth).collect();
+        (depths, ponds.smaller)
+    };
+    assert_eq!(ponds(0.0, 0.0), (vec![1.0, 3.0], 0));
+    assert_eq!(ponds(2.0, 0.0), (vec![3.0], 1));
+    // A cell is 2 large.
+    assert_eq!(ponds(0.0, 2.5), (vec![1.0], 1));
+    assert_eq!(ponds(2.0, 2.5), (vec![], 2));
+}

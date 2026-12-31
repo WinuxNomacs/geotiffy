@@ -529,6 +529,69 @@ def test_a_viewshed_sees_up_to_a_wall_and_over_it_only_what_stands_high(wall, tm
             raster.viewshed(**{"at": eye, **wrong})
 
 
+def test_ponds_are_found_with_what_holds_them_and_a_drain_empties_one(tmp_path):
+    """Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide, and a building."""
+    ground = np.tile(np.arange(300, dtype="float32") * 0.001, (160, 1))
+    ground[60:100, 40:80] = 0.04 - 0.3
+    ground[50:110, 130:190] = 4
+    # A dent in its roof.
+    ground[70:90, 150:170] = 3.9
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 16, WEST + 30, NORTH)}
+    geotiffy.write(tmp_path / "site.tif", ground, units="m", **place)
+    raster = geotiffy.open(tmp_path / "site.tif")
+    found = raster.ponds(tmp_path / "ponds.gpkg")
+    assert (found.smaller, found.unit, found.in_metres) == (0, "m", True)
+    basin, roof = found.ponds
+    assert (basin.number, basin.place, basin.held_by, basin.unseen) == (1, "ground", "step", 0)
+    assert (basin.depth, basin.level) == (pytest.approx(0.299, abs=1e-4), pytest.approx(0.039, abs=1e-4))
+    assert basin.rise == pytest.approx(0.299, abs=1e-4)
+    assert basin.area == pytest.approx(16 * GROUND, rel=1e-4)
+    assert basin.volume == pytest.approx(16 * 0.299 * GROUND, rel=1e-3)
+    assert basin.drains > basin.area
+    assert basin.spill[0] == pytest.approx(WEST + 3.95)
+    assert (roof.place, roof.depth) == ("roof", pytest.approx(0.1, abs=1e-4))
+    assert "2 features" in repr(geotiffy.open_vector(tmp_path / "ponds.gpkg"))
+
+    drain = (WEST + 6, NORTH - 8)
+    left = raster.ponds(drains=[drain])
+    assert [pond.place for pond in left.ponds] == ["roof"]
+    # The same place in degrees.
+    assert raster.ponds(drains=[(3 + 6 / 78_715, 45.000257 + 12.5 / 111_130)], crs=4326).ponds == left.ponds
+
+    # Who says that the building is something else has it taken off.
+    raster.not_ground(tmp_path / "kinds.tif", kinds=True)
+    kinds = geotiffy.open(tmp_path / "kinds.tif")
+    assert raster.ponds(kinds=kinds) == found
+    marks = np.nan_to_num(kinds.read())
+    geotiffy.write(tmp_path / "trees.tif", (marks > 0).astype("uint8"), **place)
+    assert [pond.place for pond in raster.ponds(kinds=tmp_path / "trees.tif").ponds] == ["ground"]
+    assert [pond.place for pond in raster.ponds(as_is=True).ponds] == ["ground", "ground"]
+    assert raster.ponds(least_depth=0.2).smaller == 1
+
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.ponds(tmp_path / "ponds.gpkg")
+    with pytest.raises(geotiffy.Error, match="outside the layer"):
+        raster.ponds(drains=[(0, 0)])
+    with pytest.raises(ValueError, match="as_is"):
+        raster.ponds(kinds=kinds, as_is=True)
+    with pytest.raises(ValueError, match="overwrite"):
+        raster.ponds(overwrite=True)
+
+
+def test_ponds_of_a_raster_in_degrees_are_measured_on_the_ground(tmp_path):
+    # Pixels of about 10 cm at 45 degrees north, where a degree is 78 847 m to the east and 111 132 m to the north.
+    across, down = 0.1 / 78_847, 0.1 / 111_132
+    ground = np.tile(np.arange(200, dtype="float32") * 0.001, (120, 1))
+    ground[40:80, 60:100] = 0.06 - 0.3
+    place = {"crs": 4326, "bounds": (3, 45, 3 + 200 * across, 45 + 120 * down)}
+    geotiffy.write(tmp_path / "degrees.tif", ground, units="m", **place)
+    raster = geotiffy.open(tmp_path / "degrees.tif")
+    [basin] = raster.ponds().ponds
+    assert (basin.area, basin.volume) == (pytest.approx(16, rel=2e-3), pytest.approx(16 * 0.299, rel=2e-3))
+    assert (basin.held_by, basin.unseen) == ("step", 0)
+    assert raster.ponds(drains=[(3 + 80 * across, 45 + 60 * down)]).ponds == []
+
+
 def test_water_runs_down_a_valley_to_where_it_leaves_and_fills_a_hollow_on_the_way(tmp_path):
     # A valley along the eleventh row that falls to the east, with a hollow 3 m deep in its side, on pixels of 1 m.
     rows, columns = np.mgrid[0:20, 0:30]

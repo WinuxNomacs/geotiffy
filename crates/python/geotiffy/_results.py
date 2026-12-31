@@ -446,6 +446,47 @@ class Water:
 
 
 @dataclass(frozen=True)
+class Pond:
+    """A place where water stands once enough rain has run there. Places are in the coordinates of the raster."""
+
+    number: int
+    """From 1, the one that holds the most first."""
+    place: Literal["ground", "building", "roof"]
+    """On the ground, against a building, which is within half a metre of one, or on a roof."""
+    deepest: tuple[float, float]
+    depth: float
+    """At its deepest, in the unit of the heights."""
+    level: float
+    """The height of the water once it is full."""
+    area: float
+    volume: float
+    drains: float
+    """The area that drains into it and through it, its own included."""
+    spill: tuple[float, float]
+    """Where it runs over."""
+    unseen: float
+    """How much of its area the survey has not seen, from 0 to 1: under trees, or within 2 m of the edge of the survey."""
+    held_by: Literal["step", "rise"] | None
+    """What holds the water where it runs over: an edge, such as a kerb or the next slab, or ground that rises gently. None where
+    that was not seen."""
+    rise: float | None
+    """How much that rises, in metres: the edge at once, or the ground over the last half metre."""
+
+
+@dataclass(frozen=True)
+class Ponds:
+    """Every place where water stands on a surface, full: a look at the shape of the ground, and no study of its drainage."""
+
+    ponds: list[Pond]
+    smaller: int
+    """How many were left out since they are smaller than asked."""
+    unit: str | None
+    """That of the heights."""
+    in_metres: bool
+    """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+
+
+@dataclass(frozen=True)
 class Volume:
     """What lies between a surface and its base."""
 

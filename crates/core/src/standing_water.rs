@@ -1,0 +1,322 @@
+//! Where water stands after rain: the surface that rain runs over, which is that of a survey without its trees and with its
+//! buildings, and every hollow of it once full.
+
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+
+use crate::bare_ground::{BareGround, Standing, Under, write_bare_ground};
+use crate::edit::runs_of_marks;
+use crate::error::{Error, Result};
+use crate::flow::{FlowField, Least, NEAR_BUILDING, Pond, Ponds, ROOF, Surroundings, UNSEEN};
+use crate::ground::{BUILDING_MARK, Cells, Disk, spread};
+use crate::job::OnProgress;
+use crate::raster::Raster;
+use crate::relief::metres_of;
+use crate::task::{Task, compute};
+use crate::{ConvertOptions, Named};
+
+/// How wide the cells are on which it is kept what stands around, in metres.
+const CELL: f64 = 0.25;
+/// So near to the edge of a survey its heights are weak, in metres.
+const EDGE: f64 = 2.0;
+/// Water so near to a building stands against it, in metres.
+const AGAINST: f64 = 0.5;
+/// A drain is the lowest place so near to where it was pointed at, in metres.
+const DRAIN: f64 = 0.3;
+
+/// Which hollows are left out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmallPonds {
+    /// Those less deep than this, in metres.
+    pub depth: f64,
+    /// Those with less area than this, in square metres.
+    pub area: f64,
+}
+
+impl Default for SmallPonds {
+    /// What a drone survey tells from its own noise.
+    fn default() -> Self {
+        SmallPonds {
+            depth: 0.02,
+            area: 0.25,
+        }
+    }
+}
+
+/// The surface that rain runs over, and what stands around on it. Its files are deleted with it.
+pub struct RainSurface {
+    // Closed before its folder goes.
+    surface: Raster,
+    source: PathBuf,
+    band: usize,
+    /// From the unit of the heights to metres.
+    unit: f64,
+    around: Surroundings,
+    _folder: Option<TempDir>,
+}
+
+/// Every place where water stands.
+pub struct StandingWater {
+    field: FlowField,
+    ponds: Ponds,
+    source: PathBuf,
+    /// Of the heights, as their file names it.
+    pub unit: Option<String>,
+}
+
+impl RainSurface {
+    /// Takes off what stands on the surface in `band`, counted from 1, except buildings. With [`Standing::Marked`], the marks
+    /// are those that [`Task::Standing`] makes. `None` when the heights are those of the ground already.
+    /// Edits of the surface that are not saved are not in it.
+    pub fn new(
+        surface: &Raster,
+        band: usize,
+        standing: Option<Standing>,
+        on_progress: OnProgress,
+    ) -> Result<RainSurface> {
+        let unit = metres_of(surface.number_band(band)?.height_unit())?;
+        let cells = Cells::at_most(surface, CELL)?;
+        let path = surface.info().path.clone();
+        let as_it_is = |around| {
+            Ok(RainSurface {
+                surface: surface.again()?,
+                source: path.clone(),
+                band,
+                unit,
+                around,
+                _folder: None,
+            })
+        };
+        let Some(standing) = standing else {
+            let (around, _) = surroundings(surface, band, None, cells, on_progress)?;
+            return as_it_is(around);
+        };
+        let folder = tempfile::Builder::new()
+            .prefix("geotiffy-rain-")
+            .tempdir()
+            .map_err(|error| Error::new(format!("cannot write temporary files: {error}")))?;
+        let found;
+        let marks = match standing {
+            Standing::Marked(marks) => marks,
+            Standing::Found(filter) => {
+                let kinds = folder.path().join("kinds.tif");
+                let named = [Named {
+                    name: "surface",
+                    raster: surface,
+                }];
+                let task = Task::Standing { band, filter };
+                let plain = &ConvertOptions::default();
+                let marked = compute(&task, &named, &kinds, plain, &mut |done| {
+                    on_progress(done * 0.35)
+                });
+                match marked {
+                    // Bare ground, such as a field.
+                    Err(error) if error.has_nothing_found() => {
+                        let (around, _) = surroundings(surface, band, None, cells, on_progress)?;
+                        return as_it_is(around);
+                    }
+                    marked => marked?,
+                };
+                found = Raster::open(&kinds)?;
+                &found
+            }
+        };
+        let around = surroundings(surface, band, Some(marks), cells, &mut |done| {
+            on_progress(0.35 + done * 0.15)
+        });
+        let (around, stands) = around?;
+        if !stands {
+            return as_it_is(around);
+        }
+        let bare = folder.path().join("surface.tif");
+        let how = BareGround {
+            band,
+            under: Under::Filled { smoothing: None },
+            keeps_buildings: true,
+            overwrite: false,
+            record: false,
+        };
+        let marks = Standing::Marked(marks);
+        write_bare_ground(surface, marks, &how, &bare, &mut |done| {
+            on_progress(0.5 + done * 0.5)
+        })?;
+        Ok(RainSurface {
+            surface: Raster::open(&bare)?,
+            source: path.clone(),
+            band,
+            unit,
+            around,
+            _folder: Some(folder),
+        })
+    }
+
+    /// Fills every hollow. `drains` are places where water leaves, in columns and rows of the raster: each is taken for the lowest
+    /// place within 30 cm. Hollows smaller than `small` are only counted.
+    pub fn standing_water(
+        &self,
+        drains: &[(f64, f64)],
+        small: SmallPonds,
+        on_progress: OnProgress,
+    ) -> Result<StandingWater> {
+        let is_size = |size: f64| size.is_finite() && size >= 0.0;
+        if !is_size(small.depth) || !is_size(small.area) {
+            return Err(Error::new(
+                "the least depth and the least area of a pond are 0 or more",
+            ));
+        }
+        let field = self
+            .surface
+            .flow_field_with_drains(self.band, drains, DRAIN, &mut |done| {
+                on_progress(done * 0.7)
+            })?;
+        let least = Least {
+            depth: small.depth / self.unit,
+            area: small.area,
+        };
+        let ponds = field.ponds(
+            &self.surface,
+            self.band,
+            self.unit,
+            least,
+            &self.around,
+            &mut |done| on_progress(0.7 + done * 0.3),
+        )?;
+        let unit = self.surface.number_band(self.band)?.height_unit();
+        Ok(StandingWater {
+            field,
+            ponds,
+            source: self.source.clone(),
+            unit: unit.map(str::to_owned),
+        })
+    }
+}
+
+impl StandingWater {
+    /// The one that holds the most first.
+    pub fn ponds(&self) -> &[Pond] {
+        &self.ponds.list
+    }
+
+    /// How many hollows are smaller than asked.
+    pub fn smaller(&self) -> usize {
+        self.ponds.smaller
+    }
+
+    /// Whether areas are in square metres. When not, they are in square units of the raster.
+    pub fn in_metres(&self) -> bool {
+        self.field.in_metres()
+    }
+
+    /// Whether [`StandingWater::write`] can write there, to know before the work.
+    pub fn check_result(
+        result: &Path,
+        survey: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+    ) -> Result<()> {
+        let mut all = vec![survey];
+        all.extend_from_slice(sources);
+        crate::flow::check_shapes(result, &all, overwrite)
+            .map_err(|error| error.context(format_args!("cannot write {}", result.display())))
+    }
+
+    /// Writes a polygon around each pond, with [`POND_COLUMNS`](crate::POND_COLUMNS), to GeoJSON, a Shapefile or a GeoPackage, by the ending.
+    /// The survey it is made from, and `sources`, are never replaced.
+    pub fn write(
+        &self,
+        result: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        let mut all = vec![self.source.as_path()];
+        all.extend_from_slice(sources);
+        (self.ponds)
+            .write(&self.field, result, &all, overwrite, on_progress)
+            .map_err(|error| error.context(format_args!("cannot write {}", result.display())))
+    }
+}
+
+/// What each cell has around it, from the survey itself and the marks of what stands on it, and whether anything does.
+fn surroundings(
+    surface: &Raster,
+    band: usize,
+    marks: Option<&Raster>,
+    cells: Cells,
+    on_progress: OnProgress,
+) -> Result<(Surroundings, bool)> {
+    let info = surface.info();
+    let count = cells.count();
+    let (width, height) = cells.size;
+    let mut seen = vec![0u32; count];
+    cells.gather(surface, band, on_progress, &mut |cell, _| {
+        seen[cell] += 1;
+    })?;
+    let pixels = |cell: usize| {
+        let (x, y) = (cell % width, cell / width);
+        let (wide, high) = cells.pixels;
+        let wide = wide.min(info.width - x * wide);
+        (wide * high.min(info.height - y * high)) as u32
+    };
+    // Around the layer there is nothing either.
+    let padded = (width + 2, height + 2);
+    let mut missing = vec![1.0; padded.0 * padded.1];
+    for (cell, &seen) in seen.iter().enumerate() {
+        if seen * 2 >= pixels(cell) {
+            missing[(cell / width + 1) * padded.0 + cell % width + 1] = 0.0;
+        }
+    }
+    let near_edge = spread(&missing, padded, &Disk::new(EDGE, cells.lengths), true);
+    let mut flags = vec![0u8; count];
+    for (cell, flag) in flags.iter_mut().enumerate() {
+        if near_edge[(cell / width + 1) * padded.0 + cell % width + 1] > 0.0 {
+            *flag |= UNSEEN;
+        }
+    }
+    let around = |flags| Surroundings {
+        pixels: cells.pixels,
+        columns: width,
+        flags,
+    };
+    let Some(marks) = marks else {
+        return Ok((around(flags), false));
+    };
+    // Marks can lie on other pixels than those of the survey.
+    let marked = |takes: &dyn Fn(f64) -> bool| -> Result<Vec<u32>> {
+        let mut marked = vec![0u32; count];
+        for (y, from, to) in runs_of_marks(surface, marks, takes)? {
+            let first = (y / cells.pixels.1) * width;
+            for x in from..to {
+                marked[first + x / cells.pixels.0] += 1;
+            }
+        }
+        Ok(marked)
+    };
+    let buildings = marked(&|mark| mark == BUILDING_MARK)?;
+    let trees = marked(&|mark| mark != BUILDING_MARK)?;
+    let stands = buildings.iter().chain(&trees).any(|&count| count > 0);
+    let is_building: Vec<f64> = (buildings.iter().enumerate())
+        .map(|(cell, &count)| f64::from(u8::from(count * 2 >= pixels(cell))))
+        .collect();
+    // Between the middles of two cells whose sides lie so far apart.
+    let against = AGAINST + cells.width();
+    let against = spread(
+        &is_building,
+        cells.size,
+        &Disk::new(against, cells.lengths),
+        true,
+    );
+    for (cell, flag) in flags.iter_mut().enumerate() {
+        if trees[cell] * 2 >= pixels(cell) {
+            *flag |= UNSEEN;
+        }
+        if is_building[cell] > 0.0 {
+            *flag |= ROOF;
+        }
+        if against[cell] > 0.0 {
+            *flag |= NEAR_BUILDING;
+        }
+    }
+    Ok((around(flags), stands))
+}

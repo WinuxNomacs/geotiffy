@@ -1565,7 +1565,7 @@ fn marked(
 type Marks<'a> = (&'a Raster, &'a dyn Fn(f64) -> bool);
 
 /// The pixels of a file that another one marks, row by row: from one column up to another.
-fn runs_of_marks(
+pub(crate) fn runs_of_marks(
     file: &Raster,
     other: &Raster,
     takes: &dyn Fn(f64) -> bool,

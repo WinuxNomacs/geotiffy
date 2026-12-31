@@ -72,6 +72,8 @@ pub(crate) enum Field {
     Whole(i32),
     Number(f64),
     Text(&'static str),
+    /// Nothing is known.
+    Empty,
 }
 
 /// The columns of polygons that hold their value alone.
@@ -300,6 +302,7 @@ impl LineFile {
                     Field::Whole(value) => feature.set_field_integer(index, value)?,
                     Field::Number(value) => feature.set_field_double(index, value)?,
                     Field::Text(value) => feature.set_field_string(index, value)?,
+                    Field::Empty => feature.set_field_null(index)?,
                 }
             }
             feature.set_geometry(polygon)?;

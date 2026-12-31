@@ -61,6 +61,7 @@ mod sections;
 mod shading;
 mod shape_tools;
 mod split;
+mod standing_water;
 mod styling;
 mod surveyed;
 mod terrain;

@@ -10,6 +10,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Error {
     message: String,
     cancelled: bool,
+    /// The work went well, and found nothing to write.
+    nothing_found: bool,
 }
 
 impl Error {
@@ -17,13 +19,27 @@ impl Error {
         Error {
             message: message.into(),
             cancelled: false,
+            nothing_found: false,
         }
+    }
+
+    /// For work that found nothing to write.
+    pub(crate) fn nothing_found(message: impl Into<String>) -> Self {
+        Error {
+            nothing_found: true,
+            ..Error::new(message)
+        }
+    }
+
+    pub(crate) fn has_nothing_found(&self) -> bool {
+        self.nothing_found
     }
 
     pub(crate) fn cancelled() -> Self {
         Error {
             message: "cancelled".into(),
             cancelled: true,
+            nothing_found: false,
         }
     }
 

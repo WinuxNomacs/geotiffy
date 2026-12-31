@@ -22,6 +22,7 @@ mod open_files;
 mod output;
 mod overviews;
 mod picture;
+mod ponds;
 mod print;
 mod profile;
 mod progress;
@@ -92,6 +93,8 @@ enum Command {
     Volume(zones::Measuring),
     /// Fill a hollow with water from a place: how high it can rise before it spills over, and the area and the volume under it
     Water(water::Arguments),
+    /// Find every place where water stands after rain on a surface of a drone survey, and say how deep, how large and what holds it
+    Ponds(ponds::Arguments),
     /// Work out what can be seen from a place, and how high a thing must be elsewhere to be seen from there
     Viewshed(viewshed::Arguments),
     /// Fill the hollows of the heights and work out where water runs over the whole file: the direction of flow from each pixel
@@ -251,6 +254,7 @@ fn main() -> ExitCode {
         Some(Command::Zones(arguments)) => zones::zones(&arguments),
         Some(Command::Volume(arguments)) => zones::volume(&arguments),
         Some(Command::Water(arguments)) => water::run(&arguments),
+        Some(Command::Ponds(arguments)) => ponds::run(&arguments),
         Some(Command::Viewshed(arguments)) => viewshed::run(&arguments),
         Some(Command::Flow(arguments)) => flow::run(&arguments),
         Some(Command::Lineup(arguments)) => lineup::run(&arguments),

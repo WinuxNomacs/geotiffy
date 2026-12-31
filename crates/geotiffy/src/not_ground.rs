@@ -69,7 +69,7 @@ pub struct TakingOff {
 
 /// How to tell the ground from what stands on it.
 #[derive(Args)]
-struct Finding {
+pub(crate) struct Finding {
     /// Half the width of the widest building or tree, in metres, as PDAL's filters.smrf takes it. What is wider is taken for
     /// ground
     #[arg(long, value_name = "METRES", default_value_t = GroundFilter::default().window)]
@@ -89,7 +89,7 @@ struct Finding {
 }
 
 impl Finding {
-    fn filter(&self) -> GroundFilter {
+    pub(crate) fn filter(&self) -> GroundFilter {
         GroundFilter {
             window: self.window,
             slope: self.slope / 100.0,

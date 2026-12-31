@@ -450,6 +450,7 @@ geotiffy around median ground.tif smooth.tif --within 5   # or mean, lowest, hig
 geotiffy ground dsm.tif ground.tif                      # the bare ground: the surface without buildings and trees
 geotiffy not-ground dsm.tif mask.tif                   # marks them with 1, to correct first; then: ground dsm.tif ground.tif --not-ground mask.tif
 geotiffy ground dsm.tif water.tif --keep-buildings     # takes off trees and cars only, for following water around buildings
+geotiffy ponds dsm.tif ponds.gpkg       # every place where water stands after rain: how deep, how large, and what holds it there
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts

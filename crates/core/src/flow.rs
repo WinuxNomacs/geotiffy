@@ -8,6 +8,7 @@ mod drained;
 mod field;
 mod fill;
 mod layout;
+mod ponds;
 mod store;
 mod streams;
 #[cfg(test)]
@@ -65,6 +66,10 @@ pub const MOST_STREAMS: usize = 1_000_000;
 /// The columns of the lines of streams.
 pub const STREAM_COLUMNS: [&str; 3] = ["strahler", "drains", "length"];
 
+pub use ponds::{Holding, POND_COLUMNS, Pond, PondPlace};
+pub(crate) use ponds::{Least, NEAR_BUILDING, Ponds, ROOF, Surroundings, UNSEEN};
+
+pub(crate) use field::check_shapes;
 pub use field::{Downhill, FlowField, Hollow, MOST_SNAP, MaskGrid, Watershed};
 
 /// The files to make. At least one.
