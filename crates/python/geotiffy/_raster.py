@@ -720,7 +720,9 @@ class Raster:
             to_amount(scalar, "scalar"),
             to_amount(cell, "cell"),
         )
-        tell(_engine.not_ground(self._engine, to_path(path), *settings, bool(kinds), self._one(band), request, progress))
+        tell(
+            _engine.not_ground(self._engine, to_path(path), *settings, bool(kinds), self._one(band), request, progress)
+        )
 
     def bare_ground(
         self,
@@ -751,8 +753,8 @@ class Raster:
         fill: gives the pixels the heights of the ground around, `smoothing` them within so many pixels if it is given. What is
             farther than 1000 pixels from the ground has no data then. Without `fill`, all of them have none.
         keep_buildings: leaves buildings as they are, for following water, which runs around them. In the raster given as
-            `not_ground`, they are where it holds 2, as `Raster.not_ground` writes with `kinds`. What lies below the ground stays too
-            when they are found.
+            `not_ground`, they are where it holds 2, as `Raster.not_ground` writes with `kinds`. What lies below the ground
+            stays too when they are found.
         """
         if smoothing is not None and not fill:
             raise ValueError("smoothing is for what is filled, and nothing is")
