@@ -56,7 +56,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    model is how most surveys are looked at, and Geotiffy took the heights of the 3D view and of its tools from the orthophoto. Seen in the real window with the orthophoto
    and the surface model of a drone survey of a forest. Code: `app/ground.rs`, `choose_heights` in `app/sources.rs`, `ground` in `project.rs`; tests: `app/tests/ground.rs`,
    `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
-14. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
+14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
+   ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is to be planned in detail with the user first.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -66,11 +67,12 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 **After the release**
 
-- **First: point clouds** (LAS, LAZ), chosen by the user on 2026-12-30: a surface made from one, of all points or the ground only, and a picture of its colours
-  ([plan](#planning-point-clouds), with the user's three decisions). Without a view of the points themselves.
-- Ground from the web (the user, 2026-12-31), after point clouds: for an orthophoto without a surface model. The user's planner for WebODM takes the lidar of the USGS where there is
-  some, which has trees and buildings, and coarser terrain elsewhere. To be planned: which services, their terms, and what is downloaded only when asked for.
-- Thermal images of DJI's drones as temperatures ([request](#request-thermal-images-of-djis-drones)), ported from the user's own `dji-thermal-cli`. Its place in the order is open.
+- **First: [the order of 2026-12-31](#the-order)**, which holds these three as well:
+  - Point clouds (LAS, LAZ), last in that order: a surface made from one, of all points or the ground only, and a picture of its colours
+    ([plan](#planning-point-clouds), with the user's three decisions). Without a view of the points themselves.
+  - Ground from the web (the user, 2026-12-31), before the storm: also for an orthophoto without a surface model. The user's planner for WebODM takes the lidar of the USGS where there is
+    some, which has trees and buildings, and coarser terrain elsewhere. To be planned: which services, their terms, and what is downloaded only when asked for.
+  - Thermal images of DJI's drones as temperatures ([request](#request-thermal-images-of-djis-drones)), ported from the user's own `dji-thermal-cli`: single photos first, maps later.
 - Where a mission takes its photos, as estimated points along the routes (the user, 2026-12-27: "plan it for a future phase"). A mission says only the
   distance or time between photos, not the places.
 - Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, which is the ground of the map, write a mission.
@@ -80,7 +82,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 - Python SDK, concurrent and async: threads that never wait for each other, no extra copies, stopping, `geotiffy.aio`
   ([plan](#planned-python-sdk-concurrent-and-async)). With it, assess where the engine itself would gain from working asynchronously inside (the user,
   2026-12-20).
-- Perhaps glTF and other 3D models, and a view of point clouds, if they make sense to support (the user, 2026-12-20).
+- Perhaps a view of point clouds, if it makes sense to support (the user, 2026-12-20). 3D models are in [the order](#the-order) now.
 
 **Performance** (the user, 2026-12-20): the scope keeps growing, and heavy performance improvements are to be planned as phases throughout. Each is
 placed when it is planned.
@@ -1912,9 +1914,128 @@ overlayed on 3d height/depth/terrain model, making the tops of trees/buildings/o
 - **A click on the map** tells the height of the ground too when its layer is hidden.
 - **With pictures only,** "3D" says that a layer with heights is missing, in place of a flat view.
 
+## Planning: properties, water and findings
+
+Discussed with the user on 2026-12-31, and nothing of it is built. It sets the order after "One ground". Each phase is still planned in detail with the user before it is built.
+
+**What it is for (the user):** abilities "which can be used to protect property and areas on the maps are directly useful to the surveyor and the property manager they represent".
+Drone surveyors who are no survey engineers have to find these tools easy, and engineers still useful.
+
+**What the user told us**
+
+- Every job starts with a drone survey, with normal and thermal photos (Matrice 4E and 4T), from 100 to over 2,000 of them. They are processed in WebODM today.
+- They deliver flooding and measurements about equally. The area shows how large a flood is; its height and depth show the water against a thing such as a retaining wall.
+- Clients get marked-up photos, maps and written reports, in a mix, and a WebODM that they can only view, which is "extremely lacking in many areas". Reports serve compliance and action
+  items. Clients with an engineer work with the data themselves. Clients use the flat map and the 3D model, both.
+- Thermal photos serve many ends: moisture in roofs, drainage, solar panels, leaks of heat, cold and air, damp insulation, power lines (under 90 C at full load), crops, invasive plants,
+  livestock (number and health) and wildlife.
+
+**Decided by the user (2026-12-31)**
+
+- Point clouds come after the work on water and properties. This changes their decision of 2026-12-30, which put point clouds first.
+- Geotiffy stays one program that needs nothing else, for all work with existing files. What makes maps out of photos may be an optional download, which Geotiffy fetches and sets up
+  by itself when it is wanted.
+- The order below is written down with the user's yes.
+
+### The order
+
+1. **Ponding map:** where water stands, where it flows, a slider for rain, and a check for ice on paths.
+2. **Findings:** one list of what was found, with a report, and "Pack to share".
+3. **Create a map from photos,** with ODX as the optional download.
+4. **Single thermal photos:** temperatures and limits, kept as findings.
+5. **Measure a property,** with its heights compared to those of water.
+6. **Open 3D models:** those with pictures on them, from ODX and WebODM.
+7. **Save as a web page,** with the map and the 3D model, in place of a WebODM that can only be viewed. On 2026-12-16 a web page for sharing was decided
+   against; what clients get today is why it is back.
+8. **Ground from the web:** the storm needs it, for rain that comes from uphill, outside the survey.
+9. **Storm over time:** with drains that work or are blocked, walls, and fixes to compare.
+10. **Thermal maps.**
+11. **Point clouds** ([planned](#planning-point-clouds)).
+
+### Ponding map
+
+- All low spots as a list, by size and depth. A slider hides the tiny ones.
+- **It says what it could not see:** ground under trees and roofs is faded or hatched, as "not seen from above", as are the weak edges of a survey. Trees are taken away, buildings stay.
+- "Water can leave here": a click for a drain or a gap that the survey does not show.
+- Each pond is confirmed or rejected, with the depth seen on site.
+- **It gives the cause,** not only the water: "Water is held here because the next slab is higher." The cause points to the fix.
+- Ponds on paths are marked as places for ice, and steps between slabs as places to trip.
+- Builds on `flow/`, `water.rs` and the panel "Water flow".
+
+### Findings
+
+- A finding has a place, photos, a measurement with its limit and whether it passes, how serious it is, what to do, who does it, and its state: open, fixed, or checked again. With it goes
+  the evidence: date, equipment and conditions. One place can have more than one problem, such as a pond and a trip hazard at the same joint.
+- **A measurement says where it comes from:** "measured from the survey", or "measured on site", typed in. A tape reads a low step exactly, which the surface of a drone blurs.
+- Photos of a phone count too, and are matched to findings by their place and direction.
+- One list for water, thermal and property. It comes out as a report, a CSV with marked-up photos, a packed project, or the web page.
+- **Privacy:** photos that leave the computer lose their hidden place and other personal data, and Geotiffy offers to blur homes, cars and signs. How to blur is not worked out.
+- A limit names its source, and Geotiffy does not say which rules apply to a place: that depends on the place.
+
+### Create a map from photos
+
+- Drop a folder. **It is checked before the long run:** normal photos without thermal partner, or the reverse, mixed sizes, missing or weak RTK, normal and thermal photos mixed.
+- Three choices: "Quick look", "Standard" and "Best detail". The result is a project in a folder, with its GeoTIFFs beside it. Weak edges are trimmed or marked.
+- **ODX** is the engine of WebODM (3.8.9 of 2026-12-21, read on GitHub on 2026-12-31). It is under the AGPL-3.0, so it runs as a program of its own, never linked, in a pinned and checked version. Its setup is
+  228 MB for Windows and 218 MB for a Mac with Apple silicon; Linux has it only through Docker. Mostly one person develops it, which is a risk. How it installs beside a WebODM that is already
+  there has to be read first.
+- **Others looked at:** COLMAP 4.2.1 needs an NVIDIA card for its dense part; OpenMVS is under the AGPL too; OpenSfM and GLOMAP are archived. No mature library in Rust was found.
+- **Advice before a flight for drainage:** angled photos too, and leaves off the trees where possible.
+
+### Thermal
+
+- Four questions: is it too hot; does it stand out from what surrounds it; how many are there and where; what changed.
+- Temperatures come from the user's `dji-thermal-cli` ([request](#request-thermal-images-of-djis-drones)). A thermal photo gets its place through the camera position that ODX finds for the normal photo
+  taken with it. The two are usually about 10 cm apart, and up to 27 cm in the flight that was measured.
+- **It says what heat cannot tell:** the material changes the reading, thin wires read too cold, animals move between photos, a species needs more than heat, and weather and time of day count.
+
+### Measure a property
+
+- Click a roof, a lot or a lawn: area, height and pitch of the roof, in one table.
+- The slope of the ground around a building, against the 6 inches within 10 feet of the International Residential Code (R401.3).
+- A level of water that rises, and what it reaches.
+
+### Storm over time
+
+- A job, "Check a property for storm water". Pick a storm: "Heavy", "Severe", "Extreme", or inches and hours. NOAA's Atlas 14 is looked up only when asked, since that sends the place.
+- Mark drains, pipes (a click on both ends), and hard and soft ground. A wall can be drawn with a typed height, and the tops of walls have to stay when cells are coarse.
+- A timeline with arrows, the deepest water at each place, and the answer in words: "Water stops 4 in below the top", or "Goes over by 2 in after 35 minutes". Every storm runs with the drains working, and blocked.
+- Try a fix, compare, and make the page for the client. Results are kept in the project, so that who only views does not have to run it.
+- **Two stages:** a map at once from the filled hollows, then a real simulation. The way proposed is the local inertial form of the shallow water equations. It is weaker on ground that is very flat and smooth. Its speed
+  on real surveys has to be measured first: for two hours on half an acre with 15 cm of water, about 3.5e8 updates of a cell with cells of 0.5 m, 5.5e9 with 0.2 m and 4.4e10 with 0.1 m (calculated).
+- **It says what it is:** a first look, and no engineering study.
+- What others do: Propeller has rain with intensity and duration, without water that soaks in or underground drains. SCALGO has a slider for rain, without time. Virtual Surveyor has lines of flow and the volume of ponds.
+
+### The trial (2026-12-31, nothing of it in the repository)
+
+A flight of 164 normal photos with RTK, processed without a network by ODX 3.8.8 in Docker, on a computer with 10 cores and 64 GB.
+
+| | Time | Memory |
+|---|---|---|
+| Quick look | 7 min 39 s | 9.4 GB |
+| Standard: both surfaces at 2 cm, picture at 1 cm | 17 min 46 s | 16.6 GB |
+
+- All 164 photos were placed, about 1 cm on average from their RTK positions.
+- **Quick look is no surface to measure on:** the middle difference to "Standard" is 0, but only 55% of it lies within 5 cm, and 21.6% is off by more than 50 cm, at trees and edges.
+- ODX's own classification of points failed, since its model is a download. It has to be fetched at setup; its licence and quality are not checked.
+- **Ponds:** filled in 0.8 s. 787 spots are deeper than 2 cm, and 56 of them larger than 0.25 m2. Among trees there are false ponds up to 7 m deep.
+- **Checked on site on a paved path:** two pools are real, and one, at the weak edge of the survey, is false. The survey's depths of 1 to 2 inches agree with what was seen, mostly below 1 to 2 and up to 3. The path falls in the direction that
+  the survey says.
+- **The cause of one:** the next slab is higher. A tape shows a step of about 1 to 1¼ inches, which holds the water and is a place to trip.
+- What this asks of Geotiffy is in the designs above: the cause in words, a mark on what was not seen, a pond to confirm or reject, and measurements from the site.
+
+### Open, and not checked
+
+- A second trial with a flight that has angled photos, to see how much more of the ground under trees it shows. Offered, not decided.
+- The depth of the pools with a tape after rain.
+- How fast the storm runs, and how much water soaks into which ground: the tables of the SCS could not be read yet.
+- The legal limits for steps in paths, to be read at their source before a finding names one.
+- Some states ask for a surveyor's licence for maps from drones (North Carolina does, upheld by a court in 2024). What the reports should say about it.
+
 ## Planning: point clouds
 
 Planned on 2026-12-30, while 0.2.0 waited for its release workflow. The libraries are tried, and part 1 is planned. Nothing is built yet.
+Since 2026-12-31 it comes last in [the order](#the-order), by the user's choice.
 
 **The user's decisions (2026-12-30)**
 
@@ -7797,3 +7918,4 @@ QGIS is GPL-2.0 and this program is MIT or Apache-2.0: follow its behaviour, but
 - 2026-12-20: up to the next release, in this order: a 3D trial, the change map, the 3D view with GeoPackage's 3D shapes, water and sight, background
   themes, then the other phases and all raster features marked "Later"; vector shapes with `geo`, not GEOS; the asynchronous SDK after the release; models
   and point clouds perhaps after it ([details](#done-planning-up-to-the-release)).
+- 2026-12-31: water, findings and properties come next, maps from photos as an optional download, and point clouds last ([order](#the-order)).
