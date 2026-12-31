@@ -52,15 +52,15 @@ const PARTS: usize = 3;
 /// The directions of flow over a whole layer, with the area that drains through each cell and how much filling raises it, to
 /// ask where water runs from a place and what drains to one. Its files are deleted with it.
 pub struct FlowField {
-    layout: Layout,
+    pub(super) layout: Layout,
     kept: Store,
     /// How water runs between the cells along the edges of the tiles, as in [`Graph`].
     onwards: Vec<usize>,
     starts: Vec<usize>,
     order: Vec<usize>,
-    measures: Measures,
-    transform: Affine,
-    crs: Option<Crs>,
+    pub(super) measures: Measures,
+    pub(super) transform: Affine,
+    pub(super) crs: Option<Crs>,
     flow: Flow,
     /// The large hollows measured so far, the oldest first.
     known: Mutex<VecDeque<Known>>,
@@ -310,14 +310,30 @@ impl Watershed {
     }
 }
 
-/// A file of lines or polygons with columns, made ready to be written.
-fn new_shapes(result: &Path, sources: &[&Path], overwrite: bool) -> Result<(LineFile, NewFile)> {
-    let file = LineFile::named(result)?;
-    if file == LineFile::Dxf {
-        return Err(Error::new(
+/// Whether [`new_shapes`] could make a file there, without writing anything.
+pub(crate) fn check_shapes(result: &Path, sources: &[&Path], overwrite: bool) -> Result<()> {
+    let file = shapes_file(result)?;
+    NewFile::check(result, file.others(), sources, overwrite)?;
+    Ok(())
+}
+
+/// The kind of file of lines or polygons with columns that a name asks for.
+fn shapes_file(result: &Path) -> Result<LineFile> {
+    match LineFile::named(result)? {
+        LineFile::Dxf => Err(Error::new(
             "it is written to GeoJSON, a Shapefile or a GeoPackage, which keep its numbers",
-        ));
+        )),
+        file => Ok(file),
     }
+}
+
+/// A file of lines or polygons with columns, made ready to be written.
+pub(super) fn new_shapes(
+    result: &Path,
+    sources: &[&Path],
+    overwrite: bool,
+) -> Result<(LineFile, NewFile)> {
+    let file = shapes_file(result)?;
     let new = NewFile::create_with(result, file.others(), sources, overwrite)?;
     if file == LineFile::GeoPackage {
         refuse_unwritten_changes(result)?;
@@ -329,21 +345,38 @@ impl Raster {
     /// Works out where water runs over the heights in `band`, counted from 1, as [`Raster::flow`] does, and keeps it to ask
     /// about places. Its files lie in the folder for temporary files.
     pub fn flow_field(&self, band: usize, on_progress: OnProgress) -> Result<FlowField> {
+        self.flow_field_with_drains(band, &[], 0.0, on_progress)
+    }
+
+    /// The same where water also leaves at `drains`, in columns and rows: each is the lowest cell within `reach` of the place.
+    pub(crate) fn flow_field_with_drains(
+        &self,
+        band: usize,
+        drains: &[(f64, f64)],
+        reach: f64,
+        on_progress: OnProgress,
+    ) -> Result<FlowField> {
         let about = self.number_band(band)?;
         let info = self.info();
         let layout = Layout::new(info.width, info.height, (TILE, TILE));
-        let mut source = Heights {
+        let mut heights = Heights {
             raster: self,
             band,
             about,
         };
+        let measures = Measures::of(self);
+        let mut holes = Vec::with_capacity(drains.len());
+        for &drain in drains {
+            let hole = lowest_near(&mut heights, &layout, &measures, drain, reach)?;
+            holes.push(hole);
+        }
+        let mut source = Drained { heights, holes };
         let place = (
             Affine(self.transform().unwrap_or(Affine::UNPLACED.0)),
             info.crs.clone(),
         );
         let folder = std::env::temp_dir();
         let most = (super::MOST_KEPT, MOST_KEPT);
-        let measures = Measures::of(self);
         FlowField::build(
             layout,
             &mut source,
@@ -353,6 +386,65 @@ impl Raster {
             on_progress,
         )
     }
+}
+
+/// Heights with cells where water leaves, which count as ground without data.
+struct Drained<'a> {
+    heights: Heights<'a>,
+    holes: Vec<(usize, usize)>,
+}
+
+impl Source for Drained<'_> {
+    fn read(&mut self, window: Window) -> Result<Vec<f64>> {
+        let mut values = self.heights.read(window)?;
+        for &(x, y) in &self.holes {
+            let (Some(x), Some(y)) = (x.checked_sub(window.x), y.checked_sub(window.y)) else {
+                continue;
+            };
+            if x < window.width && y < window.height {
+                values[y * window.width + x] = f64::NAN;
+            }
+        }
+        Ok(values)
+    }
+}
+
+/// The lowest cell with data whose middle lies within `reach` of a place, or the cell of the place itself.
+fn lowest_near(
+    heights: &mut Heights,
+    layout: &Layout,
+    measures: &Measures,
+    (x, y): (f64, f64),
+    reach: f64,
+) -> Result<(usize, usize)> {
+    // Not a number is not inside either.
+    if !(x >= 0.0 && y >= 0.0 && x < layout.width as f64 && y < layout.height as f64) {
+        return Err(Error::new("a drain lies outside the layer"));
+    }
+    let cell = (x as usize, y as usize);
+    let (across, down) = measures.lengths[cell.1];
+    // Cells so small that more would lie within reach are finer than any survey.
+    let cells = |length: f64| ((reach / length).ceil().max(0.0) as usize).min(500);
+    let (wide, high) = (cells(across), cells(down));
+    let (left, top) = (cell.0.saturating_sub(wide), cell.1.saturating_sub(high));
+    let window = Window {
+        x: left,
+        y: top,
+        width: (cell.0 + wide + 1).min(layout.width) - left,
+        height: (cell.1 + high + 1).min(layout.height) - top,
+    };
+    let values = heights.read(window)?;
+    let mut lowest: Option<(f64, (usize, usize))> = None;
+    for (index, &height) in values.iter().enumerate() {
+        let at = (left + index % window.width, top + index / window.width);
+        let away = ((at.0 as f64 + 0.5 - x) * across).hypot((at.1 as f64 + 0.5 - y) * down);
+        let counts = height.is_finite() && (away <= reach || at == cell);
+        if counts && lowest.is_none_or(|(least, _)| height < least) {
+            lowest = Some((height, at));
+        }
+    }
+    let (_, at) = lowest.ok_or_else(|| Error::new("a drain lies where there are no heights"))?;
+    Ok(at)
 }
 
 /// Keeps what the steps of the flow give, for each tile.
@@ -407,15 +499,15 @@ impl Sink for Keeping<'_> {
 }
 
 /// What a tile keeps, read.
-struct Read {
-    window: Window,
-    directions: Vec<u8>,
-    drained: Vec<f32>,
-    depths: Vec<f32>,
+pub(super) struct Read {
+    pub(super) window: Window,
+    pub(super) directions: Vec<u8>,
+    pub(super) drained: Vec<f32>,
+    pub(super) depths: Vec<f32>,
 }
 
 /// The tiles that a question reads, a few kept at a time.
-struct Reader<'a> {
+pub(super) struct Reader<'a> {
     field: &'a FlowField,
     /// Whether the area drained is read too.
     with_drained: bool,
@@ -424,7 +516,7 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(field: &'a FlowField, with_drained: bool) -> Self {
+    pub(super) fn new(field: &'a FlowField, with_drained: bool) -> Self {
         Reader {
             field,
             with_drained,
@@ -440,24 +532,29 @@ impl<'a> Reader<'a> {
             {
                 self.tiles.remove(&oldest);
             }
-            let kept = &self.field.kept;
-            let read = Read {
-                window: self.field.layout.window(tile),
-                directions: kept.read(tile * PARTS + DIRECTIONS)?,
-                drained: match self.with_drained {
-                    true => store::floats(&kept.read(tile * PARTS + DRAINED)?),
-                    false => Vec::new(),
-                },
-                depths: store::floats(&kept.read(tile * PARTS + DEPTHS)?),
-            };
+            let read = self.take(tile)?;
             self.tiles.insert(tile, read);
             self.first_read.push_back(tile);
         }
         Ok(&self.tiles[&tile])
     }
 
+    /// A tile that is not kept here.
+    pub(super) fn take(&self, tile: usize) -> Result<Read> {
+        let kept = &self.field.kept;
+        Ok(Read {
+            window: self.field.layout.window(tile),
+            directions: kept.read(tile * PARTS + DIRECTIONS)?,
+            drained: match self.with_drained {
+                true => store::floats(&kept.read(tile * PARTS + DRAINED)?),
+                false => Vec::new(),
+            },
+            depths: store::floats(&kept.read(tile * PARTS + DEPTHS)?),
+        })
+    }
+
     /// The direction, the area drained, where it is read, and the depth that filling adds of a cell of the layer.
-    fn cell(&mut self, (x, y): (usize, usize)) -> Result<(u8, f32, f32)> {
+    pub(super) fn cell(&mut self, (x, y): (usize, usize)) -> Result<(u8, f32, f32)> {
         let (tile, x, y) = self.field.layout.find((x, y));
         let read = self.tile(tile)?;
         let index = y * read.window.width + x;
@@ -569,7 +666,7 @@ impl FlowField {
     }
 
     /// Whether it was worked out for a raster of this size.
-    fn check(&self, raster: &Raster) -> Result<()> {
+    pub(super) fn check(&self, raster: &Raster) -> Result<()> {
         let info = raster.info();
         match (info.width, info.height) == (self.layout.width, self.layout.height) {
             true => Ok(()),
@@ -586,7 +683,7 @@ impl FlowField {
         }
     }
 
-    fn middle(&self, (x, y): (usize, usize)) -> (f64, f64) {
+    pub(super) fn middle(&self, (x, y): (usize, usize)) -> (f64, f64) {
         self.transform.apply((x as f64 + 0.5, y as f64 + 0.5))
     }
 

@@ -349,7 +349,7 @@ impl Cells {
     }
 
     /// Hands over each value of a band with the number of its cell, a few rows at a time.
-    fn gather(
+    pub(crate) fn gather(
         &self,
         source: &Raster,
         band: usize,

@@ -105,6 +105,7 @@ mod shrink;
 mod smooth;
 mod spikes;
 mod split;
+mod standing_water;
 mod statistics;
 mod stockpiles;
 mod style;
@@ -179,8 +180,8 @@ pub use features_3d::{
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use fitted::FARTHEST_FIT;
 pub use flow::{
-    Downhill, FLOWS_OUT, Flow, FlowField, FlowFiles, Hollow, MOST_SNAP, MOST_STREAMS, MaskGrid,
-    NO_DIRECTION, STREAM_COLUMNS, Watershed,
+    Downhill, FLOWS_OUT, Flow, FlowField, FlowFiles, Holding, Hollow, MOST_SNAP, MOST_STREAMS,
+    MaskGrid, NO_DIRECTION, POND_COLUMNS, Pond, PondPlace, STREAM_COLUMNS, Watershed,
 };
 pub use formats::{RasterFormat, XyzText};
 pub use formula::{Formula, Mistake, Named};
@@ -268,6 +269,7 @@ pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
 pub use spikes::{MOST_SPIKES, Spikes};
 pub use split::{SMALLEST_TILE, TilesMade, Tiling, USUAL_TILE, convert_split, join_split};
+pub use standing_water::{RainSurface, SmallPonds, StandingWater};
 pub use statistics::{Statistics, Values};
 pub use stockpiles::{MOST_PICTURED, StockpileReport};
 pub use style::{Channel, Colours, ContourLines, Range, Rule, Style, Within};

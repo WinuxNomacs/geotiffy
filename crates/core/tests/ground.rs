@@ -533,7 +533,7 @@ fn what_cannot_be_worked_out_is_refused() {
 }
 
 /// A yard of 40 by 30 m on pixels of 5 cm, as a drone sees one.
-mod yard {
+pub mod yard {
     pub const PIXEL: f64 = 0.05;
     pub const SIZE: (usize, usize) = (800, 600);
 

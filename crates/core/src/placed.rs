@@ -248,6 +248,13 @@ impl PlacedRaster {
     }
 
     /// Takes places on the map to columns and rows of the raster, also beside it.
+    /// The columns and rows of the raster at places on the map, also beside it.
+    pub fn pixels_at(&self, places: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        let mut places = places.to_vec();
+        self.find_pixels(&mut places);
+        places
+    }
+
     pub(crate) fn find_pixels(&self, places: &mut [(f64, f64)]) {
         if let Some(conversion) = &self.to_raster {
             conversion.convert(places);
