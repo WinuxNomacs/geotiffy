@@ -9,6 +9,7 @@ mod atlas;
 mod bare_ground;
 mod basemap;
 mod bookmark;
+mod buildings;
 mod canvas;
 mod change;
 mod change_report;
@@ -184,7 +185,7 @@ pub use flow::{
 pub use formats::{RasterFormat, XyzText};
 pub use formula::{Formula, Mistake, Named};
 pub use gaps::{FARTHEST, FillGaps, USUAL_REACH};
-pub use ground::{GroundFilter, MOST_CELLS, WIDEST_IN_CELLS};
+pub use ground::{BUILDING_MARK, GroundFilter, MOST_CELLS, TREE_MARK, WIDEST_IN_CELLS};
 pub use heights::{
     ConvertHeights, ConvertedHeights, HeightMismatch, HeightModel, HeightsFrom, ModelFolder,
     geoid_height,

@@ -286,7 +286,9 @@ fn run_on(
         Task::Terrain { band, terrain, .. } if terrain.needs_metres() => {
             note_heights(named[0].raster, band);
         }
-        Task::NotGround { band, .. } => note_heights(named[0].raster, band),
+        Task::NotGround { band, .. } | Task::Standing { band, .. } => {
+            note_heights(named[0].raster, band)
+        }
         _ => {}
     }
     let mut progress = Progress::new(doing);

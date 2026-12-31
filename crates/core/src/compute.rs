@@ -123,6 +123,8 @@ pub(crate) enum WorkRule {
     Around(Neighbourhood),
     /// From the band, then the heights and slopes of the ground there.
     NotGround(Judging),
+    /// From the same, then how much of a building lies there.
+    Standing(Judging),
     /// Gives red, green, blue and then the opacity. The others give one band.
     Colours(Box<Colouring>),
     /// The bands that are read, as they are, on the pixels of the first one.
@@ -142,9 +144,11 @@ impl Work {
     /// How many pixels around one have a say in its value.
     fn reach(&self) -> usize {
         match &self.rule {
-            WorkRule::Formula(_) | WorkRule::Table(_) | WorkRule::NotGround(_) | WorkRule::Same => {
-                0
-            }
+            WorkRule::Formula(_)
+            | WorkRule::Table(_)
+            | WorkRule::NotGround(_)
+            | WorkRule::Standing(_)
+            | WorkRule::Same => 0,
             WorkRule::Terrain(survey) => survey.reach(),
             WorkRule::Around(neighbourhood) => neighbourhood.reach(),
             WorkRule::Colours(colouring) => colouring.reach(),
@@ -210,6 +214,13 @@ impl Work {
                                         values[count + at],
                                         values[2 * count + at],
                                     );
+                                }
+                            }
+                            WorkRule::Standing(judging) => {
+                                let start = index * share;
+                                for (offset, worked) in worked.iter_mut().enumerate() {
+                                    let of = |band: usize| values[band * count + start + offset];
+                                    *worked = judging.kind(of(0), of(1), of(2), of(3));
                                 }
                             }
                             WorkRule::Colours(_) | WorkRule::Same => unreachable!("done above"),
@@ -769,7 +780,7 @@ impl Computed<'_> {
         }
         if !has_data && let Some(work) = &self.work {
             return Err(Error::new(match work.rule {
-                WorkRule::NotGround(_) => {
+                WorkRule::NotGround(_) | WorkRule::Standing(_) => {
                     "nothing stands out from the ground: allow less height above it"
                 }
                 _ => "no pixel of the result has a value",

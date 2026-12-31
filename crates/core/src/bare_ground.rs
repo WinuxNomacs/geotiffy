@@ -1,5 +1,6 @@
 //! Bare ground: a surface without what stands on it, such as the buildings and trees that [`Task::NotGround`] finds or a corrected mask marks.
 
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use crate::convert::ConvertOptions;
@@ -7,7 +8,7 @@ use crate::edit::{Change, Edit, Editing, Spot};
 use crate::error::{Error, Result};
 use crate::formula::Named;
 use crate::gaps::FARTHEST;
-use crate::ground::GroundFilter;
+use crate::ground::{BUILDING_MARK, GroundFilter};
 use crate::job::OnProgress;
 use crate::new_file::NewFile;
 use crate::raster::Raster;
@@ -19,6 +20,9 @@ pub struct BareGround {
     /// The band with the heights, counted from 1.
     pub band: usize,
     pub under: Under,
+    /// Whether buildings stay, as the water that runs over the ground needs them: where the marks are [`BUILDING_MARK`], and with
+    /// [`Standing::Found`] those that [`Task::Standing`] finds. What is taken off beside them is filled from the ground alone.
+    pub keeps_buildings: bool,
     /// Whether an existing result may be replaced.
     pub overwrite: bool,
     /// Whether the result records how it was made.
@@ -40,6 +44,8 @@ pub enum Under {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TakenOff {
     pub pixels: u64,
+    /// Those of buildings, which stay.
+    pub kept: u64,
     /// Those of them that have no data now.
     pub empty: u64,
 }
@@ -50,7 +56,7 @@ pub enum Standing<'a> {
     /// The pixels where the first band of this raster has data other than 0, brought onto those of the surface. It can have edits
     /// that are not saved.
     Marked(&'a Raster),
-    /// What [`Task::NotGround`] finds.
+    /// What [`Task::NotGround`] finds, or [`Task::Standing`] when buildings stay.
     Found(GroundFilter),
 }
 
@@ -72,9 +78,10 @@ pub fn write_bare_ground(
         .tempdir()
         .map_err(|error| Error::new(format!("cannot write temporary files: {error}")))?;
     let mask = folder.path().join("not-ground.tif");
-    let task = Task::NotGround {
-        band: how.band,
-        filter,
+    let band = how.band;
+    let task = match how.keeps_buildings {
+        true => Task::Standing { band, filter },
+        false => Task::NotGround { band, filter },
     };
     let named = [Named {
         name: "surface",
@@ -121,6 +128,13 @@ fn take_off(
         smoothing,
     };
     let part = &mut |from: f64, to: f64, done: f64| on_progress(from + (to - from) * done);
+    if how.keeps_buildings {
+        let taken_off = take_off_trees(&mut editing, surface, marks, how, part)?;
+        editing.save_as(result, how.overwrite, how.record, &mut |done| {
+            part(0.8, 1.0, done)
+        })?;
+        return Ok(taken_off);
+    }
     let taken_off = match how.under {
         Under::Filled { smoothing } => {
             let filled = &edit(fill(smoothing, false));
@@ -137,6 +151,7 @@ fn take_off(
             }
             TakenOff {
                 pixels: edited.pixels,
+                kept: 0,
                 empty,
             }
         }
@@ -146,6 +161,7 @@ fn take_off(
             })?;
             TakenOff {
                 pixels: edited.pixels,
+                kept: 0,
                 empty: edited.pixels,
             }
         }
@@ -154,4 +170,53 @@ fn take_off(
         part(0.8, 1.0, done)
     })?;
     Ok(taken_off)
+}
+
+/// Everything goes first, so that what is filled beside a wall takes the height of the ground and not of the roof, and then the
+/// buildings come back.
+fn take_off_trees(
+    editing: &mut Editing,
+    surface: &Raster,
+    marks: &Raster,
+    how: &BareGround,
+    part: &mut dyn FnMut(f64, f64, f64) -> ControlFlow<()>,
+) -> Result<TakenOff> {
+    let edit = |change| Edit {
+        spot: Spot::Marked {
+            file: marks.info().path.clone(),
+        },
+        bands: vec![how.band],
+        change,
+    };
+    let emptied = &edit(Change::NoData);
+    let all = editing.edit_marked(emptied, marks, &mut |done| part(0.0, 0.2, done))?;
+    let empty = match how.under {
+        Under::NoData => None,
+        Under::Filled { smoothing } => {
+            let filled = &edit(Change::Fill {
+                distance: Some(FARTHEST),
+                only_gaps: true,
+                smoothing,
+            });
+            let is_tree = &|mark| mark != BUILDING_MARK;
+            let filled =
+                editing.edit_marked_as(filled, marks, is_tree, &mut |done| part(0.2, 0.6, done))?;
+            Some(filled.map_or(0, |edited| edited.out_of_reach))
+        }
+    };
+    let back = &edit(Change::CopyFrom {
+        file: surface.info().path.clone(),
+        bands: vec![how.band],
+        meets_edge: false,
+    });
+    let back = editing.edit_marked_as(back, marks, &|mark| mark == BUILDING_MARK, &mut |done| {
+        part(0.6, 0.8, done)
+    })?;
+    let kept = back.map_or(0, |edited| edited.pixels);
+    let pixels = all.pixels - kept;
+    Ok(TakenOff {
+        pixels,
+        kept,
+        empty: empty.unwrap_or(pixels),
+    })
 }

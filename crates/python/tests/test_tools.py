@@ -890,6 +890,23 @@ def test_what_is_not_ground_is_marked_and_filled_to_bare_ground(tmp_path):
     assert np.array_equal(bare, geotiffy.open(tmp_path / "found.tif").read())
     left = raster.bare_ground(tmp_path / "empty.tif", not_ground=geotiffy.open(tmp_path / "mask.tif"), fill=False)
     assert left.pixels == left.empty == edited.pixels
+
+    # A block with a smooth roof is a building, and one with heights that jump about is not.
+    site[5:15, 10:25] += 4 + 2 * np.random.default_rng(1).random((10, 15), dtype="float32")
+    geotiffy.write(tmp_path / "both.tif", site, **place)
+    both = geotiffy.open(tmp_path / "both.tif")
+    both.not_ground(tmp_path / "kinds.tif", kinds=True)
+    kinds = geotiffy.open(tmp_path / "kinds.tif").read()
+    assert (kinds[33:47, 43:57] == 2).all()
+    assert (kinds[6:14, 11:24] == 1).all()
+    found = both.bare_ground(tmp_path / "kept.tif", keep_buildings=True)
+    assert found == geotiffy.TakenOff(np.count_nonzero(kinds == 1), 0, np.count_nonzero(kinds == 2))
+    kept = geotiffy.open(tmp_path / "kept.tif").read()
+    assert np.array_equal(kept[33:47, 43:57], site[33:47, 43:57])
+    assert np.abs(kept - ground)[:20].max() < 0.3
+    marked = both.bare_ground(tmp_path / "marked.tif", not_ground=tmp_path / "kinds.tif", keep_buildings=True)
+    assert marked == found
+
     with pytest.raises(ValueError, match="smoothing is for what is filled"):
         raster.bare_ground(tmp_path / "no.tif", fill=False, smoothing=3)
     with pytest.raises(geotiffy.Error, match="nothing stands out"):

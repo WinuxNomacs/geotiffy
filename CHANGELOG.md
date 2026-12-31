@@ -19,6 +19,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   map tells the height of a hidden ground too.
 - **"3D" says so when no layer has heights,** in place of a flat view of a picture.
 - **The water tools warn on a layer with three or more bands,** such as an orthophoto or a multispectral image, whose values are probably no heights.
+- **Buildings are told from trees:** `geotiffy not-ground --kinds` marks trees and all else with 1 and buildings with 2, and `geotiffy ground --keep-buildings`
+  takes off everything but buildings, for following water, which runs around them. In Python, `kinds=True` and `keep_buildings=True`.
 
 ## 0.2.0 - 2026-12-31
 

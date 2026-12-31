@@ -694,6 +694,7 @@ class Raster:
         threshold: float = 0.5,
         scalar: float = 1.25,
         cell: float = 1.0,
+        kinds: bool = False,
         band: int = 1,
         **options: Unpack[Changes],
     ) -> None:
@@ -707,6 +708,8 @@ class Raster:
         threshold: how far a pixel may lie above or below the ground and still be ground, in metres, on level ground.
         scalar: so many times the slope of the ground is added to that.
         cell: the ground is worked out on cells of this many metres, from the lowest pixel in each.
+        kinds: tells buildings, whose roofs are smooth, from trees: 1 for trees and all else that stands, and 2 for buildings.
+            What lies below the ground is not marked then.
         options: see `Changes`. The coordinate system and the pixels are those of the file, and the numbers whole of 8 bits.
         """
         request, progress = wanted("not_ground", options)
@@ -717,7 +720,7 @@ class Raster:
             to_amount(scalar, "scalar"),
             to_amount(cell, "cell"),
         )
-        tell(_engine.not_ground(self._engine, to_path(path), *settings, self._one(band), request, progress))
+        tell(_engine.not_ground(self._engine, to_path(path), *settings, bool(kinds), self._one(band), request, progress))
 
     def bare_ground(
         self,
@@ -731,6 +734,7 @@ class Raster:
         cell: float = 1.0,
         fill: bool = True,
         smoothing: int | None = None,
+        keep_buildings: bool = False,
         band: int = 1,
         overwrite: bool = False,
         record: bool = False,
@@ -746,6 +750,9 @@ class Raster:
             `scalar` and `cell` are those of `Raster.not_ground`.
         fill: gives the pixels the heights of the ground around, `smoothing` them within so many pixels if it is given. What is
             farther than 1000 pixels from the ground has no data then. Without `fill`, all of them have none.
+        keep_buildings: leaves buildings as they are, for following water, which runs around them. In the raster given as
+            `not_ground`, they are where it holds 2, as `Raster.not_ground` writes with `kinds`. What lies below the ground stays too
+            when they are found.
         """
         if smoothing is not None and not fill:
             raise ValueError("smoothing is for what is filled, and nothing is")
@@ -756,19 +763,20 @@ class Raster:
             to_amount(scalar, "scalar"),
             to_amount(cell, "cell"),
         )
-        pixels, empty = _engine.bare_ground(
+        pixels, empty, kept = _engine.bare_ground(
             self._engine,
             to_path(path),
             None if not_ground is None else to_source(not_ground),
             settings,
             bool(fill),
             None if smoothing is None else to_count(smoothing),
+            bool(keep_buildings),
             self._one(band),
             bool(overwrite),
             bool(record),
             progress,
         )
-        return TakenOff(pixels, empty)
+        return TakenOff(pixels, empty, kept)
 
     def colours(self, path: Path, style: Style | None = None, **options: Unpack[Changes]) -> None:
         """Makes a new file that holds it as it looks on the map, in red, green and blue, with every pixel that it has.

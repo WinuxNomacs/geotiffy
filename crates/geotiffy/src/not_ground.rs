@@ -21,6 +21,10 @@ pub struct Arguments {
     result: PathBuf,
     #[command(flatten)]
     finding: Finding,
+    /// Tell buildings from trees: 1 for trees and all else that stands on the ground, and 2 for buildings. What lies below the
+    /// ground, such as a pit, is not marked then
+    #[arg(long)]
+    kinds: bool,
     /// The band to take, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
@@ -41,6 +45,10 @@ pub struct TakingOff {
     not_ground: Option<PathBuf>,
     #[command(flatten)]
     finding: Finding,
+    /// Leave buildings where they are, and take off trees and all else: a surface for following water, which runs around
+    /// buildings. With --not-ground, buildings are where that file holds 2, as not-ground --kinds writes it
+    #[arg(long)]
+    keep_buildings: bool,
     /// Leave no data where something stood, in place of the heights of the ground around
     #[arg(long, conflicts_with = "smooth")]
     no_data: bool,
@@ -94,10 +102,11 @@ impl Finding {
 
 pub fn run_not_ground(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let sources = slice::from_ref(&arguments.source);
+    let (band, filter) = (arguments.band, arguments.finding.filter());
     run(
-        &Task::NotGround {
-            band: arguments.band,
-            filter: arguments.finding.filter(),
+        &match arguments.kinds {
+            true => Task::Standing { band, filter },
+            false => Task::NotGround { band, filter },
         },
         sources,
         &arguments.result,
@@ -126,6 +135,7 @@ pub fn run_ground(arguments: &TakingOff) -> Result<(), Box<dyn Error>> {
                 smoothing: arguments.smooth,
             },
         },
+        keeps_buildings: arguments.keep_buildings,
         overwrite: arguments.overwrite,
         record: arguments.record,
     };
@@ -134,7 +144,15 @@ pub fn run_ground(arguments: &TakingOff) -> Result<(), Box<dyn Error>> {
         progress.update(done)
     })?;
     drop(progress);
-    print(&(taken_off_text(&taken_off) + "\n"))
+    let mut text = taken_off_text(&taken_off);
+    if arguments.keep_buildings {
+        text += &match taken_off.kept {
+            0 => " No buildings were found to keep.".to_owned(),
+            1 => " The buildings, on 1 pixel, are as they were.".to_owned(),
+            kept => format!(" The buildings, on {kept} pixels, are as they were."),
+        };
+    }
+    print(&(text + "\n"))
 }
 
 /// What the user is told about bare ground.

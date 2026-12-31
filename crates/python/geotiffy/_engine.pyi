@@ -512,6 +512,7 @@ def not_ground(
     threshold: float,
     scalar: float,
     cell: float,
+    kinds: bool,
     band: int,
     options: _Options,
     progress: _Progress | None,
@@ -523,11 +524,12 @@ def bare_ground(
     filter: tuple[float, float, float, float, float],
     fills: bool,
     smoothing: int | None,
+    keeps_buildings: bool,
     band: int,
     overwrite: bool,
     record: bool,
     progress: _Progress | None,
-) -> tuple[int, int]: ...
+) -> tuple[int, int, int]: ...
 def colours(raster: Raster, result: str, look: _Look, options: _Options, progress: _Progress | None) -> str | None: ...
 def contours(
     raster: Raster,

@@ -6383,6 +6383,27 @@ fn what_is_not_ground_is_marked_and_filled_from_the_command_line() {
         let same = run(&["compare", &bare, &ground]);
         assert_eq!(same, done, "{name}");
     }
+    // The building has a smooth roof, so it is kept, and nothing else stands.
+    let kinds = at("kinds.tif");
+    assert_eq!(run(&["not-ground", &site, &kinds, "--kinds"]), done);
+    assert_eq!(stats(&kinds)["lowest"], json!(2.0));
+    let kept = stats(&kinds)["pixels_with_data"].as_u64().unwrap();
+    for (name, given) in [
+        ("kept.tif", &[][..]),
+        ("kept-marked.tif", &["--not-ground", &kinds]),
+    ] {
+        let output = geotiffy()
+            .args(["ground", &site, &at(name), "--keep-buildings"])
+            .args(given)
+            .output()
+            .unwrap();
+        let said = format!(
+            "Took off what stands on 0 pixels, and filled them from the ground around. The buildings, on {kept} pixels, are as they were.\n"
+        );
+        assert_eq!(String::from_utf8_lossy(&output.stdout), said);
+        assert_eq!(run(&["compare", &site, &at(name)]), done, "{name}");
+    }
+
     let empty = at("empty.tif");
     let output = geotiffy()
         .args(["ground", &site, &empty, "--no-data", "--record"])

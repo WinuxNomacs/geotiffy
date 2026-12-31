@@ -30,8 +30,8 @@ geotiffy reclassify map.tif new.tif --row FROM,TO,NEW ... | --table FILE [--othe
 geotiffy sieve map.tif new.tif --smallest PIXELS [--corners] [--band N] [the options of convert]
 geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-curvature|plan-curvature|mean-curvature ground.tif new.tif [--over METRES] [the options of convert]
 geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
-geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--threshold METRES] [--scalar TIMES] [--cell METRES] [--band N] [--area ...] [--compression ...] [--overwrite] [--record]
-geotiffy ground surface.tif ground.tif [--not-ground mask.tif | --window METRES --slope PERCENT --threshold METRES --scalar TIMES --cell METRES] [--no-data | --smooth PIXELS] [--band N] [--overwrite] [--record]
+geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--threshold METRES] [--scalar TIMES] [--cell METRES] [--kinds] [--band N] [--area ...] [--compression ...] [--overwrite] [--record]
+geotiffy ground surface.tif ground.tif [--not-ground mask.tif | --window METRES --slope PERCENT --threshold METRES --scalar TIMES --cell METRES] [--keep-buildings] [--no-data | --smooth PIXELS] [--band N] [--overwrite] [--record]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -1182,11 +1182,16 @@ Pingel's own code and PDAL's `filters.smrf` do it:
 | `--threshold METRES` | 0.5 | How far a pixel may lie above or below level ground and still be ground |
 | `--scalar TIMES` | 1.25 | How many times the slope of the ground is added to that |
 | `--cell METRES` | 1 | The cells of the coarse surface: the nearest whole number of pixels, at least one. Larger cells are needed for large files: the command says which |
+| `--kinds` | | Tells buildings from trees: 1 for trees and all else that stands on the ground, and 2 for buildings |
 
 - The heights are converted to metres when the band says they are in feet. Distances are metres on the ground, also for files in
   degrees. A file that does not say where it lies is refused.
 - The mask has the pixels of the file: `--crs`, `--pixel-size` and `--like` are refused, and so are numbers other than 8 bits.
   `--area` and `--polygons` keep a part, as in `convert`.
+- `--kinds` takes for a building what has a smooth roof, on cells of about 10 cm (the pixels, when they are larger): the heights within 40 cm
+  to each side lie within 5 cm of a plane, over at least 1.5 square metres. From there it goes on to the edge of the roof, and takes in
+  chimneys and what else the roof surrounds. Trees, bushes and cars are 1. What lies below the ground, such as a pit, is not marked. A roof
+  hidden by a tree, one of straw or glass, or one on pixels larger than about half a metre can come out as 1, and a wide flat hedge as 2.
 - When nothing stands out, the command says so and writes nothing.
 - It is a suggestion. Something wider than twice the window is ground; a roof on ground near the slope allowed can keep a corner; the
   low edge of a tree's crown can stay ground. Correct the mask with `edit` (or the brush of the window), then take off what it marks
@@ -1203,12 +1208,15 @@ geotiffy ground dsm.tif ground.tif                          # takes off what not
 
 geotiffy not-ground dsm.tif mask.tif                        # or with a mask that is corrected first
 geotiffy ground dsm.tif ground.tif --not-ground mask.tif
+
+geotiffy ground dsm.tif for-water.tif --keep-buildings      # without trees, but with buildings
 ```
 
 | Option | Meaning |
 |---|---|
 | `--not-ground FILE` | What stands on the ground: the pixels where the first band of this file has data other than 0, brought onto those of the surface |
 | `--window`, `--slope`, `--threshold`, `--scalar`, `--cell` | Without such a file, how it is found, as for [`not-ground`](#not-ground) |
+| `--keep-buildings` | Takes off trees and all else, and leaves buildings: a surface for [`flow`](#flow) and [`water`](#water), since water runs around buildings. With `--not-ground`, buildings are where that file holds 2, as `not-ground --kinds` writes it. Without, what lies below the ground, such as a pit, stays too |
 | `--no-data` | Leaves no data where something stood |
 | `--smooth PIXELS` | Smooths what is filled within so many pixels, and nothing else |
 | `--band N` | The band with the heights, counted from 1, which is the default |
