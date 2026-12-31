@@ -255,8 +255,9 @@ jobs:
   together:
     name: All files with their checksums
     needs: [version, windows, linux, macos, installer]
-    # Also when macOS was left out, but not when anything failed.
-    if: ${{ !cancelled() && !failure() }}
+    # Also when macOS was left out, but not when anything failed. A job that ran out of time counts as cancelled, not as failed, so
+    # those that must have passed are named.
+    if: ${{ !cancelled() && !failure() && needs.windows.result == 'success' && needs.linux.result == 'success' && needs.installer.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
