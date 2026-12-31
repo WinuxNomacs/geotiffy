@@ -704,6 +704,8 @@ class TakenOff:
     pixels: int
     empty: int
     """Those of them that have no data now."""
+    kept: int = 0
+    """The pixels of buildings, which stayed as they were. 0 unless `keep_buildings` was asked for."""
 
 
 @dataclass(frozen=True)

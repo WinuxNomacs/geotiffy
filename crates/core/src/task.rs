@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::around::{Neighbourhood, Statistic};
+use crate::buildings::buildings;
 use crate::colouring::Colouring;
 use crate::compute::{Computed, Marking, Work, WorkRule, check_rows};
 use crate::convert::{
@@ -58,6 +59,9 @@ pub enum Task {
     /// 1 where a band of one file stands above the ground, as buildings and trees do, and no data elsewhere: on the pixels of the
     /// file, which it has to say where they lie.
     NotGround { band: usize, filter: GroundFilter },
+    /// What stands above the ground, by its kind: [`TREE_MARK`](crate::TREE_MARK) for trees and all else that is no building,
+    /// [`BUILDING_MARK`](crate::BUILDING_MARK) for buildings, and no data elsewhere. What lies below the ground, such as a pit, is not marked.
+    Standing { band: usize, filter: GroundFilter },
 }
 
 impl Task {
@@ -69,7 +73,8 @@ impl Task {
             Task::Terrain { .. }
             | Task::Colour(_)
             | Task::Around { .. }
-            | Task::NotGround { .. } => "make",
+            | Task::NotGround { .. }
+            | Task::Standing { .. } => "make",
         }
     }
 }
@@ -84,7 +89,7 @@ impl Task {
             Task::Terrain { .. } => "terrain",
             Task::Colour(_) => "colours",
             Task::Around { .. } => "around",
-            Task::NotGround { .. } => "not-ground",
+            Task::NotGround { .. } | Task::Standing { .. } => "not-ground",
         }
     }
 
@@ -170,6 +175,17 @@ impl Task {
                 band: number,
                 filter,
             } => vec![band(number), said("Not ground", filter.words())],
+            Task::Standing {
+                band: number,
+                filter,
+            } => vec![
+                band(number),
+                said("Not ground", filter.words()),
+                said(
+                    "Kinds",
+                    "1 for trees and others, 2 for buildings".to_owned(),
+                ),
+            ],
         }
     }
 }
@@ -198,14 +214,16 @@ pub fn compute(
         .collect();
     let options = &options.for_file(result)?;
     write_new(&sources, result, options.overwrite, |new| {
-        if let &Task::NotGround { band, filter } = task {
+        if let &(Task::NotGround { band, filter } | Task::Standing { band, filter }) = task {
+            let tells_kinds = matches!(task, Task::Standing { .. });
+            let found = if tells_kinds { 0.3 } else { 0.5 };
             let [file] = files else {
                 return Err(Error::new("it takes one file"));
             };
             check_own_pixels(options)?;
             let source = file.raster;
             let ground =
-                Provisional::of(source, band, &filter, &mut |done| on_progress(done * 0.5))?;
+                Provisional::of(source, band, &filter, &mut |done| on_progress(done * found))?;
             let aside = new.path().with_file_name("geotiffy-ground");
             ground.write(source, &aside)?;
             let coarse = Raster::open(&aside)?;
@@ -214,7 +232,17 @@ pub fn compute(
                 scalar: filter.scalar,
                 unit: ground.unit,
             };
-            let mut plan = judged(source, band, &coarse, judging, options)?;
+            let roofs = match tells_kinds {
+                true => {
+                    let part = &mut |done| on_progress(found + done * (0.5 - found));
+                    let (cells, roofs) = buildings(source, band, &ground, judging, part)?;
+                    let aside = new.path().with_file_name("geotiffy-buildings");
+                    cells.write(&[&roofs], source, &aside)?;
+                    Some(Raster::open(&aside)?)
+                }
+                false => None,
+            };
+            let mut plan = judged(source, band, (&coarse, roofs.as_ref()), judging, options)?;
             if options.record {
                 let recording = options.recording(task.tool(), &[source]);
                 plan.record(recording.with_first(task.settings(files)));
@@ -422,7 +450,7 @@ pub(crate) fn planned<'a>(
             let inputs = [Input { source, band }];
             working.plan(&inputs, sheets(&inputs), options)
         }
-        Task::NotGround { band, filter } => {
+        Task::NotGround { band, filter } | Task::Standing { band, filter } => {
             // What it would make; `compute` works out the ground first.
             let source = only()?;
             source.number_band(*band)?;
@@ -461,18 +489,18 @@ fn check_own_pixels(options: &ConvertOptions) -> Result<()> {
         .is_some_and(|numbers| numbers != Numbers::UInt8)
     {
         return Err(Error::new(
-            "what is not ground is marked with 1, a whole number of 8 bits",
+            "what is not ground is marked with a whole number of 8 bits",
         ));
     }
     Ok(())
 }
 
 /// Each pixel of a band against the ground worked out on cells, which `coarse` holds as heights and slopes, brought onto the
-/// pixels of the band between the middles of the cells.
+/// pixels of the band between the middles of the cells. `roofs` is 1 where buildings are and 0 elsewhere, to tell kinds.
 fn judged<'a>(
     source: &'a Raster,
     band: usize,
-    coarse: &'a Raster,
+    (coarse, roofs): (&'a Raster, Option<&'a Raster>),
     judging: Judging,
     options: &ConvertOptions,
 ) -> Result<Plan<'a>> {
@@ -481,9 +509,12 @@ fn judged<'a>(
         has_classes: true,
         can_make_gaps: true,
         unit: String::new(),
-        rule: WorkRule::NotGround(judging),
+        rule: match roofs {
+            None => WorkRule::NotGround(judging),
+            Some(_) => WorkRule::Standing(judging),
+        },
     };
-    let inputs = [
+    let mut inputs = vec![
         Input { source, band },
         Input {
             source: coarse,
@@ -494,6 +525,7 @@ fn judged<'a>(
             band: 2,
         },
     ];
+    inputs.extend(roofs.map(|source| Input { source, band: 1 }));
     let options = ConvertOptions {
         resampling: Some(Resampling::Bilinear),
         ..options.clone()
@@ -698,8 +730,8 @@ impl Working {
                 ..
             })
         );
-        // Only 1 is a result.
-        let marks = matches!(self.rule, WorkRule::NotGround(_));
+        // Only 1 and 2 are results.
+        let marks = matches!(self.rule, WorkRule::NotGround(_) | WorkRule::Standing(_));
         let marking = if !numbers.is_whole() {
             Marking::Nodata(f64::NAN)
         } else if !has_gaps {
@@ -761,6 +793,7 @@ impl Working {
                 WorkRule::Formula(_)
                 | WorkRule::Table(_)
                 | WorkRule::NotGround(_)
+                | WorkRule::Standing(_)
                 | WorkRule::Same => {}
             }
         }

@@ -5,8 +5,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    BareGround, Change, ConvertOptions, Crs, Edit, Editing, GroundFilter, Named, Numbers, Raster,
-    Spot, Standing, TakenOff, Task, Under, Window, compute, preview_computed, write_bare_ground,
+    BUILDING_MARK, BareGround, Change, ConvertOptions, Crs, Edit, Editing, GroundFilter, Named,
+    Numbers, Raster, Spot, Standing, TREE_MARK, TakenOff, Task, Under, Window, compute,
+    preview_computed, write_bare_ground,
 };
 use tempfile::TempDir;
 
@@ -181,6 +182,7 @@ fn near_a_wall(x: usize, y: usize) -> bool {
 const FILLED: BareGround = BareGround {
     band: 1,
     under: Under::Filled { smoothing: None },
+    keeps_buildings: false,
     overwrite: false,
     record: false,
 };
@@ -249,6 +251,7 @@ fn bare_ground_is_the_surface_with_the_ground_around_where_a_corrected_mask_mark
         taken_off,
         TakenOff {
             pixels: count,
+            kept: 0,
             empty: 0
         }
     );
@@ -527,4 +530,229 @@ fn what_cannot_be_worked_out_is_refused() {
         ),
         "{error}"
     );
+}
+
+/// A yard of 40 by 30 m on pixels of 5 cm, as a drone sees one.
+mod yard {
+    pub const PIXEL: f64 = 0.05;
+    pub const SIZE: (usize, usize) = (800, 600);
+
+    /// What is where, for places well inside it.
+    pub const RIDGE: (usize, usize) = (240, 200);
+    pub const EAVES: (usize, usize) = (150, 200);
+    pub const CHIMNEY: (usize, usize) = (290, 160);
+    pub const FLAT_ROOF: (usize, usize) = (640, 140);
+    pub const RIM: (usize, usize) = (562, 140);
+    pub const TREE_AT_WALL: (usize, usize) = (410, 215);
+    pub const TREE: (usize, usize) = (200, 460);
+    pub const CAR: (usize, usize) = (480, 460);
+    pub const PIT: (usize, usize) = (650, 450);
+
+    /// Ground that rises 4 % to the east.
+    pub fn ground(x: usize, y: usize) -> f64 {
+        let (east, south) = (x as f64 * PIXEL, y as f64 * PIXEL);
+        let pit = (east - 32.5).hypot(south - 22.5) < 1.5;
+        0.04 * east - if pit { 0.8 } else { 0.0 }
+    }
+
+    /// The crown of a tree: leaves at heights that jump about, around a dome.
+    fn crown(x: usize, y: usize, middle: (f64, f64), radius: f64, height: f64) -> f64 {
+        let away = (x as f64 * PIXEL - middle.0).hypot(y as f64 * PIXEL - middle.1) / radius;
+        // The same for the few pixels of a tuft.
+        let tuft = ((x / 5) * 7919 + (y / 5) * 104_729) % 101;
+        match away < 1.0 {
+            true => height * (1.0 - away * away * 0.6) + tuft as f64 / 101.0 - 0.5,
+            false => 0.0,
+        }
+    }
+
+    pub fn standing(x: usize, y: usize) -> f64 {
+        let within = |from: (usize, usize), to: (usize, usize)| {
+            (from.0..to.0).contains(&x) && (from.1..to.1).contains(&y)
+        };
+        let mut height: f64 = 0.0;
+        // A roof that rises 1 in 2 to a ridge, over walls of 3 m, with a chimney.
+        if within((140, 100), (340, 300)) {
+            let from_ridge = (x as f64 - 239.5).abs() * PIXEL;
+            height = 3.0 + (5.0 - from_ridge) / 2.0;
+            if within((283, 153), (297, 167)) {
+                height += 1.2;
+            }
+        }
+        // A flat roof with a rim 40 cm high.
+        if within((560, 80), (720, 200)) {
+            let is_rim = !within((566, 86), (714, 194));
+            height = 4.0 + if is_rim { 0.4 } else { 0.0 };
+        }
+        // A car, with its lower front and back.
+        if within((440, 440), (530, 478)) {
+            height = if within((465, 444), (505, 474)) {
+                1.5
+            } else {
+                0.9
+            };
+        }
+        height
+            .max(crown(x, y, (19.8, 10.5), 3.0, 6.0))
+            .max(crown(x, y, (10.0, 23.0), 3.0, 7.0))
+    }
+
+    pub fn write(path: &std::path::Path, per_metre: f64) {
+        test_files::write_heights(path, SIZE, super::CORNER, PIXEL, |x, y| {
+            // A few millimetres of noise, as surfaces from photos have.
+            let noise = ((x * 31 + y * 17) % 7) as f64 / 1000.0;
+            ((ground(x, y) + standing(x, y) + noise) * per_metre) as f32
+        });
+    }
+}
+
+/// The kind that each pixel of a file of kinds has, 0 where nothing stands.
+fn kinds(file: &Path) -> Vec<f64> {
+    let kinds = heights(file).into_iter();
+    kinds
+        .map(|kind| if kind.is_nan() { 0.0 } else { kind })
+        .collect()
+}
+
+fn write_kinds(file: &Path, result: &Path) {
+    let raster = &Raster::open(file).unwrap();
+    let task = Task::Standing {
+        band: 1,
+        filter: GroundFilter::default(),
+    };
+    let named = [Named { name: "it", raster }];
+    let options = ConvertOptions::default();
+    compute(&task, &named, result, &options, &mut go_on).unwrap();
+}
+
+#[test]
+fn roofs_are_told_from_trees_and_cars_whatever_the_unit_of_the_heights() {
+    let (_folder, at) = folder();
+    for (name, per_metre) in [("metres", 1.0), ("feet", 1.0 / 0.3048)] {
+        let (file, result) = (at(&format!("{name}.tif")), at(&format!("{name}-kinds.tif")));
+        yard::write(&file, per_metre);
+        if per_metre != 1.0 {
+            test_files::measure_in_feet(&file);
+        }
+        write_kinds(&file, &result);
+        let kinds = kinds(&result);
+        let kind = |(x, y): (usize, usize)| kinds[y * yard::SIZE.0 + x];
+        let places = [
+            ("the ridge", yard::RIDGE, BUILDING_MARK),
+            ("the eaves", yard::EAVES, BUILDING_MARK),
+            ("the chimney", yard::CHIMNEY, BUILDING_MARK),
+            ("the flat roof", yard::FLAT_ROOF, BUILDING_MARK),
+            ("its rim", yard::RIM, BUILDING_MARK),
+            ("the tree at the wall", yard::TREE_AT_WALL, TREE_MARK),
+            ("the tree", yard::TREE, TREE_MARK),
+            ("the car", yard::CAR, TREE_MARK),
+            ("the pit", yard::PIT, 0.0),
+            ("the lawn", (60, 60), 0.0),
+        ];
+        for (what, place, wanted) in places {
+            assert_eq!(kind(place), wanted, "{what} in {name}");
+        }
+        // Two roofs of 10 by 10 m and 8 by 6 m, to a cell at each edge, and what grows into the tree beside the first.
+        let area = kinds.iter().filter(|kind| **kind == BUILDING_MARK).count() as f64
+            * yard::PIXEL.powi(2);
+        assert!((143.0..153.0).contains(&area), "{area} m2 in {name}");
+    }
+}
+
+#[test]
+fn buildings_stay_as_they_were_and_the_ground_beside_them_does_not_rise_to_their_roofs() {
+    let (_folder, at) = folder();
+    let (file, marks) = (at("yard.tif"), at("kinds.tif"));
+    yard::write(&file, 1.0);
+    write_kinds(&file, &marks);
+    let kinds = kinds(&marks);
+    let (surface, marked) = (Raster::open(&file).unwrap(), Raster::open(&marks).unwrap());
+    let how = BareGround {
+        keeps_buildings: true,
+        ..FILLED
+    };
+    let write = |standing, how: &BareGround, name: &str| {
+        let taken_off = write_bare_ground(&surface, standing, how, &at(name), &mut go_on);
+        (taken_off.unwrap(), heights(&at(name)))
+    };
+    let (taken_off, after) = write(Standing::Marked(&marked), &how, "marked.tif");
+    let count = |wanted: f64| kinds.iter().filter(|kind| **kind == wanted).count() as u64;
+    let expected = TakenOff {
+        pixels: count(TREE_MARK),
+        kept: count(BUILDING_MARK),
+        empty: 0,
+    };
+    assert_eq!(taken_off, expected);
+    let before = heights(&file);
+    for (index, &kind) in kinds.iter().enumerate() {
+        let (x, y) = (index % yard::SIZE.0, index / yard::SIZE.0);
+        if kind == TREE_MARK {
+            let ground = 0.04 * x as f64 * yard::PIXEL;
+            assert!(
+                (after[index] - ground).abs() < 0.3,
+                "{x}, {y}: {}",
+                after[index]
+            );
+        } else {
+            assert_eq!(before[index], after[index], "{x}, {y}");
+        }
+    }
+    let found = write(Standing::Found(GroundFilter::default()), &how, "found.tif");
+    assert!(found == (taken_off, after));
+
+    // Without the ground beneath the trees.
+    let under = Under::NoData;
+    let how = BareGround { under, ..how };
+    let (left, heights) = write(Standing::Marked(&marked), &how, "empty.tif");
+    assert_eq!(
+        (left.pixels, left.empty),
+        (expected.pixels, expected.pixels)
+    );
+    let empty = heights.iter().filter(|height| height.is_nan()).count() as u64;
+    assert_eq!(empty, expected.pixels);
+}
+
+/// A yard without trees, and one without buildings.
+#[test]
+fn buildings_can_be_kept_where_there_is_nothing_else_or_none_of_them() {
+    let (_folder, at) = folder();
+    let size = (60, 40);
+    let file = at("site.tif");
+    test_files::write_heights(&file, size, CORNER, PIXEL, |x, _| {
+        if (20..30).contains(&x) { 9.0 } else { 1.0 }
+    });
+    let surface = Raster::open(&file).unwrap();
+    for (kind, pixels, kept) in [(TREE_MARK, 400, 0), (BUILDING_MARK, 0, 400)] {
+        let (marks, result) = (
+            at(&format!("{kind}.tif")),
+            at(&format!("{kind}-result.tif")),
+        );
+        test_files::write_heights(&marks, size, CORNER, PIXEL, |x, _| {
+            if (20..30).contains(&x) {
+                kind as f32
+            } else {
+                0.0
+            }
+        });
+        let how = BareGround {
+            keeps_buildings: true,
+            ..FILLED
+        };
+        let marks = Raster::open(&marks).unwrap();
+        let taken_off = write_bare_ground(
+            &surface,
+            Standing::Marked(&marks),
+            &how,
+            &result,
+            &mut go_on,
+        );
+        let expected = TakenOff {
+            pixels,
+            kept,
+            empty: 0,
+        };
+        assert_eq!(taken_off.unwrap(), expected);
+        let highest = heights(&result).into_iter().fold(0.0, f64::max);
+        assert_eq!(highest, if kept > 0 { 9.0 } else { 1.0 });
+    }
 }

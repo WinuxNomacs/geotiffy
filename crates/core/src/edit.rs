@@ -463,13 +463,28 @@ impl Editing {
         marks: &Raster,
         on_progress: OnProgress,
     ) -> Result<Edited> {
-        self.edit_where(edit, Some(marks), on_progress)
+        self.edit_where(edit, Some((marks, &|_| true)), on_progress)
+    }
+
+    /// The same where the marks have certain values. `None` when none of them does.
+    pub(crate) fn edit_marked_as(
+        &mut self,
+        edit: &Edit,
+        marks: &Raster,
+        takes: &dyn Fn(f64) -> bool,
+        on_progress: OnProgress,
+    ) -> Result<Option<Edited>> {
+        if runs_of_marks(&self.open()?, marks, takes)?.is_empty() {
+            return Ok(None);
+        }
+        self.edit_where(edit, Some((marks, takes)), on_progress)
+            .map(Some)
     }
 
     fn edit_where(
         &mut self,
         edit: &Edit,
-        marks: Option<&Raster>,
+        marks: Option<Marks>,
         on_progress: OnProgress,
     ) -> Result<Edited> {
         let before = self.at;
@@ -489,13 +504,13 @@ impl Editing {
     fn edit_pixels(
         &mut self,
         edit: &Edit,
-        marks: Option<&Raster>,
+        marks: Option<Marks>,
         on_progress: OnProgress,
     ) -> Result<Edited> {
         self.check_is_same()?;
         let reader = Reader::new(self.open()?, &self.pieces, self.over_file());
         let (mut window, mut chosen) = match marks {
-            Some(marks) => marked(&reader.file, marks)?,
+            Some((marks, takes)) => marked(&reader.file, marks, takes)?,
             None => self.spot(&edit.spot, &reader.file)?,
         };
         let bands = self.bands(&reader.file, &edit.bands)?;
@@ -1446,7 +1461,7 @@ impl Editing {
                 return Ok((pixel, None));
             }
             Spot::Inside(cut) => cut,
-            Spot::Marked { file: marks } => return marked(file, &Raster::open(marks)?),
+            Spot::Marked { file: marks } => return marked(file, &Raster::open(marks)?, &|_| true),
             Spot::Stroke { line, crs, radius } => {
                 let is_real = |value: &f64| value.is_finite();
                 let points = line.iter().flat_map(|point| [point.0, point.1]);
@@ -1522,35 +1537,12 @@ impl Editing {
 }
 
 /// The pixels of `file` that the first band of `other` marks, read a few rows at a time, and the window around them.
-fn marked(file: &Raster, other: &Raster) -> Result<(Window, Option<Chosen>)> {
-    other.number_band(1)?;
-    let plan = crate::task::values_together(&[(file, 1), (other, 1)], true)?;
-    let values = plan.computed.as_ref().expect("they are always computed");
-    let width = plan.window.width;
-    let mut runs = Vec::new();
-    let mut y = 0;
-    values.rows(
-        &mut |_| std::ops::ControlFlow::Continue(()),
-        &mut |values, count| {
-            let pixels = width * count;
-            for row in values[pixels..2 * pixels].chunks_exact(width) {
-                let mut start = None;
-                for (x, &value) in row.iter().chain([&0.0]).enumerate() {
-                    let is_marked = value.is_finite() && value != 0.0;
-                    match (is_marked, start) {
-                        (true, None) => start = Some(x),
-                        (false, Some(first)) => {
-                            runs.push((y, first, x));
-                            start = None;
-                        }
-                        _ => {}
-                    }
-                }
-                y += 1;
-            }
-            Ok(())
-        },
-    )?;
+fn marked(
+    file: &Raster,
+    other: &Raster,
+    takes: &dyn Fn(f64) -> bool,
+) -> Result<(Window, Option<Chosen>)> {
+    let runs = runs_of_marks(file, other, takes)?;
     if runs.is_empty() {
         return Err(Error::new(format!(
             "{} marks none of the pixels",
@@ -1567,6 +1559,46 @@ fn marked(file: &Raster, other: &Raster) -> Result<(Window, Option<Chosen>)> {
         height: south - north,
     };
     Ok((window, Some(Chosen::Runs(runs))))
+}
+
+/// A raster that marks pixels, and which of its values other than 0 count.
+type Marks<'a> = (&'a Raster, &'a dyn Fn(f64) -> bool);
+
+/// The pixels of a file that another one marks, row by row: from one column up to another.
+fn runs_of_marks(
+    file: &Raster,
+    other: &Raster,
+    takes: &dyn Fn(f64) -> bool,
+) -> Result<Vec<(usize, usize, usize)>> {
+    other.number_band(1)?;
+    let plan = crate::task::values_together(&[(file, 1), (other, 1)], true)?;
+    let values = plan.computed.as_ref().expect("they are always computed");
+    let width = plan.window.width;
+    let mut runs = Vec::new();
+    let mut y = 0;
+    values.rows(
+        &mut |_| std::ops::ControlFlow::Continue(()),
+        &mut |values, count| {
+            let pixels = width * count;
+            for row in values[pixels..2 * pixels].chunks_exact(width) {
+                let mut start = None;
+                for (x, &value) in row.iter().chain([&0.0]).enumerate() {
+                    let is_marked = value.is_finite() && value != 0.0 && takes(value);
+                    match (is_marked, start) {
+                        (true, None) => start = Some(x),
+                        (false, Some(first)) => {
+                            runs.push((y, first, x));
+                            start = None;
+                        }
+                        _ => {}
+                    }
+                }
+                y += 1;
+            }
+            Ok(())
+        },
+    )?;
+    Ok(runs)
 }
 
 /// What [`Editing::around_chosen`] hands the pixels around the chosen ones to, part by part.

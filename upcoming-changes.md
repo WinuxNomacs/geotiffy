@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Nothing is built yet.
+A job in the panel "Job", beside "Measure stockpiles". Part 1 is built (2026-12-31), part 2 is under way on the branch `standing-water-2`.
 
 **Decided by the user (2026-12-31)**
 
@@ -2002,13 +2002,16 @@ the ground of the map are used as they are.
 
 **Parts**
 
-1. **Trees, buildings, and what was not seen:** the engine, the command and Python. It serves "Clean to bare ground" too.
-2. **The list of hollows,** with causes and drains, over tiles.
+1. ~~Trees and buildings~~: done on 2026-12-31. `not-ground --kinds` marks trees and buildings apart, and `ground --keep-buildings` takes off all but the buildings; the same in Python. Told by
+   smoothness alone, so no colours are needed. Code: `buildings.rs`, `ground.rs`, `bare_ground.rs` and `edit_marked_as` in the core; tests: the module `yard` in `core/tests/ground.rs`, `command_line.rs`,
+   `python/tests/test_tools.py`. On the surface of the trial: 1.7 s to mark and 5.2 s to take off, 218 m2 of buildings and 390 m2 of trees, no building changed. Bushes under 0.5 m stay, and what is filled
+   under trees shows streaks, which can hold false ponds: they count as not seen. "What was not seen" is moved to part 2, which uses it.
+2. **The list of hollows,** with causes, drains and what was not seen, over tiles.
 3. **Rain,** with soft ground.
 4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
 5. **Confirming, the report,** the guide and the README.
 
-**To settle before part 2 is built:** the tree of hollows over tiles. The paper works on one raster in memory. Either the trees of tiles are joined at their edges, as the filling is, or a layer too large is worked
+**To settle before part 3 is built** (part 2 needs each hollow full, and no tree)**:** the tree of hollows over tiles. The paper works on one raster in memory. Either the trees of tiles are joined at their edges, as the filling is, or a layer too large is worked
 on coarser and says so. Tried first on made-up ground, against a version in memory.
 
 **What can go wrong (each gets a test)**

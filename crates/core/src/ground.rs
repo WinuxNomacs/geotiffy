@@ -35,6 +35,10 @@ pub const WIDEST_IN_CELLS: usize = 200;
 /// How a cell is marked when the surface turned upside down is opened: by a disk of one cell, with this slope, as both codes do.
 const LOW_SLOPE: f64 = 5.0;
 
+/// How what stands above the ground is marked by its kind: trees and all else that is no building, and buildings.
+pub const TREE_MARK: f64 = 1.0;
+pub const BUILDING_MARK: f64 = 2.0;
+
 /// How to tell the ground from what stands on it. Lengths and heights in metres.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GroundFilter {
@@ -118,6 +122,20 @@ pub(crate) struct Judging {
 }
 
 impl Judging {
+    /// Whether it stands above the ground: lower places, such as pits, do not.
+    pub(crate) fn is_above(&self, height: f64, ground: f64, slope: f64) -> bool {
+        height * self.unit - ground > self.threshold + self.scalar * slope
+    }
+
+    /// What stands there, from how much of a building lies there, from 0 to 1. No data where nothing stands.
+    pub(crate) fn kind(&self, height: f64, ground: f64, slope: f64, building: f64) -> f64 {
+        match self.is_above(height, ground, slope) {
+            true if building >= 0.5 => BUILDING_MARK,
+            true => TREE_MARK,
+            false => f64::NAN,
+        }
+    }
+
     /// 1 where it is not ground, and no data where it is, or where something is not known.
     pub(crate) fn judge(&self, height: f64, ground: f64, slope: f64) -> f64 {
         let distance = (height * self.unit - ground).abs();
@@ -130,9 +148,7 @@ impl Judging {
 
 /// The ground on cells of a file, worked out with [`GroundFilter`].
 pub(crate) struct Provisional {
-    pub(crate) size: (usize, usize),
-    /// Of the cells, in the coordinates of the file.
-    pub(crate) transform: [f64; 6],
+    pub(crate) cells: Cells,
     /// In metres.
     pub(crate) heights: Vec<f64>,
     /// As rise over run.
@@ -151,22 +167,9 @@ impl Provisional {
         filter.check()?;
         let about = source.number_band(band)?;
         let unit = metres_of(about.height_unit())?;
-        let Some(transform) = source.transform() else {
-            return Err(Error::new(
-                "the file does not say where it lies, so nothing in it is a length on the ground",
-            ));
-        };
-        let info = source.info();
-        let (width, height) = (info.width, info.height);
-        let ground = Ground::of(source);
-        let (across, down) = ground.steps(height as f64 / 2.0, (1.0, 1.0)).lengths();
-        // So many pixels to a cell, at least one, and no more than the file has.
-        let pixels_in = |length: f64, count: usize| {
-            ((filter.cell / length).round().clamp(1.0, count as f64)) as usize
-        };
-        let (wide, high) = (pixels_in(across, width), pixels_in(down, height));
-        let size = (width.div_ceil(wide), height.div_ceil(high));
-        let cells = size.0.saturating_mul(size.1);
+        let grid = Cells::of(source, filter.cell)?;
+        let Cells { size, lengths, .. } = grid;
+        let cells = grid.count();
         if cells > MOST_CELLS {
             let larger = filter.cell * (cells as f64 / MOST_CELLS as f64).sqrt();
             return Err(Error::new(format!(
@@ -175,15 +178,14 @@ impl Provisional {
                 length_in_both(larger.ceil(), f64::ceil)
             )));
         }
-        let lengths = (wide as f64 * across, high as f64 * down);
-        let cell = (lengths.0 * lengths.1).sqrt();
+        let cell = grid.width();
         let steps = (filter.window / cell).ceil();
         if steps > WIDEST_IN_CELLS as f64 {
             return Err(Error::new(format!(
                 "the widest thing on the ground spans more than {WIDEST_IN_CELLS} cells: choose larger cells"
             )));
         }
-        let lowest = lowest_in_cells(source, band, (wide, high), size, unit, on_progress)?;
+        let lowest = grid.lowest(source, band, unit, on_progress)?;
         let all = Window {
             x: 0,
             y: 0,
@@ -218,32 +220,181 @@ impl Provisional {
         let mut heights = Vec::new();
         fill.fill(&kept, size.0, all, &mut heights);
         let slopes = slopes(&heights, size, lengths);
-        let [x, a, b, y, d, e] = transform;
-        let (wide, high) = (wide as f64, high as f64);
         Ok(Provisional {
-            size,
-            transform: [x, a * wide, b * high, y, d * wide, e * high],
+            cells: grid,
             heights,
             slopes,
             unit,
         })
     }
 
+    /// The height and the slope at a place in pixels of the file, mixed between the middles of the cells.
+    pub(crate) fn under(&self, (x, y): (f64, f64)) -> (f64, f64) {
+        let (width, height) = self.cells.size;
+        let along = |at: f64, pixels: usize, count: usize| {
+            let at = (at / pixels as f64 - 0.5).clamp(0.0, (count - 1) as f64);
+            let first = at as usize;
+            (first, (first + 1).min(count - 1), at - first as f64)
+        };
+        let (left, right, across) = along(x, self.cells.pixels.0, width);
+        let (top, bottom, down) = along(y, self.cells.pixels.1, height);
+        let mixed = |values: &[f64]| {
+            let row = |y: usize| {
+                values[y * width + left] * (1.0 - across) + values[y * width + right] * across
+            };
+            row(top) * (1.0 - down) + row(bottom) * down
+        };
+        (mixed(&self.heights), mixed(&self.slopes))
+    }
+
     /// Writes the heights and slopes as the two bands of a GeoTIFF file, in the coordinate system of `source`.
     pub(crate) fn write(&self, source: &Raster, path: &Path) -> Result<()> {
+        self.cells
+            .write(&[&self.heights, &self.slopes], source, path)
+    }
+}
+
+/// Cells of so many pixels of a file, from its top left corner.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Cells {
+    /// How many pixels a cell is wide and high.
+    pub(crate) pixels: (usize, usize),
+    pub(crate) size: (usize, usize),
+    /// How wide and how high a cell is, in metres.
+    pub(crate) lengths: (f64, f64),
+    /// Of the cells, in the coordinates of the file.
+    transform: [f64; 6],
+}
+
+impl Cells {
+    /// Cells of the nearest whole number of pixels to a width in metres.
+    fn of(source: &Raster, cell: f64) -> Result<Cells> {
+        let Some([x, a, b, y, d, e]) = source.transform() else {
+            return Err(Error::new(
+                "the file does not say where it lies, so nothing in it is a length on the ground",
+            ));
+        };
+        let info = source.info();
+        let (width, height) = (info.width, info.height);
+        let ground = Ground::of(source);
+        let (across, down) = ground.steps(height as f64 / 2.0, (1.0, 1.0)).lengths();
+        // So many pixels to a cell, at least one, and no more than the file has.
+        let pixels_in =
+            |length: f64, count: usize| ((cell / length).round().clamp(1.0, count as f64)) as usize;
+        let (wide, high) = (pixels_in(across, width), pixels_in(down, height));
+        let (across_cell, down_cell) = (wide as f64, high as f64);
+        Ok(Cells {
+            pixels: (wide, high),
+            size: (width.div_ceil(wide), height.div_ceil(high)),
+            lengths: (across_cell * across, down_cell * down),
+            transform: [
+                x,
+                a * across_cell,
+                b * down_cell,
+                y,
+                d * across_cell,
+                e * down_cell,
+            ],
+        })
+    }
+
+    /// Cells of a width, or larger ones where those would be more than [`MOST_CELLS`].
+    pub(crate) fn at_most(source: &Raster, cell: f64) -> Result<Cells> {
+        let mut cell = cell;
+        loop {
+            let cells = Cells::of(source, cell)?;
+            if cells.count() <= MOST_CELLS {
+                return Ok(cells);
+            }
+            cell = cells.width() * 1.25;
+        }
+    }
+
+    pub(crate) fn count(&self) -> usize {
+        self.size.0.saturating_mul(self.size.1)
+    }
+
+    /// The side of a square as large as one, in metres.
+    pub(crate) fn width(&self) -> f64 {
+        (self.lengths.0 * self.lengths.1).sqrt()
+    }
+
+    /// The middle of a cell, in pixels of the file.
+    pub(crate) fn middle(&self, x: usize, y: usize) -> (f64, f64) {
+        (
+            (x as f64 + 0.5) * self.pixels.0 as f64,
+            (y as f64 + 0.5) * self.pixels.1 as f64,
+        )
+    }
+
+    /// The mean height in metres in each, or not a number where no pixel has data.
+    pub(crate) fn means(
+        &self,
+        source: &Raster,
+        band: usize,
+        unit: f64,
+        on_progress: OnProgress,
+    ) -> Result<Vec<f64>> {
+        let mut means = vec![0.0; self.count()];
+        let mut counts = vec![0u32; means.len()];
+        self.gather(source, band, on_progress, &mut |cell, value| {
+            means[cell] += value * unit;
+            counts[cell] += 1;
+        })?;
+        for (mean, &count) in means.iter_mut().zip(&counts) {
+            // No data gives 0 / 0, which is not a number.
+            *mean /= f64::from(count);
+        }
+        Ok(means)
+    }
+
+    /// Hands over each value of a band with the number of its cell, a few rows at a time.
+    fn gather(
+        &self,
+        source: &Raster,
+        band: usize,
+        on_progress: OnProgress,
+        take: &mut dyn FnMut(usize, f64),
+    ) -> Result<()> {
+        let plan = values_of(source, band, &ConvertOptions::default())?;
+        let values = plan.computed.as_ref().expect("they are always computed");
+        let width = plan.window.width;
+        let mut y = 0;
+        values.rows(on_progress, &mut |rows, count| {
+            for row in rows.chunks_exact(width).take(count) {
+                let first = (y / self.pixels.1) * self.size.0;
+                for (x, &value) in row.iter().enumerate() {
+                    if value.is_finite() {
+                        take(first + x / self.pixels.0, value);
+                    }
+                }
+                y += 1;
+            }
+            Ok(())
+        })
+    }
+
+    /// Writes values for all of them as the bands of a GeoTIFF file, in the coordinate system of `source`.
+    pub(crate) fn write(&self, bands: &[&Vec<f64>], source: &Raster, path: &Path) -> Result<()> {
         engine::forget_error();
         let options =
             RasterCreationOptions::from_iter(["COMPRESS=ZSTD", "ZSTD_LEVEL=1", "BIGTIFF=IF_SAFER"]);
         let (width, height) = self.size;
         let mut dataset = DriverManager::get_driver_by_name("GTiff")?
-            .create_with_band_type_with_options::<f64, _>(path, width, height, 2, &options)
+            .create_with_band_type_with_options::<f64, _>(
+                path,
+                width,
+                height,
+                bands.len(),
+                &options,
+            )
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
         dataset.set_geo_transform(&self.transform)?;
         if let Some(crs) = &source.info().crs {
             dataset.set_spatial_ref(&crs.reference()?)?;
         }
-        for (number, values) in [(1, &self.heights), (2, &self.slopes)] {
-            let mut band = dataset.rasterband(number)?;
+        for (index, &values) in bands.iter().enumerate() {
+            let mut band = dataset.rasterband(index + 1)?;
             band.set_no_data_value(Some(f64::NAN))?;
             let mut buffer = Buffer::new(self.size, values.clone());
             band.write((0, 0), self.size, &mut buffer)?;
@@ -251,40 +402,28 @@ impl Provisional {
         dataset.close()?;
         engine::failure().map_or(Ok(()), Err)
     }
-}
 
-/// The lowest height in metres in each cell of so many pixels, or not a number where none has data.
-fn lowest_in_cells(
-    source: &Raster,
-    band: usize,
-    (wide, high): (usize, usize),
-    size: (usize, usize),
-    unit: f64,
-    on_progress: OnProgress,
-) -> Result<Vec<f64>> {
-    let plan = values_of(source, band, &ConvertOptions::default())?;
-    let values = plan.computed.as_ref().expect("they are always computed");
-    let width = plan.window.width;
-    let mut lowest = vec![f64::NAN; size.0 * size.1];
-    let mut y = 0;
-    values.rows(on_progress, &mut |rows, count| {
-        for row in rows.chunks_exact(width).take(count) {
-            let cells = &mut lowest[(y / high) * size.0..][..size.0];
-            for (x, &value) in row.iter().enumerate() {
-                let cell = &mut cells[x / wide];
-                // An empty cell is NaN.
-                if value.is_finite() && (cell.is_nan() || value * unit < *cell) {
-                    *cell = value * unit;
-                }
+    /// The lowest height in metres in each, or not a number where no pixel has data.
+    fn lowest(
+        &self,
+        source: &Raster,
+        band: usize,
+        unit: f64,
+        on_progress: OnProgress,
+    ) -> Result<Vec<f64>> {
+        let mut lowest = vec![f64::NAN; self.count()];
+        self.gather(source, band, on_progress, &mut |cell, value| {
+            let cell = &mut lowest[cell];
+            // An empty cell is NaN.
+            if cell.is_nan() || value * unit < *cell {
+                *cell = value * unit;
             }
-            y += 1;
+        })?;
+        if lowest.iter().all(|value| value.is_nan()) {
+            return Err(Error::new("it holds no data"));
         }
-        Ok(())
-    })?;
-    if lowest.iter().all(|value| value.is_nan()) {
-        return Err(Error::new("it holds no data"));
+        Ok(lowest)
     }
-    Ok(lowest)
 }
 
 /// Heights on cells, all with a value.
@@ -320,12 +459,12 @@ impl Surface {
 }
 
 /// The cells within a radius on the ground, as rows: how far each reaches to each side, from the top one to the bottom one.
-struct Disk {
+pub(crate) struct Disk {
     half_widths: Vec<usize>,
 }
 
 impl Disk {
-    fn new(radius: f64, (across, down): (f64, f64)) -> Disk {
+    pub(crate) fn new(radius: f64, (across, down): (f64, f64)) -> Disk {
         // Within a hair, so that a cell that lies just at the radius counts.
         let reach = radius * (1.0 + 1e-9);
         let rows = (reach / down).floor() as isize;
@@ -351,7 +490,12 @@ fn opened(values: &[f64], size: (usize, usize), disk: &Disk) -> Vec<f64> {
 }
 
 /// The lowest, or the highest, of the cells within the disk around each one. Cells beyond the edge do not count.
-fn spread(values: &[f64], (width, height): (usize, usize), disk: &Disk, highest: bool) -> Vec<f64> {
+pub(crate) fn spread(
+    values: &[f64],
+    (width, height): (usize, usize),
+    disk: &Disk,
+    highest: bool,
+) -> Vec<f64> {
     let mut spread = vec![0.0; values.len()];
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
     let rows = height.div_ceil(threads).max(1);
@@ -559,6 +703,20 @@ mod tests {
         for slope in slopes(&values, size, (2.0, 3.0)) {
             assert!((slope - 0.25).abs() < 1e-12, "{slope}");
         }
+    }
+
+    #[test]
+    fn a_pit_is_not_ground_but_nothing_stands_in_it() {
+        let judging = Judging {
+            threshold: 0.5,
+            scalar: 0.0,
+            unit: 1.0,
+        };
+        assert_eq!(judging.judge(1.0, 3.0, 0.0), 1.0);
+        assert!(judging.kind(1.0, 3.0, 0.0, 1.0).is_nan());
+        assert_eq!(judging.kind(5.0, 3.0, 0.0, 0.4), TREE_MARK);
+        assert_eq!(judging.kind(5.0, 3.0, 0.0, 0.5), BUILDING_MARK);
+        assert!(judging.kind(f64::NAN, 3.0, 0.0, 1.0).is_nan());
     }
 
     #[test]

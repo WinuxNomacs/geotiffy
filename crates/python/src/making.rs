@@ -367,6 +367,7 @@ pub fn not_ground(
     threshold: f64,
     scalar: f64,
     cell: f64,
+    kinds: bool,
     band: usize,
     options: Options,
     progress: Progress,
@@ -378,12 +379,17 @@ pub fn not_ground(
         scalar,
         cell,
     };
-    let task = |_: &Opened| Ok(Task::NotGround { band, filter });
+    let task = |_: &Opened| {
+        Ok(match kinds {
+            true => Task::Standing { band, filter },
+            false => Task::NotGround { band, filter },
+        })
+    };
     compute_one(py, raster, task, &result, options, progress)
 }
 
-/// What was taken off a surface: the pixels, and those of them without data now.
-type TakenOff = (u64, u64);
+/// What was taken off a surface: the pixels, those of them without data now, and those of buildings that were kept.
+type TakenOff = (u64, u64, u64);
 
 /// `marks` says what stands on the ground. Without it, that is found with `filter`: the window, the slope in percent, the threshold,
 /// the scalar and the cell. `smoothing` is that of what is filled, and nothing is filled without `fills`.
@@ -397,6 +403,7 @@ pub fn bare_ground(
     filter: (f64, f64, f64, f64, f64),
     fills: bool,
     smoothing: Option<usize>,
+    keeps_buildings: bool,
     band: usize,
     overwrite: bool,
     record: bool,
@@ -424,13 +431,14 @@ pub fn bare_ground(
                 true => Under::Filled { smoothing },
                 false => Under::NoData,
             },
+            keeps_buildings,
             overwrite,
             record,
         };
         let taken_off = job::run(progress, |on_progress| {
             write_bare_ground(&open.raster, standing, &how, &result, on_progress)
         })?;
-        Ok((taken_off.pixels, taken_off.empty))
+        Ok((taken_off.pixels, taken_off.empty, taken_off.kept))
     })?
 }
 
