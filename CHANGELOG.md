@@ -3,7 +3,7 @@
 What changed in each version of Geotiffy. The numbers follow [Semantic Versioning](https://semver.org): before 1.0, a new minor version
 (0.2.0) can change commands, their JSON, the Python interface and files that Geotiffy writes. This list then says so.
 
-## 0.2.0 - 2026-12-30
+## 0.2.0 - 2026-12-31
 
 - **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid
   of a US state plane came out 3.28 times too large. They count in feet now, the unit of the coordinate system, and the window, reports and
