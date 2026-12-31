@@ -82,6 +82,11 @@ function Get-Value([string]$key, [string]$name) {
   if ($item) { $item.GetValue($name) } else { $null }
 }
 # What has to be there for one user or for everyone, or must be gone.
+# The kinds of file that Geotiffy is offered for, as the installer's source has them.
+$kinds = [ordered]@{}
+foreach ($found in [regex]::Matches((Get-Content -Raw 'installer\geotiffy.wxs'), 'Classes\\(\.\w+)\\OpenWithProgids" Name="(geotiffy\.\w+)"')) { if ($found.Groups[1].Value -ne '.geotiffy') { $kinds[$found.Groups[1].Value] = $found.Groups[2].Value } }
+if ($kinds.Count -lt 20) { throw "only $($kinds.Count) kinds of file are in installer\geotiffy.wxs" }
+
 function Test-Installation([string]$scope, [string]$version, [bool]$withDesktop) {
   $isUser = $scope -eq 'user'
   $folder = if ($isUser) { $ofUser } else { $ofEveryone }
@@ -100,8 +105,8 @@ function Test-Installation([string]$scope, [string]$version, [bool]$withDesktop)
     Test-That 'its folder is gone' (-not (Test-Path $folder))
     Test-That 'the shortcuts are gone' (-not (Test-Path $start) -and -not (Test-Path $desktop))
     Test-That 'it is no longer in the PATH' ($inPath -eq 0)
-    $left = foreach ($key in "$classes\geotiffy.Project", "$classes\geotiffy.GeoTIFF", "$root\Software\geotiffy") { if (Test-Path -LiteralPath "Registry::$key") { $key } }
-    foreach ($ending in '.tif', '.tiff') { if ($null -ne (Get-Value "$classes\$ending\OpenWithProgids" 'geotiffy.GeoTIFF')) { $left = @($left) + $ending } }
+    $left = foreach ($key in @("$root\Software\geotiffy") + (@('geotiffy.Project') + $kinds.Values | Select-Object -Unique | ForEach-Object { "$classes\$_" })) { if (Test-Path -LiteralPath "Registry::$key") { $key } }
+    foreach ($ending in $kinds.Keys) { if ($null -ne (Get-Value "$classes\$ending\OpenWithProgids" $kinds[$ending])) { $left = @($left) + $ending } }
     if ($null -ne (Get-Value "$root\Software\RegisteredApplications" 'geotiffy')) { $left = @($left) + 'RegisteredApplications' }
     if ((Get-Value "$classes\.geotiffy" '') -eq 'geotiffy.Project') { $left = @($left) + '.geotiffy' }
     Test-That "nothing is left in the registry $left" (-not $left)
@@ -116,11 +121,25 @@ function Test-Installation([string]$scope, [string]$version, [bool]$withDesktop)
   Test-That 'it is in the PATH once' ($inPath -eq 1)
   Test-That 'projects belong to it' ((Get-Value "$classes\.geotiffy" '') -eq 'geotiffy.Project')
   Test-That 'projects open with it' ((Get-Value "$classes\geotiffy.Project\shell\open\command" '') -eq "`"$program`" `"%1`"")
-  foreach ($ending in '.tif', '.tiff') { Test-That "it is offered for $ending" ($null -ne (Get-Value "$classes\$ending\OpenWithProgids" 'geotiffy.GeoTIFF')) }
-  Test-That 'it does not take GeoTIFF files over' ((Get-Value "$classes\.tif" '') -ne 'geotiffy.GeoTIFF')
+  $without = @($kinds.Keys | Where-Object { $null -eq (Get-Value "$classes\$_\OpenWithProgids" $kinds[$_]) -or (Get-Value "$root\Software\geotiffy\Capabilities\FileAssociations" $_) -ne $kinds[$_] })
+  Test-That "it is offered for all $($kinds.Count) kinds of file $without" (-not $without)
+  Test-That 'it takes no file over' (-not @($kinds.Keys | Where-Object { (Get-Value "$classes\$_" '') -eq $kinds[$_] }))
+  # No other program is there for these, so a double-click leads to it.
+  foreach ($ending in '.gpkg', '.ovr') { Test-That "$ending opens with it" ([Opens]::With($ending) -eq $program) }
   Test-That 'it is among the default apps' ((Get-Value "$root\Software\RegisteredApplications" 'geotiffy') -eq 'Software\geotiffy\Capabilities')
 }
 
+Add-Type @'
+using System.Text; using System.Runtime.InteropServices;
+public static class Opens {
+  [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int AssocQueryString(int flags, int what, string ending, string verb, StringBuilder found, ref uint length);
+  // The program that a double-click starts for files that end so.
+  public static string With(string ending) {
+    var length = 1024u; var found = new StringBuilder(1024);
+    return AssocQueryString(0, 2, ending, null, found, ref length) == 0 ? found.ToString() : "";
+  }
+}
+'@
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
