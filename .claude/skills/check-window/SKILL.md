@@ -93,6 +93,10 @@ brown lines every 10 over the grey hills at 1:95000, the heavier ones every 50 w
 "Lines alone" (`contours-alone.png`: the same lines and heights over the grid, the hills gone), and goes three steps closer
 (`contours-closer.png`: about 1:12000, lines every 2 with heights every 10, no seam where tiles meet). Expect "every shown: True" and
 "exit code 0x0".
+After a change to water, `water.ps1` (same arguments, best on a large file, with `-X` and `-Y` inside a dark hollow) fills a hollow (`water.png`: a line around the
+water, or a ring where it is too small to see), zooms to it (`water-near.png`), shows it in 3D (`water-3d.png`), and asks where water flows: `flow-ring.png` has the
+ring with how far it has come, unless the file is so small that it was done by then, and `flow.png` the way.
+
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
 After a change to how the window closes, or to the version of eframe or winit, also ask it to close as an installer does. Expect

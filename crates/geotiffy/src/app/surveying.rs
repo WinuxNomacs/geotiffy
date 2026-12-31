@@ -22,7 +22,7 @@ use super::saving::Reporting;
 use super::sizes::{self, Differences, Typed, metres_of, rounded};
 use super::sources::Source;
 use super::styling::choice;
-use super::summing::{Subject, note_feet};
+use super::summing::{Subject, note_heights};
 use super::view::Placing;
 
 /// The most points drawn on the map: the others are left out, evenly.
@@ -343,7 +343,7 @@ impl Surveying {
             return;
         };
         self.show_allowed(ui, subject);
-        note_feet(ui, subject);
+        note_heights(ui, subject);
         let asked = self.check(ui.ctx(), subject, layer, map);
         self.show_outcome(ui, &asked, actions);
     }

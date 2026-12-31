@@ -8,4 +8,4 @@ Icon=geotiffy
 Terminal=false
 Categories=Science;Geoscience;
 Keywords=GIS;map;raster;elevation;orthophoto;
-MimeType=image/tiff;application/x-geotiffy;
+MimeType=image/tiff;application/x-geotiff-overviews;application/geopackage+sqlite3;application/vnd.shp;application/geo+json;application/geo+json-seq;application/vnd.google-earth.kml+xml;application/vnd.google-earth.kmz;application/gpx+xml;image/vnd.dxf;application/x-mbtiles;application/x-srtm-heights;application/x-ascii-grid;application/x-xyz-grid;image/jp2;image/jpx;image/x-jp2-codestream;image/jxl;image/png;image/jpeg;image/webp;text/csv;application/x-geotiffy;

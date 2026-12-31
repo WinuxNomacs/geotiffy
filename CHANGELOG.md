@@ -3,6 +3,17 @@
 What changed in each version of Geotiffy. The numbers follow [Semantic Versioning](https://semver.org): before 1.0, a new minor version
 (0.2.0) can change commands, their JSON, the Python interface and files that Geotiffy writes. This list then says so.
 
+## Unreleased
+
+- **Installers offer Geotiffy for every kind of file it opens,** and not for GeoTIFFs only: GeoPackages, Shapefiles, KML and KMZ, overviews (`.ovr`), pictures,
+  tables and the others. Left out are `.json`, `.txt` and `.img`, which mostly belong to other programs. A program that you chose for a kind stays.
+- **"Fill with water" shows where the water is:** a line marks its shore, the blues are stronger, and beside the click stand the height of the water and
+  its depth there. Water too small to see at the scale of the map has a ring around it, and "Zoom to the water" shows it whole. Heights have as many decimals as
+  the water is shallow, and the slider reaches as high above the spill as the hollow is deep.
+- **"Water flow" keeps up with the pointer.** On large layers it measured the same hollows again for every place. A ring turns at the pointer while something is
+  still worked out, and says how far the first working out of a layer has come.
+- **The water tools warn on a layer with three or more bands,** such as an orthophoto or a multispectral image, whose values are probably no heights.
+
 ## 0.2.0 - 2026-12-31
 
 - **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid

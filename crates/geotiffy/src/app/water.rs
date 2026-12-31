@@ -3,15 +3,18 @@
 
 use std::sync::Arc;
 
-use eframe::egui::Color32;
+use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke};
 use geotiffy_core::{
-    Corner3d, Crs, DepthGrid, Filling, PlacedRaster, PointShape, Ramp, Raster, Shapes3d, Water,
+    Area, Corner3d, Crs, DepthGrid, Filling, Measures, PlacedRaster, PointShape, Raster, Shapes3d,
+    Water,
 };
 
 use super::files::InUse;
 use super::jobs::Progress;
-use super::overlay::{Grid, Overlay};
+use super::overlay::{self, Grid, Overlay};
+use super::sizes::{Differences, decimals};
 use super::sources::Source;
+use super::view::Placing;
 
 /// The most cells of the picture over the map along a side, and of the surface in 3D.
 const PICTURE: usize = 1024;
@@ -19,6 +22,11 @@ const SURFACE: usize = 256;
 /// How much the water hides of what lies below it: on the map, and in 3D.
 const ON_MAP: u8 = 190;
 const IN_3D: u8 = 150;
+const SHORE: Color32 = Color32::from_rgb(5, 25, 90);
+/// Water smaller than this in the window, in points, gets a ring around it, or nobody would find it.
+const EASY_TO_SEE: f32 = 16.0;
+/// The most lines that the shore is drawn of. That of water in very many small pieces is painted into the picture.
+const MOST_SHORE: usize = 20_000;
 
 /// What the water is worked out from.
 #[derive(Clone, PartialEq)]
@@ -40,10 +48,70 @@ pub struct Filled {
     pub drawn: Option<Drawn>,
 }
 
+impl Filled {
+    /// Beside the place on the map: the height of the water, and how deep it is there.
+    pub fn label(&self, measures: Measures) -> String {
+        let water = &self.water;
+        let differences = Differences::new(measures, water.unit.as_deref(), water.in_metres);
+        let places = decimals(water.spill.height - water.bottom_height);
+        let unit = (water.unit.as_ref())
+            .map(|unit| format!(" {unit}"))
+            .unwrap_or_default();
+        let level = format!("Water at {:.places$}{unit}", water.level);
+        let depth = water.level - water.clicked;
+        match depth > 0.0 {
+            true => {
+                let depth = format!("{:.places$}", differences.of(depth));
+                format!("{level}\n{} deep here", differences.shown.after(&depth))
+            }
+            false => format!("{level}\nDry here"),
+        }
+    }
+}
+
 /// The water as the map and the 3D view draw it.
 pub struct Drawn {
     pub picture: Overlay,
+    /// Where the water ends, on the map. Empty when the picture has it.
+    shore: Vec<[(f64, f64); 2]>,
+    /// Around all of the water, on the map.
+    pub area: Option<Area>,
     pub surface: Arc<Shapes3d>,
+}
+
+impl Drawn {
+    #[cfg(test)]
+    pub fn shore(&self) -> &[[(f64, f64); 2]] {
+        &self.shore
+    }
+
+    /// Over the map, or over the ground in 3D.
+    pub fn draw_shore(&self, painter: &Painter, window: Rect, placing: &Placing) {
+        overlay::draw_outline(painter, window, placing, &self.shore, SHORE);
+        if let Some((middle, radius)) = self.ring(window, placing)
+            && window.contains(middle)
+        {
+            for (width, colour) in [(5.0, Color32::WHITE), (2.5, SHORE)] {
+                painter.circle_stroke(middle, radius, Stroke::new(width, colour));
+            }
+        }
+    }
+
+    /// The ring around water that is too small to see at the scale of the window: its middle and radius.
+    pub fn ring(&self, window: Rect, placing: &Placing) -> Option<(Pos2, f32)> {
+        let area = self.area.as_ref()?;
+        let corners = [
+            (area.west, area.south),
+            (area.west, area.north),
+            (area.east, area.south),
+            (area.east, area.north),
+        ];
+        let corners: Option<Vec<Pos2>> = (corners.into_iter())
+            .map(|corner| placing.to_window(window, corner))
+            .collect();
+        let around = Rect::from_points(&corners?);
+        (around.size().max_elem() < EASY_TO_SEE).then(|| (around.center(), EASY_TO_SEE))
+    }
 }
 
 /// Works the water out. `None` when it was stopped.
@@ -81,17 +149,31 @@ fn draw(water: &Water, map: Option<&Crs>) -> Result<Option<Drawn>, String> {
         return Ok(None);
     };
     let deepest = water.deepest;
-    let pixels = fine.depths.iter().map(|&depth| match depth.is_nan() {
-        true => Color32::TRANSPARENT,
-        false => {
-            let [red, green, blue] = blue(f64::from(depth), deepest);
-            Color32::from_rgba_unmultiplied(red, green, blue, ON_MAP)
-        }
-    });
+    let wet: Vec<bool> = fine.depths.iter().map(|depth| !depth.is_nan()).collect();
+    let mut shore = overlay::outline(&grid(&fine), &wet, map)?;
+    let area = Area::around(shore.iter().flatten().copied());
+    let is_painted = shore.len() > MOST_SHORE;
+    if is_painted {
+        shore.clear();
+    }
+    let pixels = fine
+        .depths
+        .iter()
+        .enumerate()
+        .map(|(index, &depth)| match depth.is_nan() {
+            true => Color32::TRANSPARENT,
+            false if is_painted && is_at_shore(&wet, fine.width, index) => SHORE,
+            false => {
+                let [red, green, blue] = blue(f64::from(depth), deepest);
+                Color32::from_rgba_unmultiplied(red, green, blue, ON_MAP)
+            }
+        });
     let picture = Overlay::new("water", &grid(&fine), pixels.collect(), map)?;
     let surface = surface(&coarse, water.level, deepest, map)?;
     Ok(Some(Drawn {
         picture,
+        shore,
+        area,
         surface: Arc::new(surface),
     }))
 }
@@ -105,13 +187,29 @@ fn grid(depths: &DepthGrid) -> Grid<'_> {
     }
 }
 
-/// Light where the water is shallow, dark where it is deep, in the blues of Davos.
+/// Whether a cell with water lies beside one without, or at the edge of the picture.
+fn is_at_shore(wet: &[bool], width: usize, index: usize) -> bool {
+    let (column, row) = (index % width, index / width);
+    column == 0
+        || row == 0
+        || column == width - 1
+        || index + width >= wet.len()
+        || [index - 1, index + 1, index - width, index + width]
+            .iter()
+            .any(|&beside| !wet[beside])
+}
+
+/// Light where the water is shallow, dark where it is deep, and blue everywhere, so that it stands out from grey and pale maps.
 fn blue(depth: f64, deepest: f64) -> [u8; 3] {
     let share = match deepest > 0.0 {
         true => (depth / deepest).clamp(0.0, 1.0),
         false => 0.0,
     };
-    Ramp::Davos.colours()[(225.0 - share * 195.0).round() as usize]
+    let (shallow, deep) = ([80.0, 190.0, 255.0], [10.0, 50.0, 150.0]);
+    std::array::from_fn(|part| {
+        let (from, to): (f64, f64) = (shallow[part], deep[part]);
+        (from + (to - from) * share).round() as u8
+    })
 }
 
 /// A flat surface at the level of the water over the cells where it stands, which lets what lies below show through.

@@ -909,7 +909,22 @@ fn hollows_whole(memory: &Memory, way: &[usize], least: f64) -> Vec<((usize, usi
 }
 
 fn check_downhill(heights: &[f64], width: usize, tile: (usize, usize), kept: usize, least: f64) {
-    let (field, memory) = field_in(heights, width, tile, kept);
+    let (mut field, memory) = field_in(heights, width, tile, kept);
+    // Once with every hollow measured anew, and once with each kept from the first way that meets it.
+    for large in [usize::MAX, 1] {
+        field.large = large;
+        check_ways(&field, &memory, heights, width, tile, least);
+    }
+}
+
+fn check_ways(
+    field: &FlowField,
+    memory: &Memory,
+    heights: &[f64],
+    width: usize,
+    tile: (usize, usize),
+    least: f64,
+) {
     let height = heights.len() / width;
     let height_at = |(x, y): (usize, usize)| Ok(heights[y * width + x]);
     for start in 0..heights.len() {
@@ -966,7 +981,7 @@ fn check_downhill(heights: &[f64], width: usize, tile: (usize, usize), kept: usi
             }
         );
         assert_eq!(found.drop(), heights[start] - heights[end]);
-        let expected = hollows_whole(&memory, &way, least);
+        let expected = hollows_whole(memory, &way, least);
         assert_eq!(
             found.hollows.len(),
             expected.len(),

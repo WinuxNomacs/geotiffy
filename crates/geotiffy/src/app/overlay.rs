@@ -3,10 +3,12 @@
 
 use std::sync::{Arc, OnceLock};
 
-use eframe::egui::{self, Color32, ColorImage, Mesh, Rect, TextureHandle, TextureOptions, pos2};
+use eframe::egui::{
+    self, Color32, ColorImage, Mesh, Pos2, Rect, Stroke, TextureHandle, TextureOptions, pos2,
+};
 use geotiffy_core::{Crs, convert_points};
 
-use super::view::View;
+use super::view::{Placing, View};
 
 /// The most pieces of the net that bends a picture onto the map along a side.
 const NET: usize = 32;
@@ -135,5 +137,79 @@ impl Overlay {
             }
         }
         painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
+/// The edges between the cells of a grid that are in, row by row, and those around them, joined along rows and columns, on
+/// the map.
+pub fn outline(
+    grid: &Grid,
+    cells: &[bool],
+    map: Option<&Crs>,
+) -> Result<Vec<[(f64, f64); 2]>, String> {
+    let (width, height) = (grid.width, grid.height);
+    let is_in = |column: isize, row: isize| {
+        (0..width as isize).contains(&column)
+            && (0..height as isize).contains(&row)
+            && cells[row as usize * width + column as usize]
+    };
+    let mut edges: Vec<[(f64, f64); 2]> = Vec::new();
+    // Along the top of each row, and then along the left of each column, from one corner of a cell to the next.
+    for row in 0..=height as isize {
+        let mut from = None;
+        for column in 0..=width as isize {
+            let is_edge = column < width as isize && is_in(column, row) != is_in(column, row - 1);
+            match (is_edge, from) {
+                (true, None) => from = Some(column),
+                (false, Some(start)) => {
+                    edges.push([(start as f64, row as f64), (column as f64, row as f64)]);
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    for column in 0..=width as isize {
+        let mut from = None;
+        for row in 0..=height as isize {
+            let is_edge = row < height as isize && is_in(column, row) != is_in(column - 1, row);
+            match (is_edge, from) {
+                (true, None) => from = Some(row),
+                (false, Some(start)) => {
+                    edges.push([(column as f64, start as f64), (column as f64, row as f64)]);
+                    from = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    let ends: Vec<(f64, f64)> = edges.iter().flatten().copied().collect();
+    let placed = grid.on_map(ends, map)?;
+    Ok((placed.chunks(2))
+        .filter_map(|ends| Some([ends[0]?, ends[1]?]))
+        .collect())
+}
+
+/// Draws such edges over the map, or over the ground in 3D, in a colour on white.
+pub fn draw_outline(
+    painter: &egui::Painter,
+    window: Rect,
+    placing: &Placing,
+    outline: &[[(f64, f64); 2]],
+    colour: Color32,
+) {
+    let pieces: Vec<[Pos2; 2]> = (outline.iter())
+        .filter_map(|[from, to]| {
+            Some([
+                placing.to_window(window, *from)?,
+                placing.to_window(window, *to)?,
+            ])
+        })
+        .filter(|[from, to]| window.intersects(Rect::from_two_pos(*from, *to).expand(4.0)))
+        .collect();
+    for (width, colour) in [(4.0, Color32::WHITE), (2.0, colour)] {
+        for piece in &pieces {
+            painter.line_segment(*piece, Stroke::new(width, colour));
+        }
     }
 }

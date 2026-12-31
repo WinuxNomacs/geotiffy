@@ -78,7 +78,8 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\.geotiffy" Value="geotiffy.Project" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.geotiffy\OpenWithProgids" Name="geotiffy.Project" Value="" />
 
-        <!-- GeoTIFF files stay with the program that opens them now. Geotiffy is offered for them. -->
+        <!-- All other files stay with the program that opens them now, and Geotiffy is offered for them. `file_types.rs` in the
+             program's tests checks that every kind that it opens is here. Not .json, .txt and .img: they mostly belong to others. -->
         <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.GeoTIFF">
           <RegistryValue Value="GeoTIFF file" />
           <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
@@ -86,6 +87,87 @@
         </RegistryKey>
         <RegistryValue Root="HKMU" Key="Software\Classes\.tif\OpenWithProgids" Name="geotiffy.GeoTIFF" Value="" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.tiff\OpenWithProgids" Name="geotiffy.GeoTIFF" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.Overviews">
+          <RegistryValue Value="GeoTIFF overviews" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.ovr\OpenWithProgids" Name="geotiffy.Overviews" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.GeoPackage">
+          <RegistryValue Value="GeoPackage" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gpkg\OpenWithProgids" Name="geotiffy.GeoPackage" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.Shapefile">
+          <RegistryValue Value="Shapefile" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.shp\OpenWithProgids" Name="geotiffy.Shapefile" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.GeoJSON">
+          <RegistryValue Value="GeoJSON file" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.geojson\OpenWithProgids" Name="geotiffy.GeoJSON" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.geojsonl\OpenWithProgids" Name="geotiffy.GeoJSON" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.geojsons\OpenWithProgids" Name="geotiffy.GeoJSON" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.ndjson\OpenWithProgids" Name="geotiffy.GeoJSON" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.KML">
+          <RegistryValue Value="KML file" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.kml\OpenWithProgids" Name="geotiffy.KML" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.kmz\OpenWithProgids" Name="geotiffy.KML" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.GPX">
+          <RegistryValue Value="GPX file" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.gpx\OpenWithProgids" Name="geotiffy.GPX" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.DXF">
+          <RegistryValue Value="DXF drawing" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.dxf\OpenWithProgids" Name="geotiffy.DXF" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.MapTiles">
+          <RegistryValue Value="Map tiles" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.mbtiles\OpenWithProgids" Name="geotiffy.MapTiles" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.Heights">
+          <RegistryValue Value="Heights on a grid" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.hgt\OpenWithProgids" Name="geotiffy.Heights" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.asc\OpenWithProgids" Name="geotiffy.Heights" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.xyz\OpenWithProgids" Name="geotiffy.Heights" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.Picture">
+          <RegistryValue Value="Picture" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jp2\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.j2k\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jpx\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.j2c\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jpc\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jxl\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.png\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jpg\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jpeg\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.webp\OpenWithProgids" Name="geotiffy.Picture" Value="" />
+        <RegistryKey Root="HKMU" Key="Software\Classes\geotiffy.Table">
+          <RegistryValue Value="Table of points" />
+          <RegistryValue Key="DefaultIcon" Value="&quot;[#geotiffy.exe]&quot;,0" />
+          <RegistryValue Key="shell\open\command" Value="&quot;[#geotiffy.exe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <RegistryValue Root="HKMU" Key="Software\Classes\.csv\OpenWithProgids" Name="geotiffy.Table" Value="" />
 
         <!-- For "Default apps" in the settings of Windows. -->
         <RegistryKey Root="HKMU" Key="Software\geotiffy\Capabilities">
@@ -94,6 +176,32 @@
           <RegistryValue Key="FileAssociations" Name=".geotiffy" Value="geotiffy.Project" />
           <RegistryValue Key="FileAssociations" Name=".tif" Value="geotiffy.GeoTIFF" />
           <RegistryValue Key="FileAssociations" Name=".tiff" Value="geotiffy.GeoTIFF" />
+          <RegistryValue Key="FileAssociations" Name=".ovr" Value="geotiffy.Overviews" />
+          <RegistryValue Key="FileAssociations" Name=".gpkg" Value="geotiffy.GeoPackage" />
+          <RegistryValue Key="FileAssociations" Name=".shp" Value="geotiffy.Shapefile" />
+          <RegistryValue Key="FileAssociations" Name=".geojson" Value="geotiffy.GeoJSON" />
+          <RegistryValue Key="FileAssociations" Name=".geojsonl" Value="geotiffy.GeoJSON" />
+          <RegistryValue Key="FileAssociations" Name=".geojsons" Value="geotiffy.GeoJSON" />
+          <RegistryValue Key="FileAssociations" Name=".ndjson" Value="geotiffy.GeoJSON" />
+          <RegistryValue Key="FileAssociations" Name=".kml" Value="geotiffy.KML" />
+          <RegistryValue Key="FileAssociations" Name=".kmz" Value="geotiffy.KML" />
+          <RegistryValue Key="FileAssociations" Name=".gpx" Value="geotiffy.GPX" />
+          <RegistryValue Key="FileAssociations" Name=".dxf" Value="geotiffy.DXF" />
+          <RegistryValue Key="FileAssociations" Name=".mbtiles" Value="geotiffy.MapTiles" />
+          <RegistryValue Key="FileAssociations" Name=".hgt" Value="geotiffy.Heights" />
+          <RegistryValue Key="FileAssociations" Name=".asc" Value="geotiffy.Heights" />
+          <RegistryValue Key="FileAssociations" Name=".xyz" Value="geotiffy.Heights" />
+          <RegistryValue Key="FileAssociations" Name=".jp2" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".j2k" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".jpx" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".j2c" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".jpc" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".jxl" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".png" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".jpg" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".jpeg" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".webp" Value="geotiffy.Picture" />
+          <RegistryValue Key="FileAssociations" Name=".csv" Value="geotiffy.Table" />
         </RegistryKey>
         <RegistryValue Root="HKMU" Key="Software\RegisteredApplications" Name="geotiffy" Value="Software\geotiffy\Capabilities" />
       </Component>

@@ -365,6 +365,9 @@ fn version() -> String {
 }
 
 #[cfg(test)]
+mod file_types;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

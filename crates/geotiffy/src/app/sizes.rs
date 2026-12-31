@@ -170,6 +170,17 @@ impl Differences {
     }
 }
 
+/// How many decimals show a difference of heights: two for one of a tenth or more, and for a smaller one as many as show two of
+/// its digits.
+pub fn decimals(difference: f64) -> usize {
+    match difference.abs() {
+        size if size.is_finite() && size > 0.0 => {
+            (1.0 - size.log10().floor()).clamp(2.0, 8.0) as usize
+        }
+        _ => 2,
+    }
+}
+
 /// To so many decimals, without the zeros at its end.
 pub fn rounded(value: f64, decimals: usize) -> String {
     let rounded: f64 = format!("{value:.decimals$}").parse().unwrap_or(value);

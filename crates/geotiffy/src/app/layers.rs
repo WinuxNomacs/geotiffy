@@ -88,6 +88,8 @@ pub enum Action {
     EditFeatures(LayerId, FeatureStep),
     /// Shows the selected features of a layer whole.
     ZoomToSelected(LayerId),
+    /// Shows the water of the tool "Fill with water" whole.
+    ZoomToWater,
     /// Asks where to save the features of a layer as a new file: all, or only the selected ones.
     SaveFeatures(LayerId, bool),
     /// Asks for a table to join features to by a column, for the shape tools.

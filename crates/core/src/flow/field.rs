@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use gdal::DriverManager;
 use gdal::raster::{Buffer, RasterCreationOptions};
@@ -36,6 +37,9 @@ const READ_AT_ONCE: usize = 16;
 /// The most cells of hollows that measuring the way of water reaches, all together. Past it, a hollow is at least as deep and
 /// as large as found.
 const MOST_MEASURED: usize = 40_000_000;
+/// From so many cells on, a hollow that was measured is kept, and the most bytes that those kept take.
+const LARGE: usize = 50_000;
+const MOST_KNOWN: usize = 64 * 1024 * 1024;
 /// The farthest that a place is moved onto a stream, in pixels.
 pub const MOST_SNAP: usize = 1000;
 
@@ -58,6 +62,10 @@ pub struct FlowField {
     transform: Affine,
     crs: Option<Crs>,
     flow: Flow,
+    /// The large hollows measured so far, the oldest first.
+    known: Mutex<VecDeque<Known>>,
+    /// From so many cells on, a hollow is kept.
+    pub(super) large: usize,
 }
 
 /// The way that water takes from a place, to where it leaves the layer.
@@ -409,14 +417,17 @@ struct Read {
 /// The tiles that a question reads, a few kept at a time.
 struct Reader<'a> {
     field: &'a FlowField,
+    /// Whether the area drained is read too.
+    with_drained: bool,
     tiles: HashMap<usize, Read>,
     first_read: VecDeque<usize>,
 }
 
 impl<'a> Reader<'a> {
-    fn new(field: &'a FlowField) -> Self {
+    fn new(field: &'a FlowField, with_drained: bool) -> Self {
         Reader {
             field,
+            with_drained,
             tiles: HashMap::new(),
             first_read: VecDeque::new(),
         }
@@ -433,7 +444,10 @@ impl<'a> Reader<'a> {
             let read = Read {
                 window: self.field.layout.window(tile),
                 directions: kept.read(tile * PARTS + DIRECTIONS)?,
-                drained: store::floats(&kept.read(tile * PARTS + DRAINED)?),
+                drained: match self.with_drained {
+                    true => store::floats(&kept.read(tile * PARTS + DRAINED)?),
+                    false => Vec::new(),
+                },
                 depths: store::floats(&kept.read(tile * PARTS + DEPTHS)?),
             };
             self.tiles.insert(tile, read);
@@ -442,25 +456,45 @@ impl<'a> Reader<'a> {
         Ok(&self.tiles[&tile])
     }
 
-    /// The direction, the area drained and the depth that filling adds of a cell of the layer.
+    /// The direction, the area drained, where it is read, and the depth that filling adds of a cell of the layer.
     fn cell(&mut self, (x, y): (usize, usize)) -> Result<(u8, f32, f32)> {
         let (tile, x, y) = self.field.layout.find((x, y));
         let read = self.tile(tile)?;
         let index = y * read.window.width + x;
         Ok((
             read.directions[index],
-            read.drained[index],
+            read.drained.get(index).copied().unwrap_or(f32::NAN),
             read.depths[index],
         ))
     }
 }
 
 /// A hollow as measured from where the way of water enters it.
+#[derive(Clone, Copy)]
 struct Measured {
     deepest: (usize, usize),
     depth: f64,
     area: f64,
     is_whole: bool,
+}
+
+/// A hollow with its cells: a bit for each cell of the tiles it reaches into.
+struct Known {
+    tiles: HashMap<usize, Vec<u64>>,
+    cells: usize,
+    measured: Measured,
+}
+
+impl Known {
+    fn holds(&self, layout: &Layout, cell: (usize, usize)) -> bool {
+        let (tile, x, y) = layout.find(cell);
+        let index = y * layout.window(tile).width + x;
+        (self.tiles.get(&tile)).is_some_and(|bits| bits[index / 64] >> (index % 64) & 1 == 1)
+    }
+
+    fn bytes(&self) -> usize {
+        self.tiles.values().map(|bits| bits.len() * 8).sum()
+    }
 }
 
 impl FlowField {
@@ -514,6 +548,8 @@ impl FlowField {
                 in_metres: measures_in_metres,
                 ..flow
             },
+            known: Mutex::default(),
+            large: LARGE,
         })
     }
 
@@ -603,7 +639,7 @@ impl FlowField {
                 "the least depth of a hollow must be a number, 0 or more",
             ));
         }
-        let mut reader = Reader::new(self);
+        let mut reader = Reader::new(self, false);
         let (width, height) = (self.layout.width, self.layout.height);
         let mut cells = Vec::new();
         let mut depths = Vec::new();
@@ -693,7 +729,7 @@ impl FlowField {
     }
 
     /// The hollow that a cell raised by filling lies in: all such cells next to each other, corners included. `left` is how
-    /// many more cells may be reached.
+    /// many more cells may be reached. Large ones are measured once and kept, since the ways from many places meet in them.
     fn measure(
         &self,
         reader: &mut Reader,
@@ -701,61 +737,140 @@ impl FlowField {
         left: &mut usize,
         on_progress: OnProgress,
     ) -> Result<Measured> {
-        let mut seen: HashMap<usize, Vec<u64>> = HashMap::new();
-        let mut is_new = |(x, y): (usize, usize)| {
-            let (tile, x, y) = self.layout.find((x, y));
-            let window = self.layout.window(tile);
-            let bits = seen
-                .entry(tile)
-                .or_insert_with(|| vec![0; (window.width * window.height).div_ceil(64)]);
-            let index = y * window.width + x;
-            let (word, bit) = (index / 64, 1u64 << (index % 64));
-            let new = bits[word] & bit == 0;
-            bits[word] |= bit;
-            new
-        };
-        is_new(from);
-        let mut waiting = vec![from];
+        let known = |known: &Known| known.cells <= *left && known.holds(&self.layout, from);
+        {
+            let kept = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(known) = kept.iter().find(|it| known(it)) {
+                *left -= known.cells;
+                return Ok(known.measured);
+            }
+        }
+        let found = self.reach(reader, from, left, on_progress)?;
+        let measured = found.measured;
+        if measured.is_whole && found.cells >= self.large {
+            let mut kept = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+            kept.push_back(found);
+            while kept.iter().map(Known::bytes).sum::<usize>() > MOST_KNOWN && kept.len() > 1 {
+                kept.pop_front();
+            }
+        }
+        Ok(measured)
+    }
+
+    /// Measures the hollow around a cell, tile by tile: what it reaches in the others waits until it is their turn.
+    fn reach(
+        &self,
+        reader: &mut Reader,
+        from: (usize, usize),
+        left: &mut usize,
+        on_progress: OnProgress,
+    ) -> Result<Known> {
         let mut measured = Measured {
             deepest: from,
             depth: 0.0,
             area: 0.0,
             is_whole: true,
         };
-        let mut area = Vec::new();
-        let mut reached = 0usize;
-        while let Some(cell) = waiting.pop() {
-            if *left == 0 {
-                measured.is_whole = false;
+        let mut cells = 0usize;
+        let mut tiles: HashMap<usize, Vec<u64>> = HashMap::new();
+        let (first, x, y) = self.layout.find(from);
+        let mut waiting: HashMap<usize, Vec<(usize, usize)>> =
+            HashMap::from([(first, vec![(x, y)])]);
+        while let Some(tile) = waiting.keys().next().copied() {
+            let arrived = waiting.remove(&tile).unwrap_or_default();
+            let read = reader.tile(tile)?;
+            let (width, height) = (read.window.width, read.window.height);
+            let bits = tiles
+                .entry(tile)
+                .or_insert_with(|| vec![0; (width * height).div_ceil(64)]);
+            // Whether water stands on a cell that was not reached before, which it then is.
+            let is_new = |bits: &mut [u64], index: usize| {
+                let (word, bit) = (index / 64, 1u64 << (index % 64));
+                let is_new = read.depths[index] > 0.0 && bits[word] & bit == 0;
+                if is_new {
+                    bits[word] |= bit;
+                }
+                is_new
+            };
+            let mut inside: Vec<usize> = (arrived.into_iter())
+                .map(|(x, y)| y * width + x)
+                .filter(|&index| is_new(bits, index))
+                .collect();
+            while let Some(index) = inside.pop() {
+                if *left == 0 {
+                    // Only what was looked at counts.
+                    inside.push(index);
+                    for index in inside.drain(..) {
+                        bits[index / 64] &= !(1 << (index % 64));
+                    }
+                    measured.is_whole = false;
+                    break;
+                }
+                *left -= 1;
+                cells += 1;
+                if cells.is_multiple_of(1 << 20) {
+                    let done = cells.min(MOST_MEASURED - 1);
+                    report(&mut *on_progress, done, MOST_MEASURED)?;
+                }
+                let (x, y) = (index % width, index / width);
+                let depth = f64::from(read.depths[index]);
+                let cell = (read.window.x + x, read.window.y + y);
+                // Of places as deep, always the same one, wherever the way comes in.
+                let is_before = (cell.1, cell.0) < (measured.deepest.1, measured.deepest.0);
+                if depth > measured.depth || depth == measured.depth && is_before {
+                    (measured.deepest, measured.depth) = (cell, depth);
+                }
+                for (right, down) in AROUND {
+                    let next = (x.wrapping_add_signed(right), y.wrapping_add_signed(down));
+                    if next.0 < width && next.1 < height {
+                        let next = next.1 * width + next.0;
+                        if is_new(bits, next) {
+                            inside.push(next);
+                        }
+                    } else if let Some(next) = self.layout.beside(cell, (right, down)) {
+                        let (tile, x, y) = self.layout.find(next);
+                        waiting.entry(tile).or_default().push((x, y));
+                    }
+                }
+            }
+            if !measured.is_whole {
                 break;
             }
-            *left -= 1;
-            reached += 1;
-            if reached.is_multiple_of(1 << 20) {
-                report(
-                    &mut *on_progress,
-                    reached.min(MOST_MEASURED - 1),
-                    MOST_MEASURED,
-                )?;
-            }
-            let (_, _, depth) = reader.cell(cell)?;
-            let depth = f64::from(depth);
-            if depth > measured.depth {
-                (measured.deepest, measured.depth) = (cell, depth);
-            }
-            self.measures.areas.row(cell.1, cell.0, 1, &mut area);
-            measured.area += area[0];
-            for step in AROUND {
-                let Some(next) = self.layout.beside(cell, step) else {
-                    continue;
-                };
-                let (_, _, depth) = reader.cell(next)?;
-                if depth > 0.0 && is_new(next) {
-                    waiting.push(next);
+        }
+        let mut found = Known {
+            tiles,
+            cells,
+            measured,
+        };
+        found.measured.area = self.area_of(&found.tiles);
+        Ok(found)
+    }
+
+    /// The area of the cells that are marked, by tile.
+    fn area_of(&self, tiles: &HashMap<usize, Vec<u64>>) -> f64 {
+        let mut order: Vec<&usize> = tiles.keys().collect();
+        order.sort_unstable();
+        let mut areas = Vec::new();
+        let mut total = 0.0;
+        for tile in order {
+            let window = self.layout.window(*tile);
+            let bits = &tiles[tile];
+            let mut row = usize::MAX;
+            for (word, &marked) in bits.iter().enumerate() {
+                let mut marked = marked;
+                while marked != 0 {
+                    let index = word * 64 + marked.trailing_zeros() as usize;
+                    marked &= marked - 1;
+                    if index / window.width != row {
+                        row = index / window.width;
+                        let areas = &mut areas;
+                        (self.measures.areas).row(window.y + row, window.x, window.width, areas);
+                    }
+                    total += areas[index % window.width];
                 }
             }
         }
-        Ok(measured)
+        total
     }
 
     /// The land that drains to a place, in columns and rows, moved first onto the cell within `snap` pixels that most drains
@@ -772,7 +887,7 @@ impl FlowField {
             )));
         }
         let given = self.cell_at(at)?;
-        let mut reader = Reader::new(self);
+        let mut reader = Reader::new(self, true);
         let outlet = self.onto_stream(&mut reader, given, snap)?;
         let moved = (outlet.0 as f64 - given.0 as f64).hypot(outlet.1 as f64 - given.1 as f64);
         let (own, x, y) = self.layout.find(outlet);

@@ -74,6 +74,7 @@ mod vectors;
 mod view;
 mod views;
 mod viewshed;
+mod waiting;
 mod water;
 mod whole_map;
 
@@ -1989,6 +1990,7 @@ impl App {
                 self.panels[TABLE].is_open = true;
             }
             Action::ZoomToSelected(layer) => self.zoom_to_selected(layer),
+            Action::ZoomToWater => self.zoom_to_water(),
             Action::SaveFeatures(layer, only_selected) => {
                 self.ask_where_to_save_features(layer, only_selected, context, frame);
             }

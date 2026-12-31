@@ -16,7 +16,7 @@ use super::polygon_choice::{LayerKey, PolygonLayer};
 use super::sizes::{self, Differences, length_text};
 use super::sources::Source;
 use super::styling::choice;
-use super::summing::{Subject, note_feet};
+use super::summing::{Subject, note_heights};
 use super::view::Placing;
 
 /// How many pixels of the surface the map shows around a place that the table goes to.
@@ -267,7 +267,7 @@ impl Clearing {
         let Some(layer) = chosen(self.layer) else {
             return;
         };
-        note_feet(ui, subject);
+        note_heights(ui, subject);
         let ground = subject.raster;
         let asked = Asked {
             source: ground.source.clone(),

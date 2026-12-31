@@ -42,7 +42,17 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
 11. ~~The review before the release, and 0.2.0~~: published on 2026-12-31, on GitHub and PyPI. The review: everything since 0.1.0 was read in eight areas, and what was found is corrected and
    merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. The check on the user's Mac is done too (2026-12-30). How the release went is [below](#next-on-the-users-mac-and-then-the-release).
-12. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
+12. ~~The user's feedback on 0.2.0~~ (2026-12-31): done and merged the same day. The full suites pass on Windows and Linux.
+   - **Kinds of files:** the installers named GeoTIFFs only. They now offer Geotiffy for all that it opens: "Map types, pictures and tables" (the user), without `.json`, `.txt` and
+     `.img`. Windows lets no installer replace a program that was chosen for a kind. Code: `installer/`; tests: `app/file_types.rs` compares the lists with what the engine opens, and
+     `installer/test-installer.ps1` tries each kind, which has not run on GitHub yet. The kinds on macOS are to be looked at on the user's Mac.
+   - **"Fill with water"** could not be seen. Water from most places gathers in hollows smaller than a pixel of the map. It has a shore, a label with its height and depth, a ring when it is
+     too small to see, and "Zoom to the water". Code: `app/water.rs`.
+   - **"Water flow" lagged** through a flaw, not only the scale: 95% of the time or more went into measuring the same hollows again for each place of the pointer. Measured hollows are kept now
+     (`flow/field.rs`), with the same results. On 11790 x 9825 pixels a way takes 0.03 s in the middle case where it took 1.9 s (artificial hills), and 0.11 s where it took 1.4 s (an
+     orthophoto). The first visit of a huge hollow still takes up to about 2 s, so a ring turns at the pointer (`app/waiting.rs`).
+   - **Found on the way:** the file of the user's trial is an orthophoto of reflectances, which the tools took for heights. They warn now on three or more bands.
+13. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 

@@ -6,4 +6,55 @@
     <icon name="geotiffy"/>
     <glob pattern="*.geotiffy"/>
   </mime-type>
+  <!-- Kinds that desktops do not know by themselves. -->
+  <mime-type type="application/x-geotiff-overviews">
+    <comment>GeoTIFF overviews</comment>
+    <sub-class-of type="image/tiff"/>
+    <glob pattern="*.ovr"/>
+  </mime-type>
+  <mime-type type="application/geopackage+sqlite3">
+    <comment>GeoPackage</comment>
+    <sub-class-of type="application/vnd.sqlite3"/>
+    <glob pattern="*.gpkg"/>
+  </mime-type>
+  <mime-type type="application/vnd.shp">
+    <comment>Shapefile</comment>
+    <glob pattern="*.shp"/>
+  </mime-type>
+  <mime-type type="application/geo+json">
+    <comment>GeoJSON file</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.geojson"/>
+  </mime-type>
+  <mime-type type="application/geo+json-seq">
+    <comment>GeoJSON lines</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.geojsonl"/>
+    <glob pattern="*.geojsons"/>
+    <glob pattern="*.ndjson"/>
+  </mime-type>
+  <mime-type type="application/x-mbtiles">
+    <comment>Map tiles</comment>
+    <sub-class-of type="application/vnd.sqlite3"/>
+    <glob pattern="*.mbtiles"/>
+  </mime-type>
+  <mime-type type="application/x-srtm-heights">
+    <comment>SRTM heights</comment>
+    <glob pattern="*.hgt"/>
+  </mime-type>
+  <mime-type type="application/x-ascii-grid">
+    <comment>Heights on a grid</comment>
+    <sub-class-of type="text/plain"/>
+    <!-- The same ending belongs to keys and signatures of PGP: how the file begins tells them apart. -->
+    <magic priority="60">
+      <match type="string" offset="0" value="ncols"/>
+      <match type="string" offset="0" value="NCOLS"/>
+    </magic>
+    <glob pattern="*.asc"/>
+  </mime-type>
+  <mime-type type="application/x-xyz-grid">
+    <comment>Heights on a grid</comment>
+    <sub-class-of type="text/plain"/>
+    <glob pattern="*.xyz"/>
+  </mime-type>
 </mime-info>

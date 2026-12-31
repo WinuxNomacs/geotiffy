@@ -15,12 +15,13 @@ use super::files::InUse;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, note, warning};
 use super::making::sized_field;
-use super::overlay::{Grid, Overlay};
-use super::sizes::{self, Differences, Typed, area_text, length_text, rounded};
+use super::overlay::{self, Grid, Overlay};
+use super::sizes::{self, Differences, Typed, area_text, decimals, length_text, rounded};
 use super::sources::Source;
 use super::styling::choice;
-use super::summing::{Subject, note_feet};
+use super::summing::{Subject, note_heights};
 use super::view::Placing;
+use super::waiting::Waiting;
 
 /// How far a place is moved onto a stream, in points of the window.
 const SNAP: f64 = 10.0;
@@ -205,20 +206,7 @@ impl Found {
             Answer::DrainsTo {
                 watershed, outline, ..
             } => {
-                let pieces: Vec<[egui::Pos2; 2]> = (outline.iter())
-                    .filter_map(|[from, to]| {
-                        Some([
-                            placing.to_window(window, *from)?,
-                            placing.to_window(window, *to)?,
-                        ])
-                    })
-                    .collect();
-                for piece in &pieces {
-                    painter.line_segment(*piece, Stroke::new(4.0, Color32::WHITE));
-                }
-                for piece in pieces {
-                    painter.line_segment(piece, Stroke::new(2.0, SHED));
-                }
+                overlay::draw_outline(painter, window, placing, outline, SHED);
                 if let Some(outlet) = placing.to_window(window, watershed.outlet) {
                     painter.circle(outlet, 5.0, SHED, ring);
                 }
@@ -273,7 +261,7 @@ fn answer(
                         .collect();
                     let map = asked.map.as_ref();
                     let picture = Overlay::new("watershed", &grid_of(&grid), pixels, map)?;
-                    let outline = outline(&grid, map)?;
+                    let outline = overlay::outline(&grid_of(&grid), &grid.cells, map)?;
                     Ok(Answer::DrainsTo {
                         watershed: Box::new(watershed),
                         picture: Box::new(picture),
@@ -304,53 +292,10 @@ fn grid_of(grid: &MaskGrid) -> Grid<'_> {
     }
 }
 
-/// The edges between the cells of a watershed and those around it, joined along rows and columns, on the map.
-fn outline(grid: &MaskGrid, map: Option<&Crs>) -> Result<Vec<[(f64, f64); 2]>, String> {
-    let (width, height) = (grid.width, grid.height);
-    let is_in = |column: isize, row: isize| {
-        (0..width as isize).contains(&column)
-            && (0..height as isize).contains(&row)
-            && grid.cells[row as usize * width + column as usize]
-    };
-    let mut edges: Vec<[(f64, f64); 2]> = Vec::new();
-    // Along the top of each row, and then along the left of each column, from one corner of a cell to the next.
-    for row in 0..=height as isize {
-        let mut from = None;
-        for column in 0..=width as isize {
-            let is_edge = column < width as isize && is_in(column, row) != is_in(column, row - 1);
-            match (is_edge, from) {
-                (true, None) => from = Some(column),
-                (false, Some(start)) => {
-                    edges.push([(start as f64, row as f64), (column as f64, row as f64)]);
-                    from = None;
-                }
-                _ => {}
-            }
-        }
-    }
-    for column in 0..=width as isize {
-        let mut from = None;
-        for row in 0..=height as isize {
-            let is_edge = row < height as isize && is_in(column, row) != is_in(column - 1, row);
-            match (is_edge, from) {
-                (true, None) => from = Some(row),
-                (false, Some(start)) => {
-                    edges.push([(column as f64, start as f64), (column as f64, row as f64)]);
-                    from = None;
-                }
-                _ => {}
-            }
-        }
-    }
-    let ends: Vec<(f64, f64)> = edges.iter().flatten().copied().collect();
-    let placed = grid_of(grid).on_map(ends, map)?;
-    Ok((placed.chunks(2))
-        .filter_map(|ends| Some([ends[0]?, ends[1]?]))
-        .collect())
-}
-
 struct WorkingOut {
     source: Source,
+    /// Where the click was that began it.
+    place: (f64, f64),
     band: usize,
     progress: Progress,
     job: Job<Result<Option<FlowField>, String>>,
@@ -379,6 +324,9 @@ pub struct Flowing {
     problem: Option<String>,
     /// What could not be answered, so that it is not tried again and again.
     failed: Option<Asked>,
+    /// What is worked out waits until a test stops it.
+    #[cfg(test)]
+    pub is_held: bool,
 }
 
 impl Flowing {
@@ -395,6 +343,8 @@ impl Flowing {
             found: None,
             problem: None,
             failed: None,
+            #[cfg(test)]
+            is_held: false,
         }
     }
 
@@ -411,6 +361,23 @@ impl Flowing {
             Answer::DrainsTo { .. } => self.ask == Ask::DrainsTo,
         };
         is_asked.then_some(found)
+    }
+
+    /// What is being worked out for the map.
+    pub fn waiting(&self) -> Option<Waiting<'_>> {
+        let place = self.fixed.map(|(place, _)| place);
+        if let Some(it) = &self.working_out {
+            return Some(Waiting {
+                progress: &it.progress,
+                about: Some("Working out the flow"),
+                place: Some(it.place),
+            });
+        }
+        self.running.as_ref().map(|it| Waiting {
+            progress: &it.progress,
+            about: None,
+            place,
+        })
     }
 
     /// The tool is no longer in use: what follows the pointer stops, and what was clicked stays.
@@ -536,7 +503,7 @@ impl Flowing {
         actions: &mut Vec<Action>,
     ) {
         self.receive();
-        note_feet(ui, subject);
+        note_heights(ui, subject);
         let unit = subject.unit().map(str::to_owned);
         let source = subject.raster.source.clone();
         let is_known = (self.field.as_ref())
@@ -570,7 +537,7 @@ impl Flowing {
                 self.fixed = Some(place);
             }
             if !is_known {
-                self.work_out(ui.ctx(), &subject);
+                self.work_out(ui.ctx(), &subject, place.0);
             }
         }
         let question = match self.ask {
@@ -648,7 +615,7 @@ impl Flowing {
         }
     }
 
-    fn work_out(&mut self, context: &egui::Context, subject: &Subject) {
+    fn work_out(&mut self, context: &egui::Context, subject: &Subject, place: (f64, f64)) {
         let source = subject.raster.source.clone();
         if (self.working_out.as_ref())
             .is_some_and(|it| it.source == source && it.band == subject.band)
@@ -663,10 +630,15 @@ impl Flowing {
         self.found = None;
         self.failed = None;
         let progress = Progress::default();
+        #[cfg(test)]
+        if self.is_held {
+            progress.hold();
+        }
         let reported = progress.clone();
         let (open, band) = (subject.opener(), subject.band);
         self.working_out = Some(WorkingOut {
             source,
+            place,
             band,
             progress,
             job: Job::start(context, move || work_out(band, open, &reported)),
@@ -706,6 +678,10 @@ impl Flowing {
             return;
         }
         let progress = Progress::default();
+        #[cfg(test)]
+        if self.is_held {
+            progress.hold();
+        }
         let reported = progress.clone();
         let open = subject.opener();
         let asked = wanted.clone();
@@ -747,8 +723,10 @@ fn show_numbers(ui: &mut Ui, found: &Found) {
     let rows: Vec<(&str, String)> = match &found.answer {
         Answer::Downhill(way) => {
             let differences = Differences::new(measures, found.unit.as_deref(), way.in_metres);
-            let height =
-                |value: f64| (differences.shown).after(&format!("{:.2}", differences.of(value)));
+            let height = |value: f64| {
+                let value = differences.of(value);
+                (differences.shown).after(&format!("{value:.*}", decimals(value)))
+            };
             let end = match way.end {
                 Outlet::NoData => "into ground without heights",
                 _ => "off the edge of the layer",
