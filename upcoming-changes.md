@@ -1874,7 +1874,7 @@ Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 
 
 ## Planning: point clouds
 
-Planned on 2026-12-30, while 0.2.0 waited for its release workflow. Nothing is built yet. Starts after the release.
+Planned on 2026-12-30, while 0.2.0 waited for its release workflow. The libraries are tried, and part 1 is planned. Nothing is built yet.
 
 **The user's decisions (2026-12-30)**
 
@@ -1892,7 +1892,7 @@ Planned on 2026-12-30, while 0.2.0 waited for its release workflow. Nothing is b
   `uuid`. `laz` is fuzzed since 0.14.0, and reads with little unsafe code. Its two open bugs that matter (79, 80) are reported in writing, which Geotiffy would not do.
   `copc-rs` had its last release in May 2025 and is not needed: `las` reads COPC files, which are also ordinary LAZ files.
   Our own reader of plain LAS would be small, but LAZ is what is delivered, and its decompression is not small. So: `las` with `laz`, pinned.
-- **To check first:** `las` sets memory aside by sizes from the header of a file in several places (`crs.rs`, `raw/header.rs`, `copc.rs`). Rasters are untrusted input
+- **To check first** (done, see [the trial](#the-trial-of-the-libraries-2026-12-31-code-not-in-the-repository)): `las` sets memory aside by sizes from the header of a file in several places (`crs.rs`, `raw/header.rs`, `copc.rs`). Rasters are untrusted input
   here, and so are clouds: malformed files are tried before anything is built on it, and sizes are checked before the library sees them where needed.
 - **What real files look like** (headers of 360 local files, of drone surveys): LAZ, version 1.2 with format 3, or 1.4 with format 7, both with colours; thousandths of the
   unit; around 60 to 280 points in a square unit. One whole cloud has about 15 million points. The other 359 are the pieces of a single cloud in Entwine's tiles, with
@@ -1920,6 +1920,33 @@ Planned on 2026-12-30, while 0.2.0 waited for its release workflow. Nothing is b
    with that of the ground beneath it. Colours are stored in 16 bits, and some programs write only 8 into them: found from all values, not guessed from the first. Gaps are filled as
    those of the surface, so both cover the same pixels.
 4. **The window:** opening and dropping, the form, both results as layers with the picture over the surface, and the shaded and 3D views of them; the guide and the README.
+
+### The trial of the libraries (2026-12-31, code not in the repository)
+
+Four small made-up clouds (LAS and LAZ; version 1.2 with format 3, and 1.4 with format 7 and an extended record) were damaged in many ways, mostly in the header and the
+records after it, and read to the end, watching memory and time.
+
+- **One line has to be guarded:** `las` 0.11.3 sets aside memory for an extended record (version 1.4) by the 64-bit length written in the file (`raw/vlr.rs:86`). One changed bit makes it ask for
+  millions of gigabytes, which ends the program. So Geotiffy checks first, from the header, that all extended records lie inside the file.
+- **With that check, about 680,000 damaged files gave no crash, no endless reading and no large request for memory:** each was read or refused, in at most 58 ms and 66 MB. Half of them ran
+  with checks for overflow, which found one more: `offset_to_end_of_points` in `raw/header.rs` can overflow. It stops only a debug build; its value does no other harm that was seen.
+- **Memory goes by the length of a point:** the header may claim 65,535 bytes for each, so a piece is a number of bytes, not a number of points.
+- **Time:** a cloud of 14.9 million points (LAZ) was read whole in 3.3 s on one thread and in 0.6 s with the library's parallel reader (20 threads). The parallel reader was not tried on damaged files, and it brings
+  `rayon`, whose waiting threads do not survive in a process forked by Python. So part 1 uses one thread. If the time matters in part 2, our own threads each read their own part of the file.
+- That cloud keeps 8-bit colours in the 16-bit fields, so part 3 has to handle both kinds, as planned.
+
+### Plan of part 1: reading (drafted 2026-12-31)
+
+1. `las` and `laz`, pinned, in `crates/core`, with their notices in `THIRD-PARTY.txt`.
+2. `point_cloud.rs`: opening with the check above, and reading in pieces of a bounded number of bytes, with progress and stopping through `job.rs`. The coordinate system comes from WKT or GeoTIFF keys, read by GDAL as
+   for rasters, with that of the heights.
+3. What a file holds. From the header at once: points, area, heights, system, version, compression, program. By reading all points: how many of each class, density, the real area and heights, and whether colours
+   are there, and in 8 or 16 bits. A header that disagrees with the points is reported.
+4. `geotiffy info` on a `.las` or `.laz` file, as text and JSON, and the same in Python. It reads the header only, and all points with `--points`, since that takes seconds. The documents say so.
+5. Tests: made-up clouds in each kind that drones deliver; the damaged files above, a fixed number of them, as a test of the engine; an extended record that lies outside the file, by its message; a cloud cut
+   short, which says how many points are missing.
+
+Entwine folders and neighbouring files play no part here: they are decided before part 2.
 
 **Left to decide when each part starts:** several LAZ files that are neighbours as one surface (likely, as with folders of tiles), and whether Entwine folders are read or refused with a
 pointer to the whole file.
