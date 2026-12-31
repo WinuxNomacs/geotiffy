@@ -57,7 +57,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    and the surface model of a drone survey of a forest. Code: `app/ground.rs`, `choose_heights` in `app/sources.rs`, `ground` in `project.rs`; tests: `app/tests/ground.rs`,
    `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
-   ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is to be planned in detail with the user first.
+   ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
+   with the user's three decisions, and comes first. Nothing of it is built.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1961,6 +1962,61 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 - **It gives the cause,** not only the water: "Water is held here because the next slab is higher." The cause points to the fix.
 - Ponds on paths are marked as places for ice, and steps between slabs as places to trip.
 - Builds on `flow/`, `water.rs` and the panel "Water flow".
+
+### Plan of the ponding map: the job "Find standing water" (2026-12-31)
+
+A job in the panel "Job", beside "Measure stockpiles". Nothing is built yet.
+
+**Decided by the user (2026-12-31)**
+
+- It shows every low spot full at first, the worst case. The slider "Rain:" then goes down to an amount, and shows which spots fill and which stay partly empty.
+- All rain runs off at first. A second slider, "Soaks into soft ground:", lowers that for lawns, told from paving by colour, and corrected by hand. It is an estimate of the user, and called one.
+- Water on roofs is part of it. The list has three groups: "On the ground", "Against a building" and "On a roof".
+
+**What there is to build on:** `flow/` fills hollows of a layer of any size over tiles, and gives directions and drained area. `FlowField` keeps them, but measures a hollow only on the way of the
+water from one place: no list of all of them. "What is not ground" (`ground.rs`) takes off trees and buildings alike. `report.rs`, the job panels (`app/guide/`), feature layers with their table, and
+the ground of the map are used as they are.
+
+**Trees from buildings: tried on the trial's surface** (at 10 cm, in Python, the code not in the repository)
+
+- What stands over 30 cm above the bare ground is a building where it is smooth (within 5 cm of a plane, over 0.9 m) and not green, on more than 1.5 m2. It then grows to the edge of the roof, and
+  holes such as chimneys belong to it. All else that stands is taken for a tree.
+- Two pitched roofs and a garden shelter came out whole. Trees and bushes were told from them, one that touches a roof too. Without the colours the roofs were nearly the same (216 in place of 213 m2), so a surface alone may do.
+- A first rule, by smoothness alone and without growing, cut the edges of roofs and a chimney away, and made a false pond 7.7 m deep. So buildings have to be kept whole.
+- With the better rule: 53 ponds of at least 0.25 m2 and over 2 cm deep. 33 of them were seen from above, 9 touch a building, none is on a roof. The deepest is 0.76 m, where the surface as it is gave 5.9 m.
+- **Not known:** flat roofs, large trees with smooth crowns, hedges, cars, winter. One survey is no proof: made-up surfaces of each kind become the tests, and the user can correct each thing with a click.
+
+**Design**
+
+1. **The surface for water:** trees off, buildings kept, and a mask of what was "not seen from above": under trees, and the edge of the survey. Shown hatched.
+2. **All hollows at once:** place, deepest point, depth, area, volume, the height at which it runs over and where, its group, how much of it was not seen, and its cause. Hollows within hollows are kept as a tree,
+   as rain needs it. "Hide smaller than:" hides by area and depth; what it starts with is measured first, against the noise of real surfaces.
+3. **The cause,** from the ground around the place where it runs over: a step ("the next slab or edge is higher"), a rise ("the ground rises towards ..."), or a building or wall. Where the ground was not seen, no cause is given.
+4. **Rain:** each hollow gets the rain of the land that drains to it; a full one runs over into the next, and two full ones side by side become one. The method is published as Fill-Spill-Merge (Barnes, Callaghan and
+   Wickert, 2021, [Earth Surface Dynamics 9, 105](https://esurf.copernicus.org/articles/9/105/2021/)): own code from the paper. Once the tree is made, the slider needs no new pass over the raster.
+   It has no time and no speed, and the job says so.
+5. **"Water can leave here":** a click for a drain or a gap. The water of that place leaves the layer, and the hollows it changes are worked out again. Pipes from one place to another wait for the storm.
+6. **Each pond can be confirmed or rejected,** with a depth measured on site and a note. "On a path" marks it as a place for ice. Kept as a GeoPackage of polygons with columns, a layer like any other, which "Findings"
+   can take over later.
+7. **The report:** a map, the ponds with depth, area, volume, cause and state, and what was not seen. It says that it is a look at the shape of the ground, no study of drainage.
+
+**Parts**
+
+1. **Trees, buildings, and what was not seen:** the engine, the command and Python. It serves "Clean to bare ground" too.
+2. **The list of hollows,** with causes and drains, over tiles.
+3. **Rain,** with soft ground.
+4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
+5. **Confirming, the report,** the guide and the README.
+
+**To settle before part 2 is built:** the tree of hollows over tiles. The paper works on one raster in memory. Either the trees of tiles are joined at their edges, as the filling is, or a layer too large is worked
+on coarser and says so. Tried first on made-up ground, against a version in memory.
+
+**What can go wrong (each gets a test)**
+
+- A roof cut away and a moat around it; a tree against a wall; a surface without a picture, or with one of another date; trees without leaves; a flat roof with a rim; a car.
+- A hollow across tiles, within another, at the edge, or beside ground without data; ground that is level; a layer without any hollow; millions of tiny ones.
+- Rain of 0; more rain than all hollows hold; a drain in the deepest place, on a slope, or outside; two hollows that run into each other. The water has to add up: what fell is what stands, soaked in and left.
+- Heights in feet and in degrees; an orthophoto taken for heights; stopping each step; a layer that changes while its ponds are shown.
 
 ### Findings
 
