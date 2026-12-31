@@ -56,6 +56,8 @@ The tarball for Linux is made there too: make `dist`, and add `-v "${PWD}/dist:/
 Another checkout mounted at `/src` (a worktree of `main`, say) builds into the same cache volume, and cargo goes by file times: afterwards, run
 `git diff --name-only <its branch> | xargs touch` in this checkout, or its next run links the other checkout's crates. A worktree has no
 `third_party/`: make the empty folder in it, and mount this checkout's over it (`-v <this checkout>/third_party:/src/third_party:ro`).
+To build a worktree on Windows itself, make `third_party` a junction to this checkout's (`New-Item -ItemType Junction`), which saves fetching it again. Before
+`git worktree remove`, take away the junction alone with cmd's `rmdir` (without `/s`), so that the removal cannot reach the shared sources.
 
 After a change to the app, use the `check-window` skill: the tests draw without a real window and miss driver crashes.
 
