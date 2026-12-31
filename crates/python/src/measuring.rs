@@ -6,9 +6,10 @@ use std::collections::HashMap;
 
 use geotiffy_core::{
     AboveSurface, AccuracyReport, Base, ChangeReport, ClearanceProblem, CutAndFill, Features,
-    Filling, FlowFiles, HeightsFrom, HeightsProblem, Hint, Measures, ModelFolder, Outlet, Outlines,
-    PlacedRaster, Profile, ProfileValues, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting,
-    StockpileReport, SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
+    Filling, FlowFiles, GroundFilter, HeightsFrom, HeightsProblem, Hint, Measures, ModelFolder,
+    Outlet, Outlines, PlacedRaster, Profile, ProfileValues, RainSurface, Range, Rim, Ruler,
+    Sections, Seeing, Shift, Sighting, SmallPonds, Standing, StandingWater, StockpileReport,
+    SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1021,6 +1022,123 @@ pub fn water(
             areas: water.curve.iter().map(|it| it.area).collect(),
             volumes: water.curve.iter().map(|it| it.volume).collect(),
             unit: water.unit,
+        })
+    })?
+}
+
+/// A place where water stands, with its places in the coordinates of the raster.
+#[derive(IntoPyObject)]
+pub struct FoundPond {
+    number: u32,
+    place: &'static str,
+    deepest: (f64, f64),
+    depth: f64,
+    level: f64,
+    area: f64,
+    volume: f64,
+    drains: f64,
+    spill: (f64, f64),
+    unseen: f64,
+    held_by: Option<&'static str>,
+    rise: Option<f64>,
+}
+
+#[derive(IntoPyObject)]
+pub struct FoundPonds {
+    ponds: Vec<FoundPond>,
+    smaller: usize,
+    unit: Option<String>,
+    in_metres: bool,
+}
+
+/// Finds every place where water stands. `kinds` says what stands on the ground. Without it, that is found with `filter`: the window,
+/// the slope in percent, the threshold, the scalar and the cell. Nothing stands there when it is `None` too. `small` is the least depth
+/// and the least area, and `result` the file for the polygons and whether it may replace one.
+#[pyfunction]
+#[allow(clippy::too_many_arguments)]
+pub fn ponds(
+    py: Python,
+    raster: &Raster,
+    band: usize,
+    kinds: Option<Named>,
+    filter: Option<(f64, f64, f64, f64, f64)>,
+    drains: Vec<(f64, f64)>,
+    crs: Option<String>,
+    small: (f64, f64),
+    result: Option<(PathBuf, bool)>,
+    progress: Progress,
+) -> PyResult<FoundPonds> {
+    let crs = read(crs)?;
+    let kinds = kinds.map(|kinds| kinds.source(py)).transpose()?;
+    raster.open.with(py, |open| {
+        if crs.is_some() && open.raster.info().crs.is_none() {
+            return Err(Error::new_err(
+                "the file names no coordinate system, so the drains cannot be converted to it",
+            ));
+        }
+        let drains = open.on_map(crs).map_err(failed)?.pixels_at(&drains);
+        let marks = (kinds.as_ref())
+            .map(|kinds| kinds.open().map_err(failed))
+            .transpose()?;
+        let survey = open.raster.info().path.clone();
+        let sources: Vec<&std::path::Path> = (marks.iter())
+            .map(|marks| marks.info().path.as_path())
+            .collect();
+        if let Some((path, overwrite)) = &result {
+            // Known before the work.
+            StandingWater::check_result(path, &survey, &sources, *overwrite).map_err(failed)?;
+        }
+        let standing = match (&marks, filter) {
+            (Some(marks), _) => Some(Standing::Marked(marks)),
+            (None, Some((window, slope, threshold, scalar, cell))) => {
+                Some(Standing::Found(GroundFilter {
+                    window,
+                    slope: slope / 100.0,
+                    threshold,
+                    scalar,
+                    cell,
+                }))
+            }
+            (None, None) => None,
+        };
+        let small = SmallPonds {
+            depth: small.0,
+            area: small.1,
+        };
+        let water = job::run(progress, |on_progress| {
+            let rain = RainSurface::new(&open.raster, band, standing, &mut |done| {
+                on_progress(done * 0.6)
+            })?;
+            let water =
+                rain.standing_water(&drains, small, &mut |done| on_progress(0.6 + done * 0.3))?;
+            if let Some((path, overwrite)) = &result
+                && !water.ponds().is_empty()
+            {
+                water.write(path, &sources, *overwrite, &mut |done| {
+                    on_progress(0.9 + done * 0.1)
+                })?;
+            }
+            Ok(water)
+        })?;
+        let ponds = water.ponds().iter().map(|pond| FoundPond {
+            number: pond.number,
+            place: pond.place.name(),
+            deepest: pond.deepest,
+            depth: pond.depth,
+            level: pond.level,
+            area: pond.area,
+            volume: pond.volume,
+            drains: pond.drains,
+            spill: pond.spill,
+            unseen: pond.unseen,
+            held_by: pond.held_by.map(|it| it.name()),
+            rise: pond.held_by.map(|it| it.height()),
+        });
+        Ok(FoundPonds {
+            ponds: ponds.collect(),
+            smaller: water.smaller(),
+            in_metres: water.in_metres(),
+            unit: water.unit.clone(),
         })
     })?
 }

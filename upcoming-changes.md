@@ -2006,7 +2006,11 @@ the ground of the map are used as they are.
    smoothness alone, so no colours are needed. Code: `buildings.rs`, `ground.rs`, `bare_ground.rs` and `edit_marked_as` in the core; tests: the module `yard` in `core/tests/ground.rs`, `command_line.rs`,
    `python/tests/test_tools.py`. On the surface of the trial: 1.7 s to mark and 5.2 s to take off, 218 m2 of buildings and 390 m2 of trees, no building changed. Bushes under 0.5 m stay, and what is filled
    under trees shows streaks, which can hold false ponds: they count as not seen. "What was not seen" is moved to part 2, which uses it.
-2. **The list of hollows,** with causes, drains and what was not seen, over tiles.
+2. **The list of hollows,** with causes, drains and what was not seen, over tiles. Built on `standing-water-2` (2026-12-31), the full suites are running: `geotiffy ponds`, and `raster.ponds` in Python. Code:
+   `flow/ponds.rs` and `standing_water.rs` in the core, `ponds.rs` in the program; tests: `flow/tests.rs` (against a plain version, in tiles of any size), `core/tests/standing_water.rs`, `command_line.rs`,
+   `python/tests/test_measuring.py`. On the trial at full detail, 2 cm: 6 s, 114 ponds, 78 of them mostly seen. The usual limits of 2 cm and 0.25 m2 stay: with 1 cm there are 17 more seen
+   ones that hold 1% more water. The cause is that of the place where a pond runs over. On the paved path that is the edge of the lawn, and not the joint of the slabs measured with a tape, over which water would
+   run later. A step has to rise 1.5 cm at once and level off behind: without that, noise made 35 steps where there are 13 now. No cause names a wall, since water never runs over one first.
 3. **Rain,** with soft ground.
 4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
 5. **Confirming, the report,** the guide and the README.

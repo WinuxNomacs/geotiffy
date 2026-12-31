@@ -162,10 +162,10 @@ fn describe(water: &StandingWater) -> String {
         smaller => writeln!(text, ". {smaller} smaller ones were left out.").expect(FITS),
     }
     for pond in ponds.iter().take(LISTED) {
-        let unit = water.unit.as_deref().unwrap_or_default();
+        let unit = (water.unit.as_ref()).map_or_else(String::new, |unit| format!(" {unit}"));
         writeln!(
             text,
-            "{:>4}  {}: {:.3} {unit} deep, {:.2} {square}, {:.3} {cubic}, at {}, {}{}",
+            "{:>4}  {}: {:.3}{unit} deep, {:.2} {square}, {:.3} {cubic}, at {}, {}{}",
             pond.number,
             place_text(pond),
             pond.depth,

@@ -60,7 +60,7 @@ pub struct Pond {
     pub level: f64,
     /// Under its water, in square metres.
     pub area: f64,
-    /// Of its water, in cubic metres.
+    /// Of its water, in cubic metres. Where areas are in units of the raster, area times depth.
     pub volume: f64,
     /// The area that drains into it and through it, in square metres.
     pub drains: f64,
@@ -419,7 +419,8 @@ impl FlowField {
                 depth: f64::from(piece.depth),
                 level: lowest + f64::from(piece.depth),
                 area: piece.area,
-                volume: piece.volume * unit,
+                // In metres all of it, or as areas times heights.
+                volume: piece.volume * if self.in_metres() { unit } else { 1.0 },
                 drains: f64::from(drains),
                 spill: self.middle(spill),
                 place: if piece.roof > piece.area / 2.0 {
@@ -498,8 +499,8 @@ impl FlowField {
                 .then(|| (level - *heights.select_nth_unstable_by(middle, f64::total_cmp).1) * unit)
         };
         let whole = rise(&mut behind);
-        // Pixels wider than that show no edge.
-        let at_edge = rise(&mut foot).filter(|_| across.max(down) <= FOOT.0);
+        // Wider pixels show no edge. A little more than on the map, whose scale is not that of the ground.
+        let at_edge = rise(&mut foot).filter(|_| across.max(down) <= FOOT.0 * 1.02);
         Ok(Some(match (at_edge, whole) {
             (Some(edge), whole)
                 if edge >= LEAST_STEP && whole.is_none_or(|whole| edge >= whole * AT_ONCE) =>

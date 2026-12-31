@@ -514,6 +514,42 @@ the unit of the heights, and `reduction` how many pixels each cell spans across 
 volumes in cubic metres on the ground, also for a map in degrees, and heights count in their [units](#units). Otherwise areas are in
 square units of the file, and volumes are areas times heights.
 
+## ponds
+
+Every place where water stands after rain on the surface of a drone survey, as if each hollow were full: how deep it is, how large, how much it
+holds, and what holds it there. Trees and all else that stands on the ground are taken off first, and buildings stay, since water runs around them
+([ground](#ground) with `--keep-buildings`). It is a look at the shape of the ground, and no study of its drainage: no rain, no water that soaks in, no drains
+but those given, and no time.
+
+- The second file, if given, gets a polygon around each pond, with the columns `number`, `place`, `depth`, `level`, `area`, `volume`, `drains`, `unseen`,
+  `held_by` and `rise`, which mean what they do in JSON below: GeoJSON, a Shapefile or a GeoPackage, by the ending. It is not written when there is no
+  pond, which a note on stderr says. `--overwrite` replaces it if it exists.
+- `--kinds FILE`: what stands on the ground, such as a corrected file of [not-ground](#not-ground) with `--kinds`: 2 for buildings, and 1 for trees and all else.
+  Without it, that is worked out, with `--window`, `--slope`, `--threshold`, `--scalar` and `--cell` as there.
+- `--as-is`: the heights are those of the ground already, and nothing is taken off.
+- `--drain X,Y`: a place where water leaves, such as a drain or a gap in a kerb. It counts for the lowest place within 30 cm. It can be given more
+  than once, in the coordinates of the file or of the system with the EPSG code in `--drain-crs`.
+- `--least-depth METRES` and `--least-area M2`: smaller ones are only counted. 0.02 and 0.25 when not given, since the surface of a survey has many small hollows
+  that are only its noise.
+- `--band`: the band of the heights, counted from 1, which is the default.
+
+Without `--json`, it lists the 20 that hold the most.
+
+In JSON, `ponds` holds for each, the one that holds the most first:
+
+- `number`, from 1.
+- `place`: `ground`, `building` when it is within half a metre of a building, or `roof`.
+- `deepest`, with `x` and `y`, `depth` there and `level`, the height of the water, in the unit of the heights.
+- `area` under the water and its `volume`, and `drains`, the area that drains into it and through it. `in_metres` is as in [volume](#volume).
+- `spill`: the `x` and `y` where it runs over.
+- `unseen`: how much of its area the survey has not seen, from 0 to 1. That is what lies under trees, where the ground is filled in from around, and within 2 m of
+  the edge of the survey, where heights are weak. Such a pond may not be there, and there may be others.
+- `held_by`: what holds the water where it runs over, or `null` where that was not seen. `kind` is `step` for an edge, such as a kerb, the lawn beside a path
+  or the next slab, and `rise` for ground that rises gently. `height` is how much, in metres: the edge at once, or the ground over the last half metre. A
+  step of less than 1.5 cm counts as a rise, and so does every step when pixels are wider than 10 cm.
+
+`smaller` counts those left out, and `unit` is that of the heights.
+
 ## viewshed
 
 What can be seen from a place: for the ground around an eye above it, how high a thing standing there must be for the eye to see

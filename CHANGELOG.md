@@ -21,6 +21,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **The water tools warn on a layer with three or more bands,** such as an orthophoto or a multispectral image, whose values are probably no heights.
 - **Buildings are told from trees:** `geotiffy not-ground --kinds` marks trees and all else with 1 and buildings with 2, and `geotiffy ground --keep-buildings`
   takes off everything but buildings, for following water, which runs around them. In Python, `kinds=True` and `keep_buildings=True`.
+- **Every place where water stands:** `geotiffy ponds dsm.tif ponds.gpkg` finds each hollow of a drone survey that holds water after rain, with its depth, area and volume,
+  on the ground, against a building or on a roof. It says what holds the water, an edge or ground that rises, and how much of it the survey has not seen, under
+  trees or at its edge. `--drain X,Y` lets water leave there. In Python, `raster.ponds`.
 
 ## 0.2.0 - 2026-12-31
 

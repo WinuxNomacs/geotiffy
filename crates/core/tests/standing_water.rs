@@ -140,13 +140,13 @@ fn a_drain_without_ground_is_refused() {
 fn the_edge_of_a_slab_is_told_from_ground_that_rises_gently() {
     let (_folder, at) = folder();
     let file = at("paved.tif");
-    // Level but for half a percent, with a slab 3 m wide that lies 3 cm lower, its edges blurred over 10 cm, and a dish 20 cm deep, which rises 3 cm
+    // Level but for half a percent, with a slab 3 m wide that lies 3 cm lower, its edges blurred over 10 cm, and a dish 40 cm deep, which rises 6 cm
     // within the width of an edge too, and goes on rising.
     test_files::write_heights(&file, (500, 200), CORNER, 0.05, |x, y| {
         let (east, south) = (x as f64 * 0.05, y as f64 * 0.05);
         let inside = (1.5 - (east - 6.0).abs()).min(1.5 - (south - 5.0).abs());
         let slab = 0.03 * (inside / 0.1).clamp(0.0, 1.0);
-        let dish = 0.2 * (1.0 - (east - 17.0).hypot(south - 5.0).powi(2) / 4.0).max(0.0);
+        let dish = 0.4 * (1.0 - (east - 17.0).hypot(south - 5.0).powi(2) / 4.0).max(0.0);
         (0.005 * east - slab - dish + noise(x, y)) as f32
     });
     let water = water(&file, None, &[]).unwrap();
@@ -159,7 +159,7 @@ fn the_edge_of_a_slab_is_told_from_ground_that_rises_gently() {
         other => panic!("{other:?}"),
     }
     match near(17.0).held_by {
-        Some(Holding::Rise(rise)) => assert!((0.04..0.09).contains(&rise), "{rise}"),
+        Some(Holding::Rise(rise)) => assert!((0.07..0.17).contains(&rise), "{rise}"),
         other => panic!("{other:?}"),
     }
 }

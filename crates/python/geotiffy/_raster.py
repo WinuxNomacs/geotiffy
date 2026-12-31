@@ -66,6 +66,8 @@ from ._results import (
     MadeBy,
     MapTiles,
     Polygonized,
+    Pond,
+    Ponds,
     Profile,
     RouteClearance,
     Sample,
@@ -1370,6 +1372,68 @@ class Raster:
         )
         curve = WaterCurve(**arrays({name: found.pop(name) for name in ("levels", "areas", "volumes")}))
         return Water(**found, curve=curve)
+
+    def ponds(
+        self,
+        path: Path | None = None,
+        *,
+        kinds: Raster | Path | None = None,
+        as_is: bool = False,
+        drains: Iterable[tuple[float, float]] = (),
+        crs: AnyCrs | None = None,
+        least_depth: float = 0.02,
+        least_area: float = 0.25,
+        window: float = 18.0,
+        slope: float = 15.0,
+        threshold: float = 0.5,
+        scalar: float = 1.25,
+        cell: float = 1.0,
+        band: int = 1,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> Ponds:
+        """Finds every place where water stands after rain on the surface of a drone survey, as if every hollow were full. Trees
+        are taken off first, and buildings stay, since water runs around them. It is a look at the shape of the ground: no rain,
+        no drains but those given, and no time.
+
+            surface = geotiffy.open("dsm.tif")
+            found = surface.ponds("ponds.gpkg", drains=[(500200, 4980300)])
+            for pond in found.ponds:
+                print(pond.number, pond.place, pond.depth, pond.area, pond.held_by)
+
+        path: a file to draw a polygon around each into: GeoJSON (.geojson), a Shapefile (.shp) or a GeoPackage (.gpkg). None is
+            written when there is no pond.
+        kinds: a raster that says what stands on the ground, such as a corrected one of `Raster.not_ground` with `kinds`: 2 for
+            buildings, and 1 for trees and all else. Without it, that is found, and `window`, `slope`, `threshold`, `scalar` and
+            `cell` are those of `Raster.not_ground`.
+        as_is: the heights are those of the ground already, so nothing is taken off.
+        drains: places where water leaves, in the coordinates of the file or in those of `crs`. Each counts for the lowest place
+            within 30 cm.
+        least_depth, least_area: smaller ones are only counted, in metres and square metres.
+        """
+        if path is None and overwrite:
+            raise ValueError("overwrite is for the file of ponds, and there is none")
+        if as_is and kinds is not None:
+            raise ValueError("kinds says what stands on the ground, and as_is that nothing does")
+        settings = (
+            to_amount(window, "window"),
+            to_amount(slope, "slope"),
+            to_amount(threshold, "threshold"),
+            to_amount(scalar, "scalar"),
+            to_amount(cell, "cell"),
+        )
+        found = _engine.ponds(
+            self._engine,
+            self._one(band),
+            None if kinds is None else to_source(kinds),
+            None if as_is else settings,
+            [(float(x), float(y)) for x, y in drains],
+            definition(crs),
+            (float(least_depth), float(least_area)),
+            None if path is None else (to_path(path), bool(overwrite)),
+            progress,
+        )
+        return Ponds([Pond(**pond) for pond in found.pop("ponds")], **found)
 
     def viewshed(
         self,

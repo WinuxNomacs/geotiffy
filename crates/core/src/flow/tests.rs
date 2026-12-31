@@ -1353,9 +1353,7 @@ fn ponds_smaller_than_asked_are_only_counted() {
     // Two hollows, 3 deep on one cell and 1 deep on four, in ground that is level.
     let mut heights = vec![5.0; 12 * 8];
     heights[2 * 12 + 2] = 2.0;
-    for cell in 5 * 12 + 5..5 * 12 + 9 {
-        heights[cell] = 4.0;
-    }
+    heights[5 * 12 + 5..5 * 12 + 9].fill(4.0);
     let (field, _) = field_in(&heights, 12, (5, 5), usize::MAX);
     let around = nothing_around(12, 8);
     let ponds = |depth, area| {

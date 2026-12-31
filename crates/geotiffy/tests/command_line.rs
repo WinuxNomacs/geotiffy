@@ -6337,6 +6337,123 @@ fn a_statistic_around_each_pixel_is_made_from_the_command_line() {
 }
 
 #[test]
+fn ponds_are_listed_and_drawn_and_a_drain_empties_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Ground that falls 1 % to the west, on pixels of 10 cm, with two basins that have upright sides: 30 cm deep on 4 x 4 m, and
+    // 10 cm on 2 x 2 m. A block with a smooth roof stands between them.
+    let site = at("site.tif");
+    test_files::write_surface(Path::new(&site), (300, 160), 0.1, |column, row| {
+        let within = |left: usize, top: usize, side: usize| {
+            (left..left + side).contains(&column) && (top..top + side).contains(&row)
+        };
+        let ground = column as f32 * 0.001;
+        match () {
+            () if within(40, 60, 40) => 0.04 - 0.3,
+            () if within(230, 70, 20) => 0.23 - 0.1,
+            () if within(130, 50, 60) => 4.0,
+            () => ground,
+        }
+    });
+    let found = run_json(&["ponds", &site, "--json"]);
+    let ponds = found["ponds"].as_array().unwrap();
+    assert_eq!(ponds.len(), 2, "{found}");
+    let (west, north) = test_files::GROUND_CORNER;
+    let near = |value: &Value, wanted: f64, within: f64| {
+        let value = value.as_f64().unwrap();
+        assert!((value - wanted).abs() < within, "{value} for {wanted}");
+    };
+    let large = &ponds[0];
+    assert_eq!(
+        (&large["number"], &large["place"]),
+        (&json!(1), &json!("ground"))
+    );
+    // It runs over the lowest ground beside it, a pixel to the west.
+    near(&large["depth"], 0.299, 1e-4);
+    near(&large["level"], 0.039, 1e-4);
+    near(&large["area"], 16.0, 0.02);
+    near(&large["volume"], 16.0 * 0.299, 0.02);
+    near(&large["spill"]["x"], west + 3.95, 1e-6);
+    assert_eq!(large["held_by"]["kind"], json!("step"));
+    near(&large["held_by"]["height"], 0.299, 1e-4);
+    assert_eq!(
+        (&large["unseen"], &found["in_metres"]),
+        (&json!(0.0), &json!(true))
+    );
+    near(&ponds[1]["area"], 4.0, 0.01);
+
+    let result = at("ponds.gpkg");
+    let (code, text, errors) = run(&["ponds", &site, &result]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(
+        text.starts_with("2 places hold water.\n   1  On the ground: 0.299 "),
+        "{text}"
+    );
+    assert!(text.contains(", held by a step of 30 cm\n"), "{text}");
+    let drawn = run_json(&["info", &result, "--json"]);
+    assert_eq!(drawn["layers"][0]["features"], json!(2));
+    let (code, _, errors) = run(&["ponds", &site, &result]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+
+    // The drain in the large one leaves the other.
+    let place = format!("{},{}", west + 6.0, north - 8.0);
+    let drained = run_json(&["ponds", &site, "--drain", &place, "--json"]);
+    assert_eq!(drained["ponds"].as_array().unwrap().len(), 1);
+    near(&drained["ponds"][0]["area"], 4.0, 0.01);
+    let same = run_json(&[
+        "ponds",
+        &site,
+        "--drain",
+        &place,
+        "--drain-crs",
+        "32631",
+        "--json",
+    ]);
+    assert_eq!(same, drained);
+    let deep = run_json(&["ponds", &site, "--least-depth", "0.2", "--json"]);
+    assert_eq!(
+        (deep["ponds"].as_array().unwrap().len(), &deep["smaller"]),
+        (1, &json!(1))
+    );
+    let (code, text, errors) = run(&["ponds", &site, &at("none.gpkg"), "--least-area", "20"]);
+    assert_eq!(
+        (code, text.as_str()),
+        (
+            Some(0),
+            "No place holds water. 2 smaller ones were left out.\n"
+        )
+    );
+    assert!(errors.contains("no file was written"), "{errors}");
+    assert!(!Path::new(&at("none.gpkg")).exists());
+
+    // The kinds from a file are those that it finds itself.
+    let kinds = at("kinds.tif");
+    assert_eq!(run(&["not-ground", &site, &kinds, "--kinds"]).0, Some(0));
+    let given = run_json(&["ponds", &site, "--kinds", &kinds, "--json"]);
+    assert_eq!(given, found);
+    let as_is = run_json(&["ponds", &site, "--as-is", "--json"]);
+    assert_eq!(as_is["ponds"].as_array().unwrap().len(), 2);
+    for wrong in [
+        &["--as-is", "--kinds", &kinds][..],
+        &["--kinds", &kinds, "--slope", "9"],
+        &["--drain-crs", "4326"],
+        &["--overwrite"],
+    ] {
+        assert_eq!(
+            run(&[&["ponds", &site], wrong].concat()).0,
+            Some(2),
+            "{wrong:?}"
+        );
+    }
+}
+
+#[test]
 fn what_is_not_ground_is_marked_and_filled_from_the_command_line() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
