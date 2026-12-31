@@ -30,8 +30,9 @@ like, and then choose "More info" and "Run anyway".
 **The installer** asks whether to install for you alone, which needs no administrator, or for everyone. A newer version replaces the one
 that is there. Uninstalling leaves your settings and projects.
 
-**To open `.tif` files with Geotiffy,** right-click one, choose "Open with" and "Choose another app", and then Geotiffy and "Always". Windows
-lets no installer do this for you.
+**To open files with Geotiffy by a double-click,** right-click one, choose "Open with" and "Choose another app", and then Geotiffy and "Always",
+once for each kind. The installer offers Geotiffy there for every kind it opens, except `.json`, `.txt` and `.img`, which mostly belong to other
+programs. Where Windows has a program for a kind already, it lets no installer change that for you.
 
 **On Linux,** unpack the archive anywhere and start `bin/geotiffy` in it. Unpacked into `~/.local`, it also gets an entry in the menu of
 programs and opens projects with a double-click, once these have run:
@@ -230,12 +231,14 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   section and between them by average end areas, beside that of every pixel in the strip as a check, and saves them as CSV, and the
   sections as a DXF drawing for CAD.
 - "Fill with water" fills the hollow under a click on the map or on the ground in 3D, up to the height at which it would run out, and
-  says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. The water can be set
-  higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds, not a flood.
+  says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. A line marks the shore, and
+  beside the click stand the height of the water and its depth there. "Zoom to the water" shows it whole, and water too small to see at the scale
+  of the map has a ring around it. The water can be set higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds,
+  not a flood. It needs heights: a surface or terrain model, not an orthophoto.
 - "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
   through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
   over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they
-  drain, as a raster or as outlines. It also asks "Where does it flow?": the way follows the pointer to where the water leaves
+  drain, as a raster or as outlines. It also asks "Where does it flow?": the way follows the pointer, with a ring that turns there while it is worked out, to where the water leaves
   the layer, dashed through the hollows it passes, with how far it runs and where it first gathers, and a click keeps it. "What drains to
   here?" outlines the land that drains to a click, moved first onto a stream nearby. Both show over the ground in 3D too, and "Make a
   file" writes either as a layer.

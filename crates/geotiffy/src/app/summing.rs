@@ -1184,16 +1184,23 @@ impl Summing {
                     ..filled.asked.clone()
                 });
             }
-            let button = egui::Button::new("Make a file");
-            let response = ui.add_enabled(filled.drawn.is_some(), button);
-            if response
-                .on_hover_text(
-                    "Writes the depth of the water into a GeoTIFF file, which becomes a layer",
-                )
-                .clicked()
-            {
-                actions.push(Action::WriteDepths(filled.clone()));
-            }
+            ui.horizontal_wrapped(|ui| {
+                let zoom = egui::Button::new("Zoom to the water");
+                let response = ui.add_enabled(filled.drawn.is_some(), zoom);
+                if response.on_hover_text("Shows all of the water").clicked() {
+                    actions.push(Action::ZoomToWater);
+                }
+                let button = egui::Button::new("Make a file");
+                let response = ui.add_enabled(filled.drawn.is_some(), button);
+                if response
+                    .on_hover_text(
+                        "Writes the depth of the water into a GeoTIFF file, which becomes a layer",
+                    )
+                    .clicked()
+                {
+                    actions.push(Action::WriteDepths(filled.clone()));
+                }
+            });
         }
         if let Some(asked) = asked {
             self.fill(ui.ctx(), subject, asked);

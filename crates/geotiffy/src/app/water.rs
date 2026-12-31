@@ -3,9 +3,10 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{Color32, Painter, Rect};
+use eframe::egui::{Color32, Painter, Pos2, Rect, Stroke};
 use geotiffy_core::{
-    Corner3d, Crs, DepthGrid, Filling, Measures, PlacedRaster, PointShape, Raster, Shapes3d, Water,
+    Area, Corner3d, Crs, DepthGrid, Filling, Measures, PlacedRaster, PointShape, Raster, Shapes3d,
+    Water,
 };
 
 use super::files::InUse;
@@ -22,6 +23,8 @@ const SURFACE: usize = 256;
 const ON_MAP: u8 = 190;
 const IN_3D: u8 = 150;
 const SHORE: Color32 = Color32::from_rgb(5, 25, 90);
+/// Water smaller than this in the window, in points, gets a ring around it, or nobody would find it.
+const EASY_TO_SEE: f32 = 16.0;
 /// The most lines that the shore is drawn of. That of water in very many small pieces is painted into the picture.
 const MOST_SHORE: usize = 20_000;
 
@@ -71,6 +74,8 @@ pub struct Drawn {
     pub picture: Overlay,
     /// Where the water ends, on the map. Empty when the picture has it.
     shore: Vec<[(f64, f64); 2]>,
+    /// Around all of the water, on the map.
+    pub area: Option<Area>,
     pub surface: Arc<Shapes3d>,
 }
 
@@ -83,6 +88,29 @@ impl Drawn {
     /// Over the map, or over the ground in 3D.
     pub fn draw_shore(&self, painter: &Painter, window: Rect, placing: &Placing) {
         overlay::draw_outline(painter, window, placing, &self.shore, SHORE);
+        if let Some((middle, radius)) = self.ring(window, placing)
+            && window.contains(middle)
+        {
+            for (width, colour) in [(5.0, Color32::WHITE), (2.5, SHORE)] {
+                painter.circle_stroke(middle, radius, Stroke::new(width, colour));
+            }
+        }
+    }
+
+    /// The ring around water that is too small to see at the scale of the window: its middle and radius.
+    pub fn ring(&self, window: Rect, placing: &Placing) -> Option<(Pos2, f32)> {
+        let area = self.area.as_ref()?;
+        let corners = [
+            (area.west, area.south),
+            (area.west, area.north),
+            (area.east, area.south),
+            (area.east, area.north),
+        ];
+        let corners: Option<Vec<Pos2>> = (corners.into_iter())
+            .map(|corner| placing.to_window(window, corner))
+            .collect();
+        let around = Rect::from_points(&corners?);
+        (around.size().max_elem() < EASY_TO_SEE).then(|| (around.center(), EASY_TO_SEE))
     }
 }
 
@@ -123,6 +151,7 @@ fn draw(water: &Water, map: Option<&Crs>) -> Result<Option<Drawn>, String> {
     let deepest = water.deepest;
     let wet: Vec<bool> = fine.depths.iter().map(|depth| !depth.is_nan()).collect();
     let mut shore = overlay::outline(&grid(&fine), &wet, map)?;
+    let area = Area::around(shore.iter().flatten().copied());
     let is_painted = shore.len() > MOST_SHORE;
     if is_painted {
         shore.clear();
@@ -144,6 +173,7 @@ fn draw(water: &Water, map: Option<&Crs>) -> Result<Option<Drawn>, String> {
     Ok(Some(Drawn {
         picture,
         shore,
+        area,
         surface: Arc::new(surface),
     }))
 }

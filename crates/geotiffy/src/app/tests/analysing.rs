@@ -2043,6 +2043,38 @@ fn water_fills_the_hollow_clicked_on_the_map_up_to_where_it_spills_over_or_to_a_
 }
 
 #[test]
+fn water_too_small_to_see_has_a_ring_around_it_and_a_button_that_shows_it() {
+    let (_folder, path) = pool();
+    let mut window = open(&[&path]);
+    use_tool(&mut window, "map", "Fill with water");
+    let place = click_map(&mut window, 0.0, 0.0);
+    wait(&mut window, "the water", is_quiet);
+    let ring = |window: &mut Window| {
+        let app = app(window);
+        let view = app.here.view.unwrap();
+        let filled = app.analysing.summing.water().unwrap();
+        let drawn = filled.drawn.as_ref().unwrap();
+        drawn.ring(app.here.canvas, &view::Placing::Flat(view))
+    };
+    assert_eq!(ring(&mut window), None);
+    // The pool is 20 metres wide, which are 2 points of the window.
+    app(&mut window).here.view.as_mut().unwrap().scale = 10.0;
+    window.run_steps(2);
+    let (middle, radius) = ring(&mut window).unwrap();
+    let state = app(&mut window);
+    let at = (state.here.view.unwrap()).to_window(state.here.canvas, place);
+    assert!(middle.distance(at) < 3.0 && radius > 10.0, "{middle} {at}");
+
+    window.get_by_label("Zoom to the water").click();
+    window.run_steps(3);
+    assert_eq!(ring(&mut window), None);
+    let state = app(&mut window);
+    let shown = state.here.view.unwrap().area(state.here.canvas);
+    let height = shown.north - shown.south;
+    assert!((20.0..25.0).contains(&height), "{height}");
+}
+
+#[test]
 fn shallow_water_shows_its_heights_as_finely_as_it_is_deep() {
     // The pool, a thousand times as low.
     let (_folder, path) = file(|path| {
@@ -2117,7 +2149,7 @@ fn a_ring_turns_at_the_pointer_while_the_way_of_the_water_is_late() {
     click_map(&mut window, inside.x, inside.y);
     assert_eq!(
         turns_after_a_while(&mut window),
-        Some((Some("Working out the flow"), false))
+        Some((Some("Working out the flow"), true))
     );
     app(&mut window).analysing.flowing.stop();
     app(&mut window).analysing.flowing.is_held = false;

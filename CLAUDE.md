@@ -78,6 +78,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   field for a size is a `Typed`. The engine's `measures.rs` has the units, and reports take one of its `Measures`.
 - `crates/geotiffy/src/app/heights.rs`: what heights count from, in the window. In its tests no model is ever downloaded or found on the computer:
   use those inside the program, EGM2008 and EGM96.
+- `crates/geotiffy/src/app/waiting.rs`: the ring at the pointer while a tool works something out. A tool that follows the pointer gives it a `Waiting`.
+- `crates/geotiffy/src/file_types.rs`: a test only. A new kind of file that the engine opens goes into the three lists in `installer` too, or it fails.
 - `crates/geotiffy/src/app/look.rs` has the colours, and `keyboard.rs` what the keys go to. A list that scrolls uses `show_following`, and its rows `in_row`.
   Every widget needs a name: `app/tests/every_stop.rs` goes around with Tab, so give a new panel or job a place in it.
 - `crates/geotiffy/src/region.rs`: the country of the system, for the usual paper and units. Its part for macOS is only tried on a Mac.

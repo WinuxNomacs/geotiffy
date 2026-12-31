@@ -241,6 +241,16 @@ impl App {
         }
     }
 
+    pub(super) fn zoom_to_water(&mut self) {
+        let area = (self.water_shown())
+            .and_then(|filled| filled.drawn.as_ref())
+            .and_then(|drawn| drawn.area);
+        if let Some(area) = area {
+            let area = Area::with_a_size(area);
+            self.here.view = Some(View::of(&area, self.here.canvas.size()));
+        }
+    }
+
     /// Asks where to save the features of a layer, or only those selected, as a new file.
     pub(super) fn ask_where_to_save_features(
         &mut self,

@@ -294,6 +294,8 @@ fn grid_of(grid: &MaskGrid) -> Grid<'_> {
 
 struct WorkingOut {
     source: Source,
+    /// Where the click was that began it.
+    place: (f64, f64),
     band: usize,
     progress: Progress,
     job: Job<Result<Option<FlowField>, String>>,
@@ -368,7 +370,7 @@ impl Flowing {
             return Some(Waiting {
                 progress: &it.progress,
                 about: Some("Working out the flow"),
-                place,
+                place: Some(it.place),
             });
         }
         self.running.as_ref().map(|it| Waiting {
@@ -535,7 +537,7 @@ impl Flowing {
                 self.fixed = Some(place);
             }
             if !is_known {
-                self.work_out(ui.ctx(), &subject);
+                self.work_out(ui.ctx(), &subject, place.0);
             }
         }
         let question = match self.ask {
@@ -613,7 +615,7 @@ impl Flowing {
         }
     }
 
-    fn work_out(&mut self, context: &egui::Context, subject: &Subject) {
+    fn work_out(&mut self, context: &egui::Context, subject: &Subject, place: (f64, f64)) {
         let source = subject.raster.source.clone();
         if (self.working_out.as_ref())
             .is_some_and(|it| it.source == source && it.band == subject.band)
@@ -636,6 +638,7 @@ impl Flowing {
         let (open, band) = (subject.opener(), subject.band);
         self.working_out = Some(WorkingOut {
             source,
+            place,
             band,
             progress,
             job: Job::start(context, move || work_out(band, open, &reported)),
