@@ -4165,11 +4165,17 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
     cause is not known, and may be GitHub's trouble of that day or ours. The test now has a limit for each step and says where it hung (`installer/test-installer.ps1`).
   - **[Run 52877417224](https://github.com/WinuxNomacs/geotiffy/actions/runs/52877417224) on 2026-12-31, at 09eb016:** Windows, Linux and macOS passed, and the installer's test hung again. The
     whole machine freezes: neither the limits in the script nor GitHub's limit of 15 minutes for the step ended it, and no log or picture was kept. The image of the build machine is that of
-    2026-12-19, when the test passed. Of the installer only texts changed since. The window of 0.2.0, on the software renderer here, takes about 400 MB, goes idle and closes. Cause not known.
+    2026-12-19, when the test passed. Of the installer only texts changed since. The window of 0.2.0, on the software renderer here, takes about 400 MB, goes idle and closes.
   - Found with it: a job that runs out of time counts as cancelled, not failed, so the files were put together without the installer's test, and a tag would have made its draft. The
     workflow now names the jobs that must have passed.
-  - Next: a run of the installer's test alone, on the packages of that run, that uploads what the machine does every few seconds (branch `diagnose-installer`, never merged). It needs the user's
-    yes. No tag before the cause is known and the whole workflow passes.
+  - **The cause, found on 2026-12-31:** GitHub's own agent on its Windows machines (`provjobd`) opens each program that was just started. Windows Installer closes who holds a file that it
+    replaces or removes, so it closed that agent (concluded from the trials, not seen itself), and the machine was lost without a log. Not a fault of Geotiffy or its installer: the packages of 2026-12-19 lose machines too, a machine that
+    only opens the window or does nothing does not, and the images windows-2025 and windows-2022 are no better. Others found the same in December (roomler/roomler-ai issue 5355).
+  - **Corrected in `installer/test-installer.ps1`:** it waits until nobody but Geotiffy has the program open, and forbids Windows Installer to close programs. The window is closed by itself, in the
+    same way of Windows, before the upgrade. The test as it was lost 14 of 43 machines, the corrected one none of 20, with three rounds on each (run 52914619984). No longer tried in one go: the
+    upgrade over an open window, which passed with these packages before.
+  - Tried on the way: a 0.1.0 built by the workflow on 2026-12-19 is upgraded to 0.2.0 by its installer, for one user and for everyone.
+  - Next: the whole workflow once more on `release/0.2.0`. No tag before it passes.
   After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
 - **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
@@ -4178,7 +4184,7 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
 - **Done on 2026-12-30: the rehearsal of the upgrade from 0.1.0, on Windows, without its installer.** The published 0.1.0 wrote 18 projects, with every kind of style, and the
   picture of each. 0.2.0 opens them all and draws the same pixels, in Python and on the command line, also after saving them again. Settings and a project from the window of
   0.1.0 open in that of 0.2.0 with the places of the panels, the recent files, the folders and an added service of map tiles as they were.
-- Not rehearsed: installing 0.2.0 over the published 0.1.0. The workflow upgrades from a trial 0.0.1 on a throwaway machine, with the same installer.
+- Installing 0.2.0 over 0.1.0 was tried on GitHub's machines on 2026-12-31, with the installer of 0.1.0 built on 2026-12-19, not the published file.
 - The tag, which needs the user's yes.
 
 Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
