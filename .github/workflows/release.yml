@@ -239,7 +239,7 @@ jobs:
           name: older-installer
           path: dist
       - name: Install, upgrade and uninstall
-        # Took 80 seconds in December 2026. Less than the job has, so that the pictures and logs are kept when it is stuck.
+        # Takes about two minutes. Less than the job has, so that the pictures and logs are kept when it is stuck.
         timeout-minutes: 15
         shell: pwsh
         run: installer/test-installer.ps1 -Version "${env:VERSION}" -Out pictures
