@@ -13,6 +13,7 @@ keywords = ["geotiff", "gis", "raster", "elevation", "orthophoto", "gdal"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
+    "Operating System :: MacOS",
     "Operating System :: Microsoft :: Windows",
     "Operating System :: POSIX :: Linux",
     "Programming Language :: Python :: 3",

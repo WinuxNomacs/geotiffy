@@ -14,10 +14,62 @@ $script:wrong = 0
 function Test-That([string]$what, [bool]$isTrue) {
   if ($isTrue) { "  good   $what" } else { $script:wrong++; "  WRONG  $what"; "::error::$what" }
 }
-# Runs Windows Installer without its pages. Expects this answer, and where it refuses, this reason in what it writes down.
-function Invoke-Installer([string]$what, [string]$arguments, [int]$expected, [string]$reason) {
+# Who has a file open, as Windows Installer asks for it before it closes them.
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class Holders {
+  [StructLayout(LayoutKind.Sequential, Pack = 4)] struct Unique { public int Id; public long Started; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public Unique Process;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Name; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string Service;
+    public int Type; public uint Status; public uint Session; [MarshalAs(UnmanagedType.Bool)] public bool Restartable; }
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmStartSession(out uint session, int flags, StringBuilder key);
+  [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)] static extern int RmRegisterResources(uint session, uint files, string[] names, uint n, IntPtr a, uint m, IntPtr b);
+  [DllImport("rstrtmgr.dll")] static extern int RmGetList(uint session, out uint needed, ref uint count, [In, Out] Info[] infos, ref uint reasons);
+  [DllImport("rstrtmgr.dll")] static extern int RmEndSession(uint session);
+  [DllImport("rstrtmgr.dll", EntryPoint = "RmRegisterResources")] static extern int RmRegisterProcess(uint session, uint files, IntPtr names, uint n, [In] Unique[] processes, uint m, IntPtr b);
+  [DllImport("rstrtmgr.dll")] static extern int RmShutdown(uint session, uint flags, IntPtr told);
+  // Closes this process alone as Windows Installer closes those that hold its files: asked, not forced. 0 when it has closed.
+  public static int Close(int id, long started) {
+    uint session; int answer = RmStartSession(out session, 0, new StringBuilder(33)); if (answer != 0) return answer;
+    try {
+      answer = RmRegisterProcess(session, 0, IntPtr.Zero, 1, new[] { new Unique { Id = id, Started = started } }, 0, IntPtr.Zero);
+      return answer != 0 ? answer : RmShutdown(session, 0, IntPtr.Zero);
+    } finally { RmEndSession(session); }
+  }
+  public static int[] Of(string file) {
+    uint session; int answer = RmStartSession(out session, 0, new StringBuilder(33)); if (answer != 0) throw new Exception("RmStartSession " + answer);
+    try {
+      answer = RmRegisterResources(session, 1, new[] { file }, 0, IntPtr.Zero, 0, IntPtr.Zero); if (answer != 0) throw new Exception("RmRegisterResources " + answer);
+      var infos = new Info[50]; uint count = 50, needed, reasons = 0;
+      answer = RmGetList(session, out needed, ref count, infos, ref reasons); if (answer != 0) throw new Exception("RmGetList " + answer);
+      var ids = new List<int>(); for (int n = 0; n < count; n++) ids.Add(infos[n].Process.Id); return ids.ToArray();
+    } finally { RmEndSession(session); }
+  }
+}
+'@
+# GitHub's own agent (provjobd) opens a program that was just started, to look at it. When Windows Installer replaces or removes the
+# program just then, it closes that agent, and the machine is lost without a log: 12 of 37 were, in December 2026. So here it is never
+# allowed to close anything, and this waits until for three seconds nobody but Geotiffy has had the program open.
+function Wait-Unheld {
+  foreach ($program in "$ofUser\geotiffy.exe", "$ofEveryone\geotiffy.exe") {
+    if (-not (Test-Path $program)) { continue }
+    $free = 0
+    for ($i = 0; $i -lt 240 -and $free -lt 12; $i++) {
+      $others = @([Holders]::Of($program) | ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } | Where-Object ProcessName -NE 'geotiffy' | ForEach-Object ProcessName)
+      if ($others) { if ($free -or $i -eq 0) { "  held by $others" }; $free = 0 } else { $free++ }
+      Start-Sleep -Milliseconds 250
+    }
+    if ($free -lt 12) { throw "$program is still held by $others after a minute" }
+  }
+}
+# Runs Windows Installer without its pages. Expects this answer, and where it refuses, this reason in what it writes down. One that
+# does not end within so many seconds ends the test: nothing can be installed beside it.
+function Invoke-Installer([string]$what, [string]$arguments, [int]$expected, [string]$reason, [int]$limit = 180) {
   $log = Join-Path $Out (($what -replace '[^\w]+', '-') + '.log')
-  $p = Start-Process msiexec.exe -ArgumentList "$arguments /qn /norestart /l*v `"$log`"" -PassThru -Wait
+  Wait-Unheld
+  $p = Start-Process msiexec.exe -ArgumentList "$arguments MSIRESTARTMANAGERCONTROL=Disable /qn /norestart /l*v `"$log`"" -PassThru
+  $null = $p.Handle   # keeps the answer readable
+  if (-not $p.WaitForExit($limit * 1000)) { Save-Screen "stuck-$($what -replace '[^\w]+', '-')"; throw "$what did not end within $limit seconds" }
   Test-That "$what (answer $($p.ExitCode))" ($p.ExitCode -eq $expected)
   if ($reason) { Test-That "the reason is: $reason" ([bool](Select-String -LiteralPath $log -SimpleMatch $reason -Quiet)) }
 }
@@ -102,7 +154,7 @@ function Save-Screen([string]$name) {
 }
 # Goes through the pages as a person does.
 function Invoke-Pages([string]$name, [string]$file, [string[]]$buttons) {
-  $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" /l*v `"$Out\$name.log`"" -PassThru
+  $p = Start-Process msiexec.exe -ArgumentList "/i `"$file`" MSIRESTARTMANAGERCONTROL=Disable /l*v `"$Out\$name.log`"" -PassThru
   $n = 0
   foreach ($button in $buttons) {
     $n++
@@ -115,6 +167,13 @@ function Invoke-Pages([string]$name, [string]$file, [string[]]$buttons) {
   }
   Test-That "${name}: the pages come to an end" $p.WaitForExit(60000)
   Test-That "$name (answer $($p.ExitCode))" ($p.ExitCode -eq 0)
+}
+# The names of the properties an installer sets.
+function Get-Properties([string]$file) {
+  $installer = New-Object -ComObject WindowsInstaller.Installer
+  $database = $installer.OpenDatabase($file, 0); $view = $database.OpenView('SELECT `Property` FROM `Property`'); $null = $view.Execute()
+  while ($row = $view.Fetch()) { $row.StringData(1); $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($row) }
+  $null = $view.Close(); foreach ($thing in $view, $database, $installer) { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($thing) }
 }
 # A copy of an installer that fails after it has put its files in. 1058 is a command (34) that runs while the changes are made (1024).
 function New-BrokenInstaller([string]$file) {
@@ -157,10 +216,13 @@ Invoke-Installer 'a failing upgrade' "/i `"$(New-BrokenInstaller $new)`"" 1603 '
 Test-Installation 'user' '0.0.1' $false
 
 '== Upgrade while the window is open'
+# In two steps, so that only the window is closed: the installer of users does both, unless it holds a property that forbids it.
 $open = Start-Process "$ofUser\geotiffy.exe" -PassThru; Start-Sleep 5
-Invoke-Installer 'upgrade with an open window' "/i `"$new`"" 0
-Test-That 'the window was closed' $open.WaitForExit(5000)
+$answer = [Holders]::Close($open.Id, $open.StartTime.ToFileTime())
+Test-That "the window closes when an installer asks it to (answer $answer)" ($answer -eq 0 -and $open.WaitForExit(5000))
 if (-not $open.HasExited) { Stop-Process -Id $open.Id }
+Test-That 'the installer closes the programs that hold its files' (-not (Get-Properties $new | Where-Object { $_ -in 'MSIRESTARTMANAGERCONTROL', 'MSIDISABLERMRESTART' }))
+Invoke-Installer 'upgrade after an open window' "/i `"$new`"" 0
 Test-Installation 'user' $Version $false
 Test-That 'the settings are still there' (-not ($settings | Where-Object { -not (Test-Path $_.FullName) }))
 

@@ -26,7 +26,7 @@ pip install geotiffy
 ```
 
 There are packages for Windows, and for Linux with glibc 2.34 or newer (such as Ubuntu 22.04, Debian 12, Fedora 35 and RHEL 9), both for
-64-bit Intel and AMD processors, and from the release after 0.1.0 on for macOS 11 or newer on Apple silicon. There is no source package:
+64-bit Intel and AMD processors, and for macOS 11 or newer on Apple silicon. There is no source package:
 elsewhere, [prepare the build](../README.md#build-it) and run `pip install ./crates/python` in the folder of the repository.
 
 This brings numpy along, and only the library: the program with its window and commands is a separate file. `geotiffy.licences()` gives
@@ -921,6 +921,6 @@ warnings.simplefilter("ignore", geotiffy.InexactConversion)
 - On Linux, a forked process draws in 3D with Vulkan. A process forked from one that had drawn in 3D with other graphics drivers (OpenGL,
   where Vulkan has none) cannot, and says so, since those do not start again in a fork: start the processes that draw in 3D with
   `multiprocessing`'s "spawn" or "forkserver", or draw in 3D only after forking.
-- On macOS, no process forked after `import geotiffy` draws in 3D, and it says so. `multiprocessing` starts processes with "spawn" there
+- On macOS, no forked process draws in 3D, and it says so. `multiprocessing` starts processes with "spawn" there
   unless told otherwise, and those draw.
 - It works beside rasterio and GDAL in one script: each has its own copy of GDAL, and neither changes the settings of the other.

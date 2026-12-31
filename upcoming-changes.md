@@ -41,7 +41,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 10. Done on 2026-12-28: a folder of tiles as one layer, as large orthophotos and surfaces are often delivered
    ([plan](#planning-a-folder-of-tiles-as-one-layer), with the user's four decisions of 2026-12-28; all three parts are done: the engine, commands and Python; the window and projects; writing a raster as tiles).
 11. In progress (2026-12-28): the review before the release, and 0.2.0. The review is done: everything since 0.1.0 was read in eight areas, and what was found is corrected and
-   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. Next: [on the user's Mac](#next-on-the-users-mac-and-then-the-release), then the release.
+   merged ([results](#the-review-before-020-what-it-found)). The corrections were read a second time on 2026-12-30, and what that found is corrected too. The check on the user's Mac is done too (2026-12-30). Next: [on the Windows machine](#next-on-the-users-mac-and-then-the-release), then the release.
 
 **Before the next release** (the user, 2026-12-17, 2026-12-20 and 2026-12-26): sooner than planned before, so that surveyors can try what is built.
 
@@ -4149,11 +4149,44 @@ What it was to check:
 4. The branch `release/0.2.0`: the version in `Cargo.toml` and the lock, the changelog's "Unreleased", and the README's status and file names. Follow the skill
    `package-release`.
 
+**The branch `release/0.2.0`** (2026-12-30, pushed, not merged yet): the version, the lock, the changelog, the README, `THIRD-PARTY.txt` (which named the old `zbus`)
+and macOS among the labels of the Python package. On the Mac, all tests pass on it and a trial disk image opens and works.
+
 **Back on the Windows machine, before the tag**
 
-- The Linux tests in the el9 container, if code changed on the Mac.
-- The rehearsal of the upgrade from 0.1.0, with the installer and with settings and projects written by it. 0.1.0 was only made for Windows and Linux.
-- The tag, which needs the user's yes.
+- **The release workflow, first:** started by hand on `release/0.2.0` at bf56bdc, [run 52838012535](https://github.com/WinuxNomacs/geotiffy/actions/runs/52838012535).
+  It is the only check of signing, notarizing and the 3D tests of Python on GitHub's Mac, and it had not passed when the work moved to Windows: no tag before it does.
+  Two runs before it (52808882994 and 52819812522) stayed in the queue without a machine and were cancelled: GitHub had a backlog in assigning machines on 2026-12-30,
+  see githubstatus.com. **It failed on 2026-12-30,** with Windows and Linux passed, and on macOS all Rust tests, the signing and the notarizing:
+  - macOS, Python: of two forks that each loaded the package themselves and drew in 3D, one lost its graphics device. The refusal of the Mac session only knew forks made after
+    loading. Corrected and merged into `release/0.2.0`: the system is asked whether the process is a bare fork (`is_bare_fork` in `crates/scene/src/lib.rs`). All tests pass on
+    Windows and Linux, and on GitHub's Mac in run 52877417224.
+  - The installer's test on Windows hung until its limit of 30 minutes, where it took 80 seconds in December. The machine no longer answered: no log and no picture was kept, so the
+    cause is not known, and may be GitHub's trouble of that day or ours. The test now has a limit for each step and says where it hung (`installer/test-installer.ps1`).
+  - **[Run 52877417224](https://github.com/WinuxNomacs/geotiffy/actions/runs/52877417224) on 2026-12-31, at 09eb016:** Windows, Linux and macOS passed, and the installer's test hung again. The
+    whole machine freezes: neither the limits in the script nor GitHub's limit of 15 minutes for the step ended it, and no log or picture was kept. The image of the build machine is that of
+    2026-12-19, when the test passed. Of the installer only texts changed since. The window of 0.2.0, on the software renderer here, takes about 400 MB, goes idle and closes.
+  - Found with it: a job that runs out of time counts as cancelled, not failed, so the files were put together without the installer's test, and a tag would have made its draft. The
+    workflow now names the jobs that must have passed.
+  - **The cause, found on 2026-12-31:** GitHub's own agent on its Windows machines (`provjobd`) opens each program that was just started. Windows Installer closes who holds a file that it
+    replaces or removes, so it closed that agent (concluded from the trials, not seen itself), and the machine was lost without a log. Not a fault of Geotiffy or its installer: the packages of 2026-12-19 lose machines too, a machine that
+    only opens the window or does nothing does not, and the images windows-2025 and windows-2022 are no better. Others found the same in December (roomler/roomler-ai issue 5355).
+  - **Corrected in `installer/test-installer.ps1`:** it waits until nobody but Geotiffy has the program open, and forbids Windows Installer to close programs. The window is closed by itself, in the
+    same way of Windows, before the upgrade. The test as it was lost 14 of 43 machines, the corrected one none of 20, with three rounds on each (run 52914619984). No longer tried in one go: the
+    upgrade over an open window, which passed with these packages before.
+  - Tried on the way: a 0.1.0 built by the workflow on 2026-12-19 is upgraded to 0.2.0 by its installer, for one user and for everyone.
+  - **[Run 52915468080](https://github.com/WinuxNomacs/geotiffy/actions/runs/52915468080) on 2026-12-31, at 72c4467, passed entirely:** 2048 Rust and 281 Python tests on Windows, 2044 and 294 on Linux,
+    2046 and 293 on macOS, the disk image notarized, and the installer's test. The packages were looked at: all seven are there with the right checksums, and those for Windows and Linux start and say 0.2.0.
+  After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
+- Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
+- **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
+  `windows-sys` in `Cargo.lock`. They are as before, so the workflow has to run again on the corrected branch. With that, 2048 Rust and 281 Python tests pass on Windows,
+  2044 and 294 in the el9 container (forks still draw in 3D there), and the real window works on Windows and in WSL (Wayland and X11).
+- **Done on 2026-12-30: the rehearsal of the upgrade from 0.1.0, on Windows, without its installer.** The published 0.1.0 wrote 18 projects, with every kind of style, and the
+  picture of each. 0.2.0 opens them all and draws the same pixels, in Python and on the command line, also after saving them again. Settings and a project from the window of
+  0.1.0 open in that of 0.2.0 with the places of the panels, the recent files, the folders and an added service of map tiles as they were.
+- Installing 0.2.0 over 0.1.0 was tried on GitHub's machines on 2026-12-31, with the installer of 0.1.0 built on 2026-12-19, not the published file.
+- **Next: the tag `v0.2.0` on `main`, which needs the user's yes.** Its date in the changelog is 2026-12-31: correct it when the tag comes later. Then the user publishes the draft.
 
 Not in the repository, and only on the Windows machine: `data/kmz` (the user's own DJI missions, at real sites: never commit them) and `ignored/` (large samples).
 No test needs them.
