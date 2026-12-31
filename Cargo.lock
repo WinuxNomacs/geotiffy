@@ -1668,6 +1668,7 @@ name = "geotiffy-scene"
 version = "0.2.0"
 dependencies = [
  "geotiffy-core",
+ "libc",
  "png",
  "tempfile",
  "test-files",
