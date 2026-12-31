@@ -89,18 +89,25 @@ pub struct Identified {
     place_text: String,
     job: Option<Job<Answers>>,
     answers: Vec<Answer>,
+    /// The ground of the map, when the map does not show it.
+    hidden_ground: Option<LayerId>,
     /// Of the vector layers, from the top down.
     features: Vec<FoundIn>,
     has_failed: bool,
 }
 
 impl Identified {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "what is asked, all of it named where it is made"
+    )]
     pub fn start(
         context: &egui::Context,
         place: (f64, f64),
         scale: f64,
         longitude_latitude: Option<(f64, f64)>,
         layers: Vec<Asked>,
+        hidden_ground: Option<LayerId>,
         vectors: Vec<AskedFeatures>,
         map: Option<Crs>,
     ) -> Self {
@@ -116,6 +123,7 @@ impl Identified {
             place_text: place_text(place, scale),
             job: Some(job),
             answers: Vec::new(),
+            hidden_ground,
             features: Vec::new(),
             has_failed: false,
         }
@@ -282,6 +290,9 @@ impl Identified {
             is_any = true;
             ui.separator();
             ui.add(egui::Label::new(egui::RichText::new(&layer.name).strong()).truncate());
+            if self.hidden_ground == Some(*id) {
+                ui.weak("The ground of the map, which is hidden");
+            }
             match answer {
                 Ok(Some(pixel)) => show_pixel(ui, pixel, *id, &layer.data),
                 Ok(None) => {}

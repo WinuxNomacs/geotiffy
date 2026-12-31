@@ -204,6 +204,24 @@ impl Tool {
         !self.takes_features() || matches!(self, Tool::Distance | Tool::Heights)
     }
 
+    /// Whether it works on the heights of one layer.
+    fn takes_heights(self) -> bool {
+        matches!(
+            self,
+            Tool::Volume
+                | Tool::CutAndFill
+                | Tool::Survey
+                | Tool::Clearance
+                | Tool::LineUp
+                | Tool::Contours
+                | Tool::Terrain
+                | Tool::NotGround
+                | Tool::Water
+                | Tool::Flow
+                | Tool::Viewshed
+        )
+    }
+
     fn makes_file(self) -> bool {
         match self {
             Tool::Histogram
@@ -429,8 +447,10 @@ struct Sight {
 pub struct Analysing {
     tool: Tool,
     tools: ToolList,
-    /// For the tools that look at one layer.
-    pub pick: Pick,
+    /// For the tools about the values of one layer.
+    pick: Pick,
+    /// For the tools about its heights, which start with the ground of the map.
+    pub heights: Pick,
     /// Whether a layer has a place in the profile. Those that the map shows in colours for heights do until the user says
     /// otherwise.
     wanted: HashMap<LayerId, bool>,
@@ -471,6 +491,7 @@ impl Analysing {
             tool: Tool::default(),
             tools: ToolList::default(),
             pick: Pick::default(),
+            heights: Pick::default(),
             wanted: HashMap::new(),
             colours: HashMap::new(),
             drawing: None,
@@ -502,8 +523,10 @@ impl Analysing {
         }
     }
 
-    pub fn choose(&mut self, layer: LayerId) {
+    /// The tools about heights go on with the ground when it is a picture.
+    pub fn choose(&mut self, layer: LayerId, is_picture: bool) {
         self.pick.layer = Some(layer);
+        self.heights.layer = (!is_picture).then_some(layer);
         self.pixeling.distance_layer = Some(layer);
         self.counting.layer = Some(layer);
         if !self.tool.takes_rasters() {
@@ -518,7 +541,7 @@ impl Analysing {
 
     pub fn opened(&mut self, layer: LayerId, file: &Path) {
         if (self.converted.take_if(|it| is_same_file(it, file))).is_some() {
-            self.pick.layer = Some(layer);
+            self.heights.layer = Some(layer);
         }
     }
 
@@ -735,12 +758,28 @@ impl Analysing {
     }
 
     fn chosen<'a, 'b>(&self, rasters: &'a [Candidate<'b>]) -> Option<&'a Candidate<'b>> {
-        self.pick.chosen(rasters, None)
+        match self.tool.takes_heights() {
+            true => self.heights.chosen_heights(rasters, None),
+            false => self.pick.chosen(rasters, None),
+        }
+    }
+
+    fn band(&self, raster: &Candidate) -> usize {
+        match self.tool.takes_heights() {
+            true => self.heights.band(raster),
+            false => self.pick.band(raster),
+        }
+    }
+
+    /// Whether the tool in use works on heights.
+    pub fn uses_heights(&self) -> bool {
+        self.tool.takes_heights()
     }
 
     fn is_wanted(&self, raster: &Candidate) -> bool {
         let wanted = self.wanted.get(&raster.layer()).copied();
-        wanted.unwrap_or(raster.is_visible && raster.is_placed && raster.shows_heights())
+        let is_seen = raster.is_visible && raster.shows_heights();
+        wanted.unwrap_or(raster.is_placed && (is_seen || raster.is_ground))
     }
 
     /// Those that the profile shows, from the top down.
@@ -767,7 +806,7 @@ impl Analysing {
         self.question = match self.tool {
             Tool::Histogram => self.chosen(rasters).map(|raster| Question::Histogram {
                 source: Box::new(raster.source.clone()),
-                band: self.pick.band(raster),
+                band: self.band(raster),
                 finish: Finish {
                     hidden: raster.style.finish.hidden.clone(),
                     ..Finish::default()
@@ -854,24 +893,26 @@ impl Analysing {
             Tool::Profile => self.show_profile(ui, rasters, actions),
             Tool::Sections => self.show_sections(ui, rasters, around.map, actions),
             Tool::Survey => {
-                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
                 let subject = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 (self.surveying).show(ui, subject, around.points, around.map, actions);
             }
             Tool::Clearance => {
-                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
                 let subject = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 let (lines, downloads) = (around.lines, self.downloads);
                 (self.clearing).show(ui, subject, lines, around.map, downloads, actions);
@@ -883,7 +924,7 @@ impl Analysing {
                 };
                 let subject = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 match self.tool {
                     Tool::Count => self.summing.show_count(ui, subject),
@@ -894,33 +935,36 @@ impl Analysing {
                 }
             }
             Tool::Water => {
-                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
                 let subject = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 (self.summing).show_water(ui, subject, around.map, actions);
             }
             Tool::Viewshed => {
-                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
                 let subject = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 (self.viewing).show(ui, subject, around.map, actions);
             }
             Tool::Flow => {
-                self.pick.choose(ui, "Heights:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "Heights:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
-                let band = self.pick.band(raster);
+                let band = self.band(raster);
                 self.flowing.choose(ui);
                 if self.flowing.asks() {
                     self.computing.making.rest();
@@ -957,7 +1001,7 @@ impl Analysing {
                 };
                 let chosen = Chosen {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 match self.tool {
                     Tool::Reclassify => {
@@ -982,7 +1026,7 @@ impl Analysing {
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
-                let band = self.pick.band(raster);
+                let band = self.band(raster);
                 let subject = Subject { raster, band };
                 let onto = (self.summing).show_lining_up(ui, subject, rasters, around, actions);
                 let onto = onto.map(|(other, unchanged)| {
@@ -996,13 +1040,14 @@ impl Analysing {
                 (self.computing).show_lineup(ui, chosen, onto, around, actions);
             }
             Tool::CutAndFill => {
-                self.pick.choose(ui, "After:", "Band:", rasters, None);
+                self.heights
+                    .choose_heights(ui, "After:", "Band:", rasters, None);
                 let Some(raster) = self.chosen(rasters) else {
                     return;
                 };
                 let after = Subject {
                     raster,
-                    band: self.pick.band(raster),
+                    band: self.band(raster),
                 };
                 match (self.summing).show_cut_and_fill(ui, after, rasters, around, actions) {
                     Some((surveys, before)) => {
@@ -1061,7 +1106,10 @@ impl Analysing {
     }
 
     fn choose_source(&mut self, ui: &mut Ui, rasters: &[Candidate]) {
-        self.pick.choose(ui, "Layer:", "Band:", rasters, None);
+        match self.tool.takes_heights() {
+            true => (self.heights).choose_heights(ui, "Layer:", "Band:", rasters, None),
+            false => self.pick.choose(ui, "Layer:", "Band:", rasters, None),
+        }
     }
 
     /// Possible once the chart shows what has been chosen.

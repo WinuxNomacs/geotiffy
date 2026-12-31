@@ -532,6 +532,25 @@ def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights
     assert "scene" not in kept and kept["geotiffy_project"] == 2
 
 
+def test_a_project_keeps_the_ground_that_was_said_in_the_window(hills, island, tmp_path):
+    file = tmp_path / "site.geotiffy"
+    geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)]).save(file)
+    document = json.loads(file.read_text("utf-8"))
+    # As the window saves it: hills.tif, below, is the ground.
+    document.update(geotiffy_project=12, ground=2)
+    file.write_text(json.dumps(document), "utf-8")
+    opened = geotiffy.open_project(file)
+    opened.layers.reverse()
+    again = tmp_path / "again.geotiffy"
+    opened.save(again)
+    assert json.loads(again.read_text("utf-8"))["ground"] == 1
+    # Without that layer, there is none.
+    opened.layers.pop(0)
+    opened.save(again, overwrite=True)
+    kept = json.loads(again.read_text("utf-8"))
+    assert "ground" not in kept and kept["geotiffy_project"] == 1
+
+
 def test_a_project_keeps_the_two_views_of_the_window_with_what_they_still_can_show(hills, island, tmp_path):
     file = tmp_path / "site.geotiffy"
     project = geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)])

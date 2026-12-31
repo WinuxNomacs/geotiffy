@@ -583,6 +583,8 @@ class Project:
         self._view = None if view is None else to_bounds(view)
         # The 3D view that the window saved, kept as it is: the layer of its heights, its camera, exaggeration and light.
         self._scene: tuple[Layer, tuple[float, float, float, float, float, float], float, bool] | None = None
+        # The layer that the user of the window said is the ground: the 3D view and the tools of the window use its heights.
+        self._ground: Layer | None = None
         # The views that the window saved, kept as they are: the map theme of the first, and the second view, if any: how the
         # two share the window, whether they follow each other, and its place, 3D view and map theme.
         self._views: tuple[str | None, tuple[str, float, bool, Any, Any, str | None] | None] = (None, None)
@@ -758,6 +760,7 @@ class Project:
             place = next((place for place, layer in enumerate(layers) if layer is heights), None)
             # Without the layer of its heights, it is left out.
             scene = None if place is None else (place, camera, exaggeration, light)
+        ground = next((place for place, layer in enumerate(layers) if layer is self._ground), None)
         first_theme, second = self._views
         if second is not None:
             split, share, follows, place_of_view, second_scene, theme = second
@@ -772,6 +775,7 @@ class Project:
             "view": self.view,
             "layers": [layer._given(layers) for layer in layers],
             "scene": scene,
+            "ground": ground,
             "groups": [(str(group.name), bool(group.visible), not group.folded) for group in groups],
             "rows": rows,
             "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
@@ -950,6 +954,8 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
             direction, height, exaggeration, several_sides = about["shade"]["light"]
             layer._shade_light = (direction, height, exaggeration, several_sides)
             layer._shade_band = about["shade"]["band"]
+    if loaded["ground"] is not None:
+        project._ground = project.layers[loaded["ground"]]
     if loaded["scene"] is not None:
         heights, camera, exaggeration, light = loaded["scene"]
         project._scene = (project.layers[heights], camera, exaggeration, light)

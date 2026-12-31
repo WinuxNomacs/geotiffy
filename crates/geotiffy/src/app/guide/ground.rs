@@ -205,8 +205,8 @@ impl CleanGround {
         let own = surface.map(Candidate::layer);
         let unusable = surface.and_then(why_not);
         let chosen = surface.filter(|_| unusable.is_none()).map(|raster| {
-            analysing.pick.layer = Some(raster.layer());
-            let band = analysing.pick.band(raster);
+            analysing.heights.layer = Some(raster.layer());
+            let band = analysing.heights.band(raster);
             Chosen { raster, band }
         });
         let filter = analysing.computing.ground_filter();
@@ -269,7 +269,7 @@ impl CleanGround {
                         ui,
                         "Buildings, trees, machines and all else that is to be taken off. You can correct what is found.",
                     );
-                    analysing.pick.choose_band(ui, "Band:", chosen.raster);
+                    analysing.heights.choose_band(ui, "Band:", chosen.raster);
                     analysing.computing.show_standing(ui, chosen);
                     if marks.is_some() {
                         // To find the same again would only lose what was corrected.

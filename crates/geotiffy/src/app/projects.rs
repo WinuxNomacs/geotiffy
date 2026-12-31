@@ -358,6 +358,18 @@ impl App {
         }
     }
 
+    /// The ground of a project that is being opened, once it is on the map.
+    pub(super) fn take_waiting_ground(&mut self) {
+        let Some(place) = self.waiting_ground else {
+            return;
+        };
+        let layer = self.project_places.get(&place).copied();
+        if layer.is_some() || !self.is_opening_project() {
+            self.waiting_ground = None;
+            self.ground.say(layer);
+        }
+    }
+
     /// The map of a project is seen in 3D, as it was saved, once the layer of the heights is on it. Without a graphics card,
     /// or when that layer cannot be opened, it stays flat.
     pub(super) fn start_waiting_scene(&mut self) {
@@ -388,6 +400,7 @@ impl App {
         let reason = match (layer, is_ready, self.scene_card.is_some()) {
             (Some(layer), true, true) => {
                 self.start_scene(layer);
+                self.ground.keep(layer);
                 if let Some(scene) = &mut self.here.scene {
                     scene.place_camera(waiting.camera);
                     scene.ground.exaggeration = waiting.exaggeration;
@@ -784,6 +797,10 @@ impl App {
                 .unwrap_or_default(),
             false => arranged_of(&self.map, &self.layouts, &entries),
         };
+        if !self.is_opening_project() {
+            let said = self.ground.said();
+            arranged.ground = said.and_then(|layer| find(&entries, &Read::Layer(layer)));
+        }
         arranged.bookmarks = self.bookmarks.clone();
         arranged.decorations = self.decorating.decorations.clone();
         let layers = entries.into_iter().zip(places).zip(shades);
@@ -1052,6 +1069,7 @@ impl App {
         self.waiting_shades.clear();
         self.waiting_scene = None;
         self.waiting_other_scene = None;
+        self.waiting_ground = None;
         self.here.scene = None;
         // A new map starts in one view.
         if let Some(other) = self.second.as_ref().map(|second| second.other.number) {
@@ -1109,6 +1127,7 @@ impl App {
         self.bookmarks = saved.arranged.bookmarks.clone();
         self.decorating.set(saved.arranged.decorations.clone());
         self.waiting_scene = next.project.scene;
+        self.waiting_ground = saved.arranged.ground;
         self.open_views(&saved.views, saved.view);
         // Empty at first: the layers go into them as they open.
         for group in &saved.arranged.groups {

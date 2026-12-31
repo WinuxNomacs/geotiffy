@@ -766,7 +766,7 @@ grouped.save("survey.geotiffy")
   east, north), crs=None)`, in the coordinates of `crs`, or of the map without it. `picture(bookmark=...)` and
   `save_picture(bookmark=...)` draw the place of one, seen from above, in place of `view`; with `theme=` too, as that theme shows it. A
   bookmark that the window kept in 3D keeps its camera when Python saves the project again, until its `view` or `crs` is changed, and is
-  drawn in 3D with it, over the heights of the 3D view of `view=`, or else of the top raster layer.
+  drawn in 3D with it, over the heights of the 3D view of `view=`, or else of the ground that the user of the window said, or the top raster layer.
 - `picture(view=1)` and `save_picture(view=1)` (or 2) draw a view as the window kept it: its place, its theme (unless `theme=` names
   another) and, when it was seen in 3D, its 3D view. In 3D, a longer side given as `size` is the width and the height two thirds of it,
   and the sky around the ground is see-through. Decorations are left out of a picture in 3D, with an `IncompletePicture` warning. It is

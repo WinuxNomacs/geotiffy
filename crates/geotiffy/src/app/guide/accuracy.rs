@@ -64,8 +64,8 @@ impl Accuracy {
         analysing.check_against_points();
         let surface = chosen_or_only(self.surface, around.rasters, None);
         let subject = surface.map(|raster| {
-            analysing.pick.layer = Some(raster.layer());
-            let band = analysing.pick.band(raster);
+            analysing.heights.layer = Some(raster.layer());
+            let band = analysing.heights.band(raster);
             Subject { raster, band }
         });
         let points = self.points(around.points);
@@ -120,7 +120,7 @@ impl Accuracy {
                 }
             }
             (2, Some(subject)) => {
-                analysing.pick.choose_band(ui, "Band:", subject.raster);
+                analysing.heights.choose_band(ui, "Band:", subject.raster);
                 let surveying = &mut analysing.surveying;
                 surveying.show_allowed(ui, subject);
                 note_heights(ui, subject);

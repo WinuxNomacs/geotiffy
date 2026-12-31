@@ -284,7 +284,7 @@ fn cut_and_fill_offers_the_copy_and_takes_it_as_the_later_survey() {
         &result,
     );
     assert!(window.query_by_label_contains(NOT_THE_SAME).is_none());
-    let picked = app(&mut window).analysing.pick.layer;
+    let picked = app(&mut window).analysing.heights.layer;
     let layer = app(&mut window).map.layers()[0].id();
     assert_eq!(
         (picked, layers(&mut window)[0].as_str()),

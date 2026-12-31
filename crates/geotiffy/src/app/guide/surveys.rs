@@ -217,8 +217,8 @@ impl TwoSurveys {
         let rasters = around.rasters;
         let raster = chosen_or_only(self.later, rasters, None);
         let later = raster.map(|raster| {
-            analysing.pick.layer = Some(raster.layer());
-            let band = analysing.pick.band(raster);
+            analysing.heights.layer = Some(raster.layer());
+            let band = analysing.heights.band(raster);
             Subject { raster, band }
         });
         let own = later.map(|it| it.raster.layer());
@@ -323,7 +323,7 @@ impl TwoSurveys {
                 }
             }
             (IGNORED, Some((later, earlier))) => {
-                analysing.pick.choose_band(ui, "Band:", later.raster);
+                analysing.heights.choose_band(ui, "Band:", later.raster);
                 let summing = &mut analysing.summing;
                 summing.choose_before_band(ui, "Band of the earlier one:", earlier.raster);
                 summing.show_ignored(ui, later);

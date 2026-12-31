@@ -12,6 +12,12 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   the water is shallow, and the slider reaches as high above the spill as the hollow is deep.
 - **"Water flow" keeps up with the pointer.** On large layers it measured the same hollows again for every place. A ring turns at the pointer while something is
   still worked out, and says how far the first working out of a layer has come.
+- **The map has one ground,** whose heights count for the 3D view and the tools, whatever lies on top of it. An orthophoto over its surface model shows each
+  tree and building in 3D, and "Fill with water", "Volume", "Cut and fill", "Contours" and the other tools for heights start with the surface model, also a
+  hidden one. Geotiffy finds the ground by the bands, the type, the unit and the name of a layer, and never takes a picture for it. "Use as the ground" in the menu "..." of a
+  layer, or "Heights from:" in the 3D view, says another one, which projects keep (0.2.0 and before cannot open such a project). A click on the
+  map tells the height of a hidden ground too.
+- **"3D" says so when no layer has heights,** in place of a flat view of a picture.
 - **The water tools warn on a layer with three or more bands,** such as an orthophoto or a multispectral image, whose values are probably no heights.
 
 ## 0.2.0 - 2026-12-31
