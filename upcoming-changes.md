@@ -4159,9 +4159,11 @@ and macOS among the labels of the Python package. On the Mac, all tests pass on 
   Two runs before it (52808882994 and 52819812522) stayed in the queue without a machine and were cancelled: GitHub had a backlog in assigning machines on 2026-12-30,
   see githubstatus.com. **It failed on 2026-12-30,** with Windows and Linux passed, and on macOS all Rust tests, the signing and the notarizing:
   - macOS, Python: of two forks that each loaded the package themselves and drew in 3D, one lost its graphics device. The refusal of the Mac session only knew forks made after
-    loading. Corrected on the branch `fix-3d-in-forks-macos`: the system is asked whether the process is a bare fork (`is_bare_fork` in `crates/scene/src/lib.rs`). All tests pass on
+    loading. Corrected and merged into `release/0.2.0`: the system is asked whether the process is a bare fork (`is_bare_fork` in `crates/scene/src/lib.rs`). All tests pass on
     Windows and Linux; on a Mac it is only type-checked so far.
-  - The installer's test on Windows seems stuck: it took 80 seconds in December, and was still at work after 18 minutes. Being looked into.
+  - The installer's test on Windows hung until its limit of 30 minutes, where it took 80 seconds in December. The machine no longer answered: no log and no picture was kept, so the
+    cause is not known, and may be GitHub's trouble of that day or ours. The test now has a limit for each step and says where it hung (`installer/test-installer.ps1`).
+  - Next: the workflow once more on `release/0.2.0`, which needs the user's yes.
   After a correction to the code, start it again with `gh workflow run release.yml --ref release/0.2.0`.
 - Work on `release/0.2.0`, and merge it into `main` when what follows has passed. The date in the changelog is to be that of the tag.
 - **Done on 2026-12-30: the Mac's changes are read and tested.** One correction: the update of `zbus` had also moved ten libraries for Windows back to older versions of
