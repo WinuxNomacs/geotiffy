@@ -14,10 +14,13 @@ $script:wrong = 0
 function Test-That([string]$what, [bool]$isTrue) {
   if ($isTrue) { "  good   $what" } else { $script:wrong++; "  WRONG  $what"; "::error::$what" }
 }
-# Runs Windows Installer without its pages. Expects this answer, and where it refuses, this reason in what it writes down.
-function Invoke-Installer([string]$what, [string]$arguments, [int]$expected, [string]$reason) {
+# Runs Windows Installer without its pages. Expects this answer, and where it refuses, this reason in what it writes down. One that
+# does not end within so many seconds ends the test: nothing can be installed beside it.
+function Invoke-Installer([string]$what, [string]$arguments, [int]$expected, [string]$reason, [int]$limit = 180) {
   $log = Join-Path $Out (($what -replace '[^\w]+', '-') + '.log')
-  $p = Start-Process msiexec.exe -ArgumentList "$arguments /qn /norestart /l*v `"$log`"" -PassThru -Wait
+  $p = Start-Process msiexec.exe -ArgumentList "$arguments /qn /norestart /l*v `"$log`"" -PassThru
+  $null = $p.Handle   # keeps the answer readable
+  if (-not $p.WaitForExit($limit * 1000)) { Save-Screen "stuck-$($what -replace '[^\w]+', '-')"; throw "$what did not end within $limit seconds" }
   Test-That "$what (answer $($p.ExitCode))" ($p.ExitCode -eq $expected)
   if ($reason) { Test-That "the reason is: $reason" ([bool](Select-String -LiteralPath $log -SimpleMatch $reason -Quiet)) }
 }
