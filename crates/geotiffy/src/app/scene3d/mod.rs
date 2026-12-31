@@ -79,6 +79,11 @@ impl DerefMut for Scene {
 }
 
 impl Scene {
+    /// The layer of its heights.
+    pub(super) fn layer(&self) -> LayerId {
+        self.layer
+    }
+
     /// Over the tiles of the 2D map, which `grid` lays out.
     pub fn new(
         layer: LayerId,
@@ -550,6 +555,10 @@ impl InSight {
     }
 }
 
+/// With pictures only, their colours would be taken for heights, and the view would be flat.
+const NO_HEIGHTS: &str = "The 3D view needs a layer with heights: open the surface model (DSM) or terrain model (DTM) of this place too. A layer \
+     whose bands do hold heights can be said to be the ground in its menu \"...\".";
+
 impl App {
     /// The layers that can give the heights of the 3D view, from the top: rasters and live layers with a place on the map.
     pub(super) fn height_layers(&self) -> Vec<LayerId> {
@@ -558,17 +567,6 @@ impl App {
             .map(geotiffy_core::Layer::id)
             .filter(|&layer| self.position(layer).is_some())
             .collect()
-    }
-
-    /// The layer whose heights the 3D view shows at first: the top one of a single band, or else the top one.
-    pub(super) fn first_heights(&self) -> Option<LayerId> {
-        let layers = self.height_layers();
-        let bands = |layer: LayerId| match self.map.layer(layer).map(|layer| &layer.data) {
-            Some(LayerData::Raster(raster)) => raster.info.bands.len(),
-            _ => 0,
-        };
-        let single = layers.iter().find(|&&layer| bands(layer) == 1);
-        single.or(layers.first()).copied()
     }
 
     /// Shows the map in 3D over the heights of a layer, in place of the 2D map. A 3D view that is shown already keeps its
@@ -628,16 +626,17 @@ impl App {
     /// The button "3D" on the toolbar.
     pub(in crate::app) fn show_3d_button(&mut self, ui: &mut Ui, has_map: bool) {
         let is_on = self.here.scene.is_some();
-        let first = self.first_heights();
+        let first = self.ground.layer();
+        let has_rasters = !self.height_layers().is_empty();
         let hint = match (self.scene_card.is_some(), first) {
             (false, _) => "The 3D view needs a graphics card that Geotiffy draws with",
-            (true, None) => "The 3D view needs a raster of heights on the map",
+            (true, None) => NO_HEIGHTS,
             (true, Some(_)) => {
                 "See the map in 3D, over the heights of a layer. Drag to move, drag with the right button to turn and tilt. \
                  Keys: arrows to move, + and - to zoom, Q and E to turn, Page Up and Page Down to tilt, Home to see it all."
             }
         };
-        let is_possible = has_map && (is_on || (self.scene_card.is_some() && first.is_some()));
+        let is_possible = has_map && (is_on || (self.scene_card.is_some() && has_rasters));
         let button = egui::Button::new("3D").selected(is_on);
         if ui
             .add_enabled(is_possible, button)
@@ -647,7 +646,7 @@ impl App {
             match (is_on, first) {
                 (true, _) => self.here.scene = None,
                 (false, Some(first)) => self.start_scene(first),
-                (false, None) => {}
+                (false, None) => self.messages.push(NO_HEIGHTS.to_owned()),
             }
         }
     }
@@ -681,6 +680,10 @@ impl App {
             .on_hover_text("The layer whose first band gives the heights of the ground");
         if let Some(picked) = picked {
             self.start_scene(picked);
+            // Of two views, each can be over heights of its own, such as those of two surveys.
+            if self.second.is_none() {
+                self.ground.say(Some(picked));
+            }
         }
         let Some(scene) = &mut self.here.scene else {
             return;
@@ -878,7 +881,7 @@ impl App {
             return;
         };
         if !self.height_layers().contains(&scene.layer) {
-            match self.first_heights() {
+            match self.ground.layer() {
                 Some(other) => self.start_scene(other),
                 None => {
                     self.here.scene = None;

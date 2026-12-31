@@ -13,6 +13,7 @@ use geotiffy_core::{
 use super::basemaps::{self, Basemaps};
 use super::editing::{Editor, Step};
 use super::feature_editing::FeatureStep;
+use super::ground::Ground;
 use super::jobs::Build;
 use super::making::Maker;
 use super::panels::{name, name_field};
@@ -113,6 +114,8 @@ pub enum Action {
     CheckShapes(LayerId, bool),
     /// Selects a feature of a layer, alone, and shows it whole.
     ShowFeature(LayerId, usize),
+    /// Has the 3D view and the tools take their heights from this layer, or from one that Geotiffy finds.
+    SayGround(Option<LayerId>),
     /// Puts two layers beside each other, the first one on the left.
     Compare(LayerId, LayerId),
     /// Opens the panel for charts, or closes it where a tool has none.
@@ -186,6 +189,7 @@ pub struct Panel<'a> {
     /// The layer that is worked on, whose row has the buttons of the panels.
     pub chosen: &'a mut Option<LayerId>,
     pub shown: &'a HashMap<LayerId, Shown>,
+    pub ground: &'a Ground,
     pub vectors: &'a HashMap<LayerId, VectorShown>,
     pub basemaps: &'a Basemaps,
     pub building: Option<&'a Build>,
@@ -514,6 +518,25 @@ impl Panel<'_> {
                         let button = egui::Button::new(text);
                         if ui.add_enabled(action.is_some(), button).clicked() {
                             self.actions.extend(action);
+                            ui.close();
+                        }
+                    }
+                    if is_raster {
+                        let is_said = self.ground.said() == Some(id);
+                        let is_ground = self.ground.layer() == Some(id);
+                        let (text, said) = match (is_said, is_ground) {
+                            (true, _) => ("Find the ground again", None),
+                            (false, true) => ("Keep as the ground", Some(id)),
+                            (false, false) => ("Use as the ground", Some(id)),
+                        };
+                        let hint = match is_said || is_ground {
+                            true => "The 3D view and the tools take their heights from this layer",
+                            false => {
+                                "The 3D view and the tools then take their heights from this layer"
+                            }
+                        };
+                        if ui.button(text).on_hover_text(hint).clicked() {
+                            self.actions.push(Action::SayGround(said));
                             ui.close();
                         }
                     }

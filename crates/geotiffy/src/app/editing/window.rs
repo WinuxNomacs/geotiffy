@@ -26,7 +26,7 @@ impl App {
         let blocked: Vec<(LayerId, String)> = (self.shown.keys())
             .filter_map(|&layer| Some((layer, self.why_not_to_edit(layer)?)))
             .collect();
-        let rasters = candidates(&self.map, &self.shown);
+        let rasters = candidates(&self.map, &self.shown, self.ground.layer());
         let polygons = polygon_layers(&self.map, &self.vectors);
         let was_drawing = self.editing.is_drawing();
         self.editing.show(
@@ -52,7 +52,7 @@ impl App {
             .filter(|layer| self.vectors.contains_key(&layer.id()))
             .map(|layer| (layer.id(), layer.name.clone()))
             .collect();
-        let rasters = candidates(&self.map, &self.shown);
+        let rasters = candidates(&self.map, &self.shown, self.ground.layer());
         let is_there = |layer: &LayerId| vectors.iter().any(|(other, _)| other == layer);
         // Without rasters, the panel is about the features of the top vector layer.
         let features = match (self.editing.features.filter(is_there), vectors.first()) {
@@ -358,7 +358,7 @@ impl App {
             self.leave(leaving, context);
         }
         let chosen = self.panels_open[EDIT].then(|| {
-            let rasters = candidates(&self.map, &self.shown);
+            let rasters = candidates(&self.map, &self.shown, self.ground.layer());
             self.editing.chosen(&rasters).map(|raster| raster.layer())
         });
         let wanted = [chosen.flatten(), self.guide.correcting()];
@@ -389,7 +389,7 @@ impl App {
         let is_open = self.panels_open[EDIT];
         let layer = match is_open {
             true => (self.editing)
-                .chosen(&candidates(&self.map, &self.shown))?
+                .chosen(&candidates(&self.map, &self.shown, self.ground.layer()))?
                 .layer(),
             false => self.guide.correcting()?,
         };

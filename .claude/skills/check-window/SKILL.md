@@ -96,6 +96,11 @@ brown lines every 10 over the grey hills at 1:95000, the heavier ones every 50 w
 After a change to water, `water.ps1` (same arguments, best on a large file, with `-X` and `-Y` inside a dark hollow) fills a hollow (`water.png`: a line around the
 water, or a ring where it is too small to see), zooms to it (`water-near.png`), shows it in 3D (`water-3d.png`), and asks where water flows: `flow-ring.png` has the
 ring with how far it has come, unless the file is so small that it was done by then, and `flow.png` the way.
+After a change to the ground of the map, `ground.ps1` takes a project of a photo over its surface model, made with the Python of `crates/python/.venv`:
+`geotiffy.Project([geotiffy.Layer(photo, name="photo"), geotiffy.Layer(surface, name="surface")]).save(f"{out}/site.geotiffy")`, run with `-File`, `-Photo photo
+-Surface surface`, and `-X` and `-Y` in the middle of it. Expect the photo with the shape of the ground (`ground-3d.png`: "Heights from:" shows "surface"), the same with the
+surface hidden and its height under "Results" (`ground-hidden.png`), and the water of "Fill with water", whose "Heights:" shows "surface" (`ground-water.png`).
+Expect "hidden ground told: True", "water found: True" and "exit code 0x0".
 
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 

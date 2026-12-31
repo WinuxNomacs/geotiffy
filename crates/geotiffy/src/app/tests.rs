@@ -28,6 +28,7 @@ mod editing;
 mod every_stop;
 mod exporting;
 mod file_layers;
+mod ground;
 mod groups;
 mod guide;
 mod heights;
@@ -444,7 +445,7 @@ fn save_chart(window: &mut Window, result: &Path) -> String {
     assert!(!button.accesskit_node().is_disabled());
     let context = window.ctx.clone();
     let app_now = app(window);
-    let rasters = candidates(&app_now.map, &app_now.shown);
+    let rasters = candidates(&app_now.map, &app_now.shown, app_now.ground.layer());
     let Some(Action::SaveTable { table, sources, .. }) = app_now.analysing.table(&rasters) else {
         panic!("there is nothing to save");
     };

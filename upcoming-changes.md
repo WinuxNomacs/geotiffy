@@ -52,7 +52,11 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
      (`flow/field.rs`), with the same results. On 11790 x 9825 pixels a way takes 0.03 s in the middle case where it took 1.9 s (artificial hills), and 0.11 s where it took 1.4 s (an
      orthophoto). The first visit of a huge hollow still takes up to about 2 s, so a ring turns at the pointer (`app/waiting.rs`).
    - **Found on the way:** the file of the user's trial is an orthophoto of reflectances, which the tools took for heights. They warn now on three or more bands.
-13. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
+13. ~~One ground for the whole map~~ (the user, 2026-12-31, [plan](#planning-one-ground-for-the-whole-map)): done the same day. An orthophoto over its surface
+   model is how most surveys are looked at, and Geotiffy took the heights of the 3D view and of its tools from the orthophoto. Seen in the real window with the orthophoto
+   and the surface model of a drone survey of a forest. Code: `app/ground.rs`, `choose_heights` in `app/sources.rs`, `ground` in `project.rs`; tests: `app/tests/ground.rs`,
+   `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
+14. **Next: point clouds** (the user, 2026-12-30), with [part 1, reading](#plan-of-part-1-reading-drafted-2026-12-31), on a branch of its own ([the whole plan](#planning-point-clouds)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -64,10 +68,12 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 
 - **First: point clouds** (LAS, LAZ), chosen by the user on 2026-12-30: a surface made from one, of all points or the ground only, and a picture of its colours
   ([plan](#planning-point-clouds), with the user's three decisions). Without a view of the points themselves.
+- Ground from the web (the user, 2026-12-31), after point clouds: for an orthophoto without a surface model. The user's planner for WebODM takes the lidar of the USGS where there is
+  some, which has trees and buildings, and coarser terrain elsewhere. To be planned: which services, their terms, and what is downloaded only when asked for.
 - Thermal images of DJI's drones as temperatures ([request](#request-thermal-images-of-djis-drones)), ported from the user's own `dji-thermal-cli`. Its place in the order is open.
 - Where a mission takes its photos, as estimated points along the routes (the user, 2026-12-27: "plan it for a future phase"). A mission says only the
   distance or time between photos, not the places.
-- Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, write a mission.
+- Plan flights, a large phase of its own ([request](#request-dji-missions-and-flight-planning)): draw a survey area, follow the terrain, which is the ground of the map, write a mission.
 - Moved here on 2026-12-26, to be built when users ask: the conversions of "More formats" ([its part 5](#planning-more-formats): palette and RGB, black or
   white borders, pansharpening), of which the borders come first if asked for; remote files (cloud-optimized GeoTIFF over HTTP) with WMS and WMTS; coming from QGIS (its
   styles and projects, raster attribute tables); the georeferencer; other languages, once the text of the interface has settled.
@@ -1881,6 +1887,30 @@ that `convert` or `join` makes). `--split PIXELS` and `--tile-name` for `convert
 or empty folder is written. When pixels change, the whole result is made first and then cut, since what stands for no data and a stretched range follow from all pixels.
 Timed with 16000 x 16000 made-up pixels in three bands: 5.5 s for 16 tiles, 7.9 s for one file. When the folder becomes a layer and is large, its overviews are written into it
 (`geotiffy-tiles.ovr`), as beside any large file. Checked on Windows (1977 Rust tests, 278 Python, and the real window) and Linux (1973 and 290).
+
+## Planning: one ground for the whole map
+
+Asked for by the user on 2026-12-31, and built from the same day. On the orthophoto of a survey they expected the heights of the surface model under it to count: "as if the image was
+overlayed on 3d height/depth/terrain model, making the tops of trees/buildings/objects clear". Built as designed below. The 3D view was nearly flat, and "Fill with water" said that there are no heights.
+
+**What was found**
+
+- The 3D view already lays every layer over one ground. Drawn over the surface model, the user's orthophoto shows each treetop. But the view chose its ground when it was
+  switched on, and kept it when a surface model was added afterwards: the reflectances of the orthophoto, from 0 to 1.
+- The tools chose for themselves: the uppermost raster that is shown, which is the orthophoto. The second surface of "Volume" and "Cut and fill" was chosen in the same way.
+- The user's planner for WebODM has one ground for its 3D view, its tools and the height at the pointer. It is under the AGPL: its behaviour is followed, and none of its code is copied.
+
+**Design**
+
+- **The map has one ground**, a raster. Geotiffy finds it: never a picture (three bands or more), rather one with a unit of length or a name such as DSM, DTM or DEM, and rather a file
+  of heights than shades, bytes or a live layer. Among equals, the uppermost that is shown.
+- **It stays** once the 3D view or a tool uses it, so that a result laid on top does not become the ground, unless it does not look like heights and a layer that does is added.
+- **The user can say it:** in the menu "..." of a layer, or by "Heights from:" in the 3D view. With two views, "Heights from:" is for that view only. What the user says stays, and
+  is kept in the project.
+- **The tools that work on heights start with it**, shown or hidden, and offer the others. One chosen there counts for these tools only, and the choice for the tools
+  about values, such as "Histogram", is another one.
+- **A click on the map** tells the height of the ground too when its layer is hidden.
+- **With pictures only,** "3D" says that a layer with heights is missing, in place of a flat view.
 
 ## Planning: point clouds
 

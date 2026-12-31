@@ -55,8 +55,10 @@ pub const MOST_LAYERS: usize = 1000;
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
 /// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, 8 without
-/// layouts to print, and 9 without what the heights of a raster count from.
-const VERSION: u32 = 11;
+/// layouts to print, 9 without what the heights of a raster count from, 10 without folders of tiles, and 11 without the
+/// ground of the map.
+const VERSION: u32 = 12;
+const VERSION_WITHOUT_GROUND: u32 = 11;
 const VERSION_WITHOUT_TILES: u32 = 10;
 const VERSION_WITHOUT_SAID_HEIGHTS: u32 = 9;
 const VERSION_WITHOUT_LAYOUTS: u32 = 8;
@@ -158,6 +160,9 @@ pub struct Arranged {
     pub decorations: Decorations,
     /// Pages to print, in the order they were made.
     pub layouts: Vec<ProjectLayout>,
+    /// The raster whose heights the 3D view and the tools of the window use, by its place among the layers, when the user has
+    /// said it.
+    pub ground: Option<usize>,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -1307,11 +1312,13 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if has(|content| match content {
+            geotiffy_project: if self.arranged.ground.is_some() {
+                VERSION
+            } else if has(|content| match content {
                 LayerContent::File { file, tiles, .. } => tiles.is_some() || file.is_dir(),
                 _ => false,
             }) {
-                VERSION
+                VERSION_WITHOUT_GROUND
             } else if self.layers.iter().any(|layer| layer.heights_from.is_some()) {
                 VERSION_WITHOUT_TILES
             } else if !self.arranged.layouts.is_empty() {
@@ -1373,6 +1380,7 @@ impl Project {
                     camera: bookmark.camera.as_ref().map(CameraEntry::of),
                 })
                 .collect(),
+            ground: self.arranged.ground.map(|place| place + 1),
             decorations: (!self.arranged.decorations.is_empty())
                 .then(|| self.arranged.decorations.clone()),
             layouts: (self.arranged.layouts.iter())
@@ -1481,7 +1489,7 @@ impl Project {
     /// The project as a picture draws it, with its 3D view when it is seen in 3D. Without a `view`, as it is from above; with
     /// one, 1 or 2, as that view of the window was kept, from above or in 3D, with its map theme. A `theme` takes the place
     /// of that of the view. At a `bookmark`, the place it keeps from above, or its camera when it was kept in 3D, over the
-    /// heights of the view's 3D view, or else of the top raster layer.
+    /// heights of the view's 3D view, or else of the ground of the project or its top raster layer.
     pub fn as_drawn(
         &self,
         view: Option<usize>,
@@ -1523,13 +1531,8 @@ impl Project {
         let scene = match scene {
             Some(scene) => ProjectScene { camera, ..scene },
             None => {
-                let is_raster = |layer: &ProjectLayer| {
-                    matches!(
-                        layer.content,
-                        LayerContent::File { .. } | LayerContent::Live { .. }
-                    )
-                };
-                let Some(heights) = at.layers.iter().position(is_raster) else {
+                let top = || at.layers.iter().position(gives_heights);
+                let Some(heights) = at.arranged.ground.or_else(top) else {
                     return Err(Error::new(format!(
                         "the bookmark {name} was kept in 3D, and the project has no raster layer for its heights"
                     )));
@@ -2101,6 +2104,16 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
     if let Some((place, mistake)) = mistake(&layers) {
         return Err(Error::new(format!("layer {} {mistake}", place + 1)));
     }
+    if let Some(ground) = document.ground {
+        // A layer 0 becomes one that no project has.
+        let place = ground.checked_sub(1).unwrap_or(usize::MAX);
+        if !layers.get(place).is_some_and(gives_heights) {
+            return Err(Error::new(
+                "its ground is a layer that is not a raster of the project",
+            ));
+        }
+        arranged.ground = Some(place);
+    }
     let scene = document
         .scene
         .map(|entry| entry.scene(&layers))
@@ -2643,6 +2656,9 @@ struct ProjectFile {
     decorations: Option<Decorations>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     layouts: Vec<ProjectLayout>,
+    /// Counted from the top, from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ground: Option<usize>,
 }
 
 /// A bookmark in a project file.
@@ -2843,6 +2859,14 @@ struct GroupEntry {
     layers: Vec<serde_json::Value>,
 }
 
+/// Whether a layer is a raster, which can give the heights of the 3D view.
+fn gives_heights(layer: &ProjectLayer) -> bool {
+    matches!(
+        layer.content,
+        LayerContent::File { .. } | LayerContent::Live { .. }
+    )
+}
+
 /// The 3D view, with its angles in degrees.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2873,12 +2897,6 @@ impl SceneEntry {
     }
 
     fn scene(self, layers: &[ProjectLayer]) -> Result<ProjectScene> {
-        let gives_heights = |layer: &ProjectLayer| {
-            matches!(
-                layer.content,
-                LayerContent::File { .. } | LayerContent::Live { .. }
-            )
-        };
         let heights = self.layer.checked_sub(1).unwrap_or(usize::MAX);
         if !layers.get(heights).is_some_and(gives_heights) {
             return Err(Error::new(

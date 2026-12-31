@@ -1074,7 +1074,7 @@ fn files_beside_a_new_shapefile_are_not_replaced_unasked() {
 pub(super) fn save_sums(window: &mut Window, result: &Path) -> String {
     let context = window.ctx.clone();
     let app_now = app(window);
-    let rasters = candidates(&app_now.map, &app_now.shown);
+    let rasters = candidates(&app_now.map, &app_now.shown, app_now.ground.layer());
     let Some(Action::SaveTable { table, sources, .. }) = app_now.analysing.summing.table() else {
         panic!("there is nothing to save");
     };

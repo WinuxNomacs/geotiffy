@@ -21,7 +21,11 @@ pub(super) fn hills_in_3d() -> (TempDir, Window) {
 }
 
 /// Files in 3D, in a window of a size, drawn with a renderer.
-fn in_3d(paths: &[&Path], state: eframe::egui_wgpu::RenderState, size: [f32; 2]) -> Window {
+pub(super) fn in_3d(
+    paths: &[&Path],
+    state: eframe::egui_wgpu::RenderState,
+    size: [f32; 2],
+) -> Window {
     let on_card = crate::app::scene3d::install(&state);
     let mut window = Harness::builder()
         .with_size(size)

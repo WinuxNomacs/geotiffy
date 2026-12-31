@@ -309,8 +309,12 @@ impl Counting {
             let features = layers.iter().find(|it| Some(it.layer) == layer);
             (raster.map(Measured::Raster)).or(features.map(Measured::Features))
         };
-        let first =
-            (rasters.first().map(Measured::Raster)).or(layers.first().map(Measured::Features));
+        let first = (rasters
+            .iter()
+            .find(|it| it.is_ground)
+            .or(rasters.first())
+            .map(Measured::Raster))
+        .or(layers.first().map(Measured::Features));
         let Some(measured) = find(self.layer).or(first) else {
             making.rest();
             return;

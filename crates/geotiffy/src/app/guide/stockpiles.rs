@@ -125,8 +125,8 @@ impl Stockpiles {
             None => None,
         });
         let subject = surface.map(|raster| {
-            analysing.pick.layer = Some(raster.layer());
-            let band = analysing.pick.band(raster);
+            analysing.heights.layer = Some(raster.layer());
+            let band = analysing.heights.band(raster);
             Subject { raster, band }
         });
         let summing = &analysing.summing;
@@ -155,7 +155,7 @@ impl Stockpiles {
                 }
             }
             (2, Some(subject)) => {
-                analysing.pick.choose_band(ui, "Band:", subject.raster);
+                analysing.heights.choose_band(ui, "Band:", subject.raster);
                 let missing = wanted.as_ref().and_then(|it| it.as_ref().err().copied());
                 let summing = &mut analysing.summing;
                 if summing.show_piles_form(ui, subject, rasters, missing) {

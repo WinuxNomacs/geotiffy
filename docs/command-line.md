@@ -1967,7 +1967,7 @@ the project itself lies on does not count.
   error. Without `--view`, a project is drawn from above at its `view`, as before.
 - `--bookmark NAME`: draws the place of one of a project's bookmarks, seen from above, in place of its `view`, without changing the file;
   with `--theme`, as that theme shows it. A bookmark that the window kept in 3D is drawn in 3D with its camera, over the heights of the 3D
-  view of `--view`, or else of the top raster layer. A name that the project has no bookmark of is an error that lists those it has. For
+  view of `--view`, or else of the ground of the project or its top raster layer. A name that the project has no bookmark of is an error that lists those it has. For
   a file it is an error.
 - **In 3D**, heights of features that say what they count from are brought to what those of the ground count from, when both are known and the model
   is on this computer; else the layer lies on the ground, with a note. A mission needs the ground to say it, in its file or by `heights_from` in
@@ -2186,6 +2186,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   several). The 3D view brings the heights of a mission to it. What the file itself says counts more.
 - `tiles` beside the `style` of a raster whose `file` is a folder names the files in it that are the layer: `"file": "tiles", "tiles": ["east.tif", "west.tif"]`.
   They lie in that folder, and those that are gone or do not fit are left out with a note. Without it, all files of the folder that fit are the layer.
+- `ground` is there when the user of the window has said which layer is the ground of the map: `"ground": 2`, a raster or a live layer, counted
+  from the top, from 1. The 3D view and the tools of the window take their heights from it.
 - `scene` is there when the map is seen in 3D: `"scene": { "layer": 2, "target": [500250, 4499700], "height": 85.5, "heading": 30,
   "tilt": 55, "distance": 900, "exaggeration": 1.5, "light": true }`. `layer` gives the heights and counts from the top, from 1, a raster or
   a live layer, also a hidden one. The camera looks at `target`, in the coordinate system of the map, at `height` in the units of the

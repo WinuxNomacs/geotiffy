@@ -20,6 +20,7 @@ mod feature_editing;
 mod file_layers;
 mod files;
 mod flowing;
+mod ground;
 mod guide;
 mod handles;
 mod heights;
@@ -366,6 +367,9 @@ struct App {
     project_groups: Vec<geotiffy_core::GroupId>,
     /// Layers of the project being opened that are shaded by the heights of a layer still to come, at that place.
     waiting_shades: Vec<(LayerId, usize, Shade)>,
+    ground: ground::Ground,
+    /// The ground of the project that is being opened, by its place in it, until it is on the map.
+    waiting_ground: Option<usize>,
     /// The 3D view of the project that is being opened, until the layer of its heights is on the map.
     waiting_scene: Option<geotiffy_core::ProjectScene>,
     /// The same for the second view.
@@ -655,6 +659,8 @@ impl App {
             project_places: HashMap::new(),
             project_groups: Vec::new(),
             waiting_shades: Vec::new(),
+            ground: ground::Ground::default(),
+            waiting_ground: None,
             waiting_scene: None,
             waiting_other_scene: None,
             loading_project: None,
@@ -985,7 +991,7 @@ impl App {
                 );
             }
             EXPORT => {
-                let rasters = candidates(&self.map, &self.shown);
+                let rasters = candidates(&self.map, &self.shown, self.ground.layer());
                 let polygons = polygon_layers(&self.map, &self.vectors);
                 let around = Around {
                     map: self.map.crs(),
@@ -1003,7 +1009,7 @@ impl App {
                 return;
             }
             ANALYSE => {
-                let rasters = candidates(&self.map, &self.shown);
+                let rasters = candidates(&self.map, &self.shown, self.ground.layer());
                 let polygons = polygon_layers(&self.map, &self.vectors);
                 let points = point_layers(&self.map, &self.vectors);
                 let lines = line_layers(&self.map, &self.vectors);
@@ -1026,7 +1032,7 @@ impl App {
                 return;
             }
             JOB => {
-                let rasters = candidates(&self.map, &self.shown);
+                let rasters = candidates(&self.map, &self.shown, self.ground.layer());
                 let polygons = polygon_layers(&self.map, &self.vectors);
                 let points = point_layers(&self.map, &self.vectors);
                 let around = Around {
@@ -1063,7 +1069,7 @@ impl App {
                 return;
             }
             CHART => {
-                let rasters = candidates(&self.map, &self.shown);
+                let rasters = candidates(&self.map, &self.shown, self.ground.layer());
                 return self.analysing.show_chart(ui, &rasters);
             }
             _ => {}
@@ -1095,6 +1101,7 @@ impl App {
             map: &mut self.map,
             chosen: &mut self.chosen,
             shown: &self.shown,
+            ground: &self.ground,
             vectors: &self.vectors,
             basemaps: &self.basemaps,
             building: self.building.as_ref(),
@@ -1119,7 +1126,7 @@ impl App {
 
     fn show_results(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
         if self.analysing.summing.has_results() {
-            let rasters = candidates(&self.map, &self.shown);
+            let rasters = candidates(&self.map, &self.shown, self.ground.layer());
             (self.analysing.summing).show_results(ui, &rasters, actions);
             ui.separator();
         }
@@ -1274,14 +1281,16 @@ impl App {
         self.receive_made(context);
         self.receive_projects(context);
         self.give_up_unwanted_project();
+        self.take_waiting_ground();
         self.start_waiting_scene();
         self.receive_found_file();
         // After all that can change a file.
         self.follow_sources(context);
         self.follow_shades();
+        self.follow_ground();
         self.analysing.summing.receive(context);
         if self.is_analysing() {
-            let rasters = candidates(&self.map, &self.shown);
+            let rasters = candidates(&self.map, &self.shown, self.ground.layer());
             (self.analysing).ask(context, &rasters, self.map.crs());
         }
         if let Some(identified) = &mut self.identified {
@@ -2049,12 +2058,16 @@ impl App {
                 self.zoom_to_selected(layer);
             }
             Action::ShowAnalysis(layer) => {
-                self.analysing.choose(layer);
+                let rasters = candidates(&self.map, &self.shown, None);
+                let raster = rasters.iter().find(|it| it.layer() == layer);
+                let is_picture = raster.is_some_and(|it| it.likeness == ground::Likeness::Picture);
+                self.analysing.choose(layer, is_picture);
                 self.open_analysis();
                 self.panels[CHART].is_open |= self.analysing.has_chart();
             }
             Action::OpenFiles => self.ask_for_files(context, frame),
             Action::StartJob(job) => self.start_job(job),
+            Action::SayGround(layer) => self.ground.say(layer),
             Action::Compare(left, right) => self.compare(left, right),
             Action::ShowChart(is_open) => self.panels[CHART].is_open = is_open,
             Action::Draw => {
@@ -2860,7 +2873,14 @@ impl App {
             layer: layer.id(),
             file: shown.file.clone(),
         });
-        let layers = layers.collect();
+        let mut layers: Vec<Asked> = layers.collect();
+        // The heights of the ground count though its layer is hidden, such as under a photo.
+        let ground =
+            (self.ground.layer()).filter(|ground| layers.iter().all(|it| it.layer != *ground));
+        layers.extend(ground.and_then(|layer| {
+            let file = self.shown.get(&layer)?.file.clone();
+            Some(Asked { layer, file })
+        }));
         // A point is hit within a few points of it and of its own size, a line within a few points and its own width.
         let asked = |layer: &geotiffy_core::Layer| {
             let LayerData::Vector(vector) = &layer.data else {
@@ -2884,7 +2904,7 @@ impl App {
         let degrees = (self.ruler.as_ref()).and_then(|(_, ruler)| ruler.longitude_latitude(place));
         let map = self.map.crs().cloned();
         self.identified = Some(Identified::start(
-            context, place, scale, degrees, layers, vectors, map,
+            context, place, scale, degrees, layers, ground, vectors, map,
         ));
     }
 

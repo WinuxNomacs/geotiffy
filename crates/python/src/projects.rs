@@ -35,6 +35,8 @@ pub struct Given {
     bookmarks: Vec<BookmarkOf>,
     /// As the text that a project file holds, or `None` for none.
     decorations: Option<String>,
+    /// The place of the layer that is the ground, when the user of the window has said it.
+    ground: Option<usize>,
     /// Each as [`ProjectLayout::to_json`] writes it.
     layouts: Vec<String>,
 }
@@ -500,6 +502,8 @@ pub struct Loaded {
     views: ViewsOf,
     bookmarks: Vec<LoadedBookmark>,
     decorations: Option<String>,
+    /// The place of the layer that is the ground, when the user of the window has said it.
+    ground: Option<usize>,
     layouts: Vec<String>,
 }
 
@@ -658,6 +662,7 @@ impl Given {
                 )
             })
         };
+        let ground = self.ground.filter(|place| gives_heights(*place));
         let scene = (self.scene)
             .filter(|scene| gives_heights(scene.0))
             .map(project_scene);
@@ -713,6 +718,7 @@ impl Given {
                     None => Decorations::default(),
                 },
                 layouts,
+                ground,
             },
             scene,
             crs: read(self.crs)?,
@@ -840,6 +846,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         themes,
         views: views_of(&project.views),
         bookmarks,
+        ground: arranged.ground,
         decorations: (!arranged.decorations.is_empty()).then(|| arranged.decorations.to_json()),
         layouts: arranged
             .layouts

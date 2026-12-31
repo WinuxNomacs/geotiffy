@@ -286,21 +286,15 @@ impl App {
         ui.checkbox(&mut tools.snap, "Snap to corners and edges")
             .on_hover_text("Of the layers that are seen, within 10 points of the pointer");
         if has_heights && !has_above && self.here.scene.is_none() {
-            let rasters = candidates(&self.map, &self.shown);
+            let rasters = candidates(&self.map, &self.shown, self.ground.layer());
             let rasters: Vec<_> = rasters.into_iter().filter(|it| it.is_placed).collect();
             match rasters.is_empty() {
                 true => {
                     ui.weak("New corners get no heights: there is no raster to take them from.");
                 }
                 false => {
-                    let first = self.first_heights();
-                    let tools = &mut self.editing.shapes;
-                    if tools.heights.layer.is_none() {
-                        tools.heights.layer = first;
-                    }
-                    tools
-                        .heights
-                        .choose_layer(ui, "Heights from:", &rasters, None);
+                    let heights = &mut self.editing.shapes.heights;
+                    heights.choose_heights(ui, "Heights from:", "Band:", &rasters, None);
                 }
             }
         }
@@ -773,15 +767,14 @@ impl App {
         places: Vec<(f64, f64)>,
         moved: Option<(f64, f64)>,
     ) -> Option<Box<Ground>> {
-        let rasters = candidates(&self.map, &self.shown);
+        let rasters = candidates(&self.map, &self.shown, self.ground.layer());
         let rasters: Vec<_> = rasters.into_iter().filter(|it| it.is_placed).collect();
         let (raster, band) = match &self.here.scene {
             Some(scene) => (rasters.iter().find(|it| it.layer() == scene.layer)?, 1),
             None => {
                 let pick = &self.editing.shapes.heights;
-                let layer = pick.layer.or_else(|| self.first_heights());
-                let raster = rasters.iter().find(|it| Some(it.layer()) == layer)?;
-                (raster, raster.band())
+                let raster = pick.chosen_heights(&rasters, None)?;
+                (raster, pick.band(raster))
             }
         };
         Some(Box::new(Ground {

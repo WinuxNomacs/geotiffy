@@ -21,6 +21,7 @@ use crate::lineup::describe;
 use super::areas::Areas;
 use super::files::InUse;
 use super::flowing::least_depth;
+use super::ground::BANDS_OF_PICTURE;
 use super::heights::Matching;
 use super::jobs::{Job, Progress};
 use super::layers::{Action, PolygonsFor, note, warning};
@@ -815,7 +816,7 @@ impl Summing {
         around: Around,
         actions: &mut Vec<Action>,
     ) -> Result<(Subject<'a, 'b>, Option<Shapes>), &'static str> {
-        let other = self.choose_other(ui, "Line up with:", subject, rasters);
+        let other = self.choose_other_heights(ui, "Line up with:", subject, rasters);
         const ALL: [Inside; 4] = [
             Inside::Nowhere,
             Inside::LayerPolygons,
@@ -859,7 +860,7 @@ impl Summing {
         Some((polygons.layer()?, polygons.name()))
     }
 
-    /// The band of another layer, for zones or as a base.
+    /// The band of another layer, for zones.
     fn choose_other<'a, 'b>(
         &mut self,
         ui: &mut Ui,
@@ -870,6 +871,28 @@ impl Summing {
         let own = Some(subject.raster.layer());
         self.other.choose(ui, label, "Its band:", rasters, own);
         let raster = self.other.chosen(rasters, own)?;
+        Some(Subject {
+            raster,
+            band: self.other.band(raster),
+        })
+    }
+
+    /// The heights of another layer, as a base or as the other survey.
+    fn choose_other_heights<'a, 'b>(
+        &mut self,
+        ui: &mut Ui,
+        label: &str,
+        subject: Subject,
+        rasters: &'a [Candidate<'b>],
+    ) -> Option<Subject<'a, 'b>> {
+        let own = Some(subject.raster.layer());
+        self.other
+            .choose_heights(ui, label, "Its band:", rasters, own);
+        let raster = self.other.chosen_heights(rasters, own)?;
+        // It stays when others come, such as a converted copy of the later survey.
+        if raster.likeness.is_heights() {
+            self.other.layer = Some(raster.layer());
+        }
         Some(Subject {
             raster,
             band: self.other.band(raster),
@@ -954,7 +977,8 @@ impl Summing {
                 field(ui, "Height:", &mut self.level, "", &hint);
             }
             Against::Layer => {
-                if let Some(other) = self.choose_other(ui, "Base layer:", subject, rasters) {
+                if let Some(other) = self.choose_other_heights(ui, "Base layer:", subject, rasters)
+                {
                     self.matching.warn(ui, subject.raster, other.raster);
                 }
             }
@@ -976,7 +1000,7 @@ impl Summing {
             }
             Against::Layer => {
                 let own = Some(subject.raster.layer());
-                let raster = self.other.chosen(rasters, own);
+                let raster = self.other.chosen_heights(rasters, own);
                 let raster = raster.ok_or(NO_OTHER)?;
                 let band = self.other.band(raster);
                 Ok((0.0, Some(Subject { raster, band })))
@@ -1290,7 +1314,7 @@ impl Summing {
             ui,
             "How much two surveys of the same ground differ: what was lowered is cut, and what was raised is fill.",
         );
-        let before = self.choose_other(ui, "Before:", after, rasters);
+        let before = self.choose_other_heights(ui, "Before:", after, rasters);
         self.show_ignored(ui, after);
         const ALL: [Inside; 4] = [
             Inside::Nowhere,
@@ -1575,9 +1599,6 @@ fn show_list(ui: &mut Ui, rows: &[(&str, String)]) {
         }
     });
 }
-
-/// From so many bands on, a layer is taken for a picture: a surface has one, and rarely a second.
-const BANDS_OF_PICTURE: usize = 3;
 
 /// Warns when a layer looks like a picture and not like heights, and says so when the heights count in feet though the file does
 /// not say it.

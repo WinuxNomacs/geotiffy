@@ -139,6 +139,9 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 - Drag to move, turn the wheel to zoom. The arrow keys, `+`, `-` and Home (show everything) work too.
 - Click to see the values of every layer at that place. "Measure" on the toolbar measures a length or an area on the curved earth, not on
   the flat map; a line also gives the bearing of its last part from true north, and the angle at its last corner. "Save picture" in the menu "File" writes what the map shows to a PNG file.
+- The map has one ground: the raster whose heights count for the 3D view and for the tools that need heights, whatever lies on top of it, such as
+  an orthophoto. Geotiffy finds it, also when it is hidden, and never takes a picture for it. "Use as the ground" in the menu "..." of a layer says another
+  one, which the project keeps. A click on the map tells its height too.
 - "3D" on the toolbar shows the map in 3D, over the heights of a raster or a live layer ("Heights from:", also a hidden one). Every
   layer shown lies over the ground in its order and opacity, basemaps too. Drag to move, drag with the right button to turn and tilt, and
   turn the wheel to go nearer to the place under the pointer; the arrow keys, `+`, `-`, Q and E (turn), Page Up and Page Down (tilt) and
@@ -234,7 +237,7 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   says where that is, how much ground the water covers and how much it holds, with a chart of both for each height. A line marks the shore, and
   beside the click stand the height of the water and its depth there. "Zoom to the water" shows it whole, and water too small to see at the scale
   of the map has a ring around it. The water can be set higher, as in a bathtub, and its depth written as a layer. It is the water a hollow holds,
-  not a flood. It needs heights: a surface or terrain model, not an orthophoto.
+  not a flood. It needs heights: a surface or terrain model, also under an orthophoto.
 - "Water flow" works out where water runs over the whole layer, of any size, and writes one of six layers: the area that drains
   through each pixel, the direction in which water leaves each pixel, the heights with every hollow filled up to where it would spill
   over, the streams that drain at least a given area as lines with their order (Strahler), drawn darker as it rises, or the basins they

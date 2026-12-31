@@ -145,7 +145,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 12.into()),
+            changed(&|it| it["geotiffy_project"] = 13.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -272,6 +272,34 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
     fs::write(&hostile, vec![b' '; 64 * 1024 * 1024 + 1]).unwrap();
     let error = Project::load(&hostile).unwrap_err().to_string();
     assert!(error.ends_with("it is too large for a project"), "{error}");
+}
+
+#[test]
+fn a_project_keeps_the_ground_that_was_said_and_only_then_older_programs_refuse_it() {
+    let (folder, file, mut project) = survey();
+    let saved = |file: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    project.save(&file, false).unwrap();
+    assert!(saved(&file).get("ground").is_none());
+    project.arranged.ground = Some(1);
+    project.save(&file, true).unwrap();
+    let mut document = saved(&file);
+    // Versions before it read 11 at most. Layers count from 1.
+    assert_eq!(document["geotiffy_project"], 12);
+    assert_eq!(document["ground"], 2);
+    assert_eq!(Project::load(&file).unwrap(), project);
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    for ground in [0, 100] {
+        document["ground"] = ground.into();
+        fs::write(&hostile, document.to_string()).unwrap();
+        let refused = Project::load(&hostile).unwrap_err().to_string();
+        assert!(
+            refused.contains("its ground is a layer that is not a raster of the project"),
+            "{refused}"
+        );
+    }
 }
 
 #[test]
@@ -894,6 +922,7 @@ fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_doe
     };
     // hills [below] .lower
     project.arranged = Arranged {
+        ground: None,
         groups: vec![ProjectGroup {
             name: "below".into(),
             is_visible: true,
