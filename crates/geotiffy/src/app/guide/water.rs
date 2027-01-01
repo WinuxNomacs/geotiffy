@@ -1,7 +1,10 @@
 //! The job "Find standing water": the surface, and then the places where water stands on it, for any amount of rain.
 
 use eframe::egui::{self, Ui};
-use geotiffy_core::{Holding, LayerId, Measure, Measures, PondPlace, Rain, SmallPonds};
+use geotiffy_core::{
+    CHECK_COLUMNS, Holding, LayerId, Measure, Measures, PondCheck, PondPlace, PondState, Rain,
+    SmallPonds,
+};
 
 use super::super::analysing::Analysing;
 use super::super::editing::{Brush, Editor};
@@ -9,6 +12,7 @@ use super::super::keyboard::{Following, in_row};
 use super::super::layers::{Action, note, warning};
 use super::super::making::Around;
 use super::super::panels::{name, name_field};
+use super::super::polygon_choice::PolygonLayer;
 use super::super::sizes::{self, Differences, Typed, area_text, rounded};
 use super::super::sources::{Candidate, Source};
 use super::super::standing::{
@@ -61,6 +65,10 @@ pub struct ForWater {
     least_depth: Typed,
     least_area: Typed,
     pub tools: PondTools,
+    /// The depth that is typed for a pond, which is the one with its deepest place here.
+    measured: Option<((f64, f64), Typed)>,
+    /// The layer that the checks are taken from.
+    checked_layer: Option<LayerId>,
 }
 
 impl Default for ForWater {
@@ -75,6 +83,8 @@ impl Default for ForWater {
             least_depth: Typed::default(),
             least_area: Typed::default(),
             tools: PondTools::default(),
+            measured: None,
+            checked_layer: None,
         }
     }
 }
@@ -119,7 +129,8 @@ pub fn group_title(place: PondPlace) -> &'static str {
 
 /// Of the list of ponds.
 enum Row {
-    Group(PondPlace, usize),
+    /// With how many ponds it has, and how many of them are confirmed.
+    Group(PondPlace, usize, usize),
     Pond(usize),
 }
 
@@ -170,7 +181,9 @@ impl ForWater {
         let standing = &mut analysing.standing;
         steps.show(ui, &TITLES, &answers, |ui| match &begun {
             Some(begun) if open == 1 => {
-                let (asked, painted) = self.show_settings(ui, begun, &around, hands, actions);
+                let checked = standing.checked();
+                let (asked, painted) =
+                    self.show_settings(ui, begun, &around, hands, checked, actions);
                 brush = painted;
                 if let Some(asked) = asked {
                     standing.want(ui.ctx(), &asked);
@@ -184,7 +197,7 @@ impl ForWater {
                     brush = painted.or(brush.take());
                 }
                 if let Some(found) = found {
-                    self.show_found(ui, standing, &found, actions);
+                    self.show_found(ui, standing, &found, around.polygons, actions);
                 }
             }
             _ => {
@@ -233,6 +246,7 @@ impl ForWater {
         begun: &Begun,
         around: &Around,
         hands: (&Editor, &[Candidate], Option<&str>),
+        checked: Vec<((f64, f64), bool)>,
         actions: &mut Vec<Action>,
     ) -> (Option<Asked>, Option<Brush>) {
         let measures = sizes::measures(ui.ctx());
@@ -261,6 +275,7 @@ impl ForWater {
                 },
             }),
             soft,
+            checked,
         });
         (asked, brush)
     }
@@ -417,6 +432,7 @@ impl ForWater {
         ui: &mut Ui,
         standing: &mut Standing,
         found: &Found,
+        layers: &[PolygonLayer],
         actions: &mut Vec<Action>,
     ) {
         ui.separator();
@@ -425,20 +441,33 @@ impl ForWater {
         if found.ponds.is_empty() {
             return;
         }
+        let mut goes_to = {
+            let seen = standing.seen_at(found);
+            show_list(ui, found, standing.chosen, &seen, measures)
+        };
         if let Some(chosen) = standing.chosen {
             show_pond(ui, found, chosen, measures);
+            let next = self.show_on_site(ui, standing, found, chosen, measures);
+            goes_to = goes_to.or(next);
         } else {
             note(
                 ui,
-                "Click a pond, here or on the map, to see what holds it.",
+                "Click a pond, here or on the map, to see what holds it and to say what was seen on site.",
             );
         }
+        if let Some(chosen) = goes_to {
+            standing.chosen = Some(chosen);
+            if let Some(area) = found.area_of(chosen) {
+                actions.push(Action::ShowPlace(around(area), found.asked.map.clone()));
+            }
+        }
+        self.show_taking(ui, standing, found, layers);
         let hint = match found.after {
             Some(_) => {
-                "Writes a polygon around the water that stands after this rain, with its numbers, which becomes a layer"
+                "Writes a polygon around the water that stands after this rain, with its numbers and what was seen on site, which becomes a layer"
             }
             None => {
-                "Writes a polygon around each pond when it is full, with its numbers, which becomes a layer"
+                "Writes a polygon around each pond when it is full, with its numbers and what was seen on site, which becomes a layer"
             }
         };
         if ui
@@ -448,12 +477,206 @@ impl ForWater {
         {
             actions.push(Action::SavePonds);
         }
-        if let Some(chosen) = show_list(ui, found, standing.chosen, measures) {
-            standing.chosen = Some(chosen);
-            if let Some(area) = found.area_of(chosen) {
-                actions.push(Action::ShowPlace(around(area), found.asked.map.clone()));
+    }
+
+    /// What was seen at the chosen pond on site. Returns the pond to go to.
+    fn show_on_site(
+        &mut self,
+        ui: &mut Ui,
+        standing: &mut Standing,
+        found: &Found,
+        index: usize,
+        measures: Measures,
+    ) -> Option<usize> {
+        let before = standing.seen_at(found)[index].cloned().unwrap_or_default();
+        let mut check = before.clone();
+        let unit = measures.depth();
+        let place = found.places[index];
+        // What is typed stays as it is typed, for as long as the pond is the same.
+        let typed = match &mut self.measured {
+            Some((of, typed)) if *of == place => typed,
+            other => {
+                let mut typed = Typed::default();
+                typed.show_in(unit);
+                if let Some(depth) = before.measured {
+                    typed.text = rounded(unit.of(depth * found.metres), 2);
+                }
+                &mut other.insert((place, typed)).1
             }
+        };
+        typed.show_in(unit);
+        let mut goes_to = None;
+        ui.push_id("on site", |ui| {
+            ui.add_space(4.0);
+            ui.strong("On site");
+            ui.horizontal_wrapped(|ui| {
+                for state in PondState::ALL {
+                    ui.radio_value(&mut check.state, state, state_title(state));
+                }
+            });
+            ui.horizontal(|ui| {
+                let label = ui.label("Depth measured:");
+                let field = egui::TextEdit::singleline(&mut typed.text).desired_width(44.0);
+                let field = ui.add(field).labelled_by(label.id);
+                name_field(&field, "Depth measured", &typed.text);
+                ui.label(unit.name);
+            });
+            match typed.is_empty() {
+                true => check.measured = None,
+                false => match typed.metric().filter(|depth| *depth >= 0.0) {
+                    // What is there stays while the text is the one made of it.
+                    Some(_)
+                        if before.measured.is_some_and(|depth| {
+                            typed.text == rounded(unit.of(depth * found.metres), 2)
+                        }) => {}
+                    Some(depth) => check.measured = Some(depth / found.metres),
+                    None => warning(ui, "Type a depth of 0 or more."),
+                },
+            }
+            ui.checkbox(&mut check.on_path, "On a path")
+                .on_hover_text("People walk here, so that ice is a danger");
+            ui.horizontal(|ui| {
+                let label = ui.label("Note:");
+                let field = egui::TextEdit::singleline(&mut check.note).desired_width(170.0);
+                let field = ui.add(field).labelled_by(label.id);
+                name_field(&field, "Note", &check.note);
+            });
+            let order = found.in_order();
+            let at = order.iter().position(|&it| it == index);
+            ui.horizontal(|ui| {
+                let before = at.and_then(|at| at.checked_sub(1)).map(|at| order[at]);
+                let after = at.and_then(|at| order.get(at + 1)).copied();
+                for (title, pond, hint) in [
+                    ("Previous", before, "The pond before this one in the list"),
+                    ("Next", after, "The pond after this one in the list"),
+                ] {
+                    let button = ui.add_enabled(pond.is_some(), egui::Button::new(title));
+                    if button.on_hover_text(hint).clicked() {
+                        goes_to = pond;
+                    }
+                }
+            });
+            note(
+                ui,
+                "Kept with \"Save the ponds as a layer\", and taken back from that layer.",
+            );
+        });
+        if check != before {
+            standing.see(found, index, check);
         }
+        goes_to
+    }
+
+    /// Takes what was seen on site from a layer of ponds on the map, and says what became of the checks whose pond is gone.
+    fn show_taking(
+        &mut self,
+        ui: &mut Ui,
+        standing: &mut Standing,
+        found: &Found,
+        layers: &[PolygonLayer],
+    ) {
+        let has_checks = |layer: &&PolygonLayer| {
+            let columns = &layer.features.info().columns;
+            columns.iter().any(|it| it.name == CHECK_COLUMNS[0])
+        };
+        let layers: Vec<&PolygonLayer> = layers.iter().filter(has_checks).collect();
+        let chosen = (layers.iter())
+            .find(|it| Some(it.layer) == self.checked_layer)
+            .or(layers.first())
+            .copied();
+        if let Some(chosen) = chosen {
+            ui.push_id("checks of a layer", |ui| {
+                let mut picked = chosen.layer;
+                if layers.len() > 1 {
+                    choice(ui, "Seen on site in:", &chosen.name, |ui| {
+                        for layer in &layers {
+                            ui.selectable_value(&mut picked, layer.layer, &layer.name);
+                        }
+                    });
+                    self.checked_layer = Some(picked);
+                }
+                let layer = layers.iter().find(|it| it.layer == picked).unwrap_or(&chosen);
+                let hint = format!(
+                    "Takes what the layer \"{}\" says was seen on site, for the ponds at the same places",
+                    layer.name
+                );
+                let button = egui::Button::new("Take what was seen on site");
+                let button = ui.add_enabled(!standing.is_taking(), button);
+                if button.on_hover_text(hint).clicked() {
+                    standing.take_checks(ui.ctx(), found, &layer.features, layer.crs.as_ref());
+                    self.measured = None;
+                }
+            });
+        }
+        match &standing.taken {
+            Some(Ok(0)) => note(ui, "That layer says nothing that was seen on site."),
+            Some(Ok(1)) => note(ui, "Taken for 1 pond."),
+            Some(Ok(count)) => note(ui, &format!("Taken for {count} ponds.")),
+            Some(Err(problem)) => warning(ui, problem),
+            None => {}
+        }
+        let lost = standing.lost(found);
+        if lost.is_empty() {
+            return;
+        }
+        let title = match lost.len() {
+            1 => "1 pond that was looked at is no longer found:".to_owned(),
+            count => format!("{count} ponds that were looked at are no longer found:"),
+        };
+        warning(ui, &title);
+        for check in lost.iter().take(5) {
+            let depth = check
+                .measured
+                .map(|depth| format!(", {}", depth_text(measures_of(ui), depth * found.metres)));
+            let note_of = match check.note.is_empty() {
+                true => String::new(),
+                false => format!(": {}", check.note),
+            };
+            let text = format!(
+                "{}{}{note_of}",
+                state_title(check.state),
+                depth.unwrap_or_default()
+            );
+            ui.add(egui::Label::new(egui::RichText::new(text).weak()).wrap());
+        }
+        if lost.len() > 5 {
+            ui.weak(format!("and {} more", lost.len() - 5));
+        }
+        note(ui, "They are not written with the layer.");
+        if ui
+            .button("Forget them")
+            .on_hover_text("Takes away what was seen at ponds that are no longer found")
+            .clicked()
+        {
+            standing.forget_lost(found);
+        }
+    }
+}
+
+fn measures_of(ui: &Ui) -> Measures {
+    sizes::measures(ui.ctx())
+}
+
+pub fn state_title(state: PondState) -> &'static str {
+    match state {
+        PondState::NotChecked => "Not checked",
+        PondState::Confirmed => "Confirmed",
+        PondState::NotThere => "Not there",
+    }
+}
+
+/// What the list says of a pond in a few words.
+fn in_short(found: &Found, index: usize, check: Option<&PondCheck>) -> String {
+    let state = match check.map(|it| it.state) {
+        Some(PondState::Confirmed) => "confirmed",
+        Some(PondState::NotThere) => "not there",
+        _ if found.is_mostly_unseen(index) => "mostly not seen",
+        _ => "",
+    };
+    match check.is_some_and(|it| it.on_path) {
+        true if state.is_empty() => "on a path".to_owned(),
+        true => format!("{state}, path"),
+        false => state.to_owned(),
     }
 }
 
@@ -506,7 +729,10 @@ fn show_work(ui: &mut Ui, standing: &mut Standing, asked: &Asked) {
 /// How many there are, and where the water of the rain is.
 fn show_sums(ui: &mut Ui, found: &Found, measures: Measures) {
     let water = |volume: f64| water_text(measures, volume, found.in_metres);
-    let count = found.ponds.len();
+    let gone: Vec<usize> = (0..found.ponds.len())
+        .filter(|&index| found.is_gone(index))
+        .collect();
+    let count = found.ponds.len() - gone.len();
     let places = match count {
         0 => "No place holds water".to_owned(),
         1 => "1 place holds water".to_owned(),
@@ -515,14 +741,15 @@ fn show_sums(ui: &mut Ui, found: &Found, measures: Measures) {
     let text = match &found.after {
         None if count == 0 => places,
         None => {
-            let all = found.ponds.iter().map(|pond| pond.volume).sum();
+            let all = (found.ponds.iter().enumerate())
+                .filter(|(index, _)| !found.is_gone(*index))
+                .map(|(_, pond)| pond.volume)
+                .sum();
             format!("{places}: {} when full", water(all))
         }
         Some(after) => {
-            let full = after
-                .ponds
-                .iter()
-                .filter(|pond| pond.share >= 0.999)
+            let full = (after.ponds.iter().enumerate())
+                .filter(|(index, pond)| pond.share >= 0.999 && !found.is_gone(*index))
                 .count();
             format!("{places}, {full} of them full")
         }
@@ -532,9 +759,11 @@ fn show_sums(ui: &mut Ui, found: &Found, measures: Measures) {
         egui::Grid::new("water of the rain")
             .num_columns(2)
             .show(ui, |ui| {
+                let not_there: f64 = gone.iter().map(|&index| after.ponds[index].volume).sum();
                 let rows = [
                     ("Fell", after.fell),
-                    ("Stands here", after.stands),
+                    ("Stands here", after.stands - not_there),
+                    ("Where no pond is", not_there),
                     ("Soaked in", after.soaked),
                     ("In smaller hollows", after.elsewhere),
                     ("Ran off", after.left),
@@ -552,7 +781,15 @@ fn show_sums(ui: &mut Ui, found: &Found, measures: Measures) {
         1 => note(ui, "1 smaller hollow is left out."),
         smaller => note(ui, &format!("{smaller} smaller hollows are left out.")),
     }
-    if count > 0 {
+    match gone.len() {
+        0 => {}
+        1 => note(ui, "1 more was looked for on site and is not there."),
+        gone => note(
+            ui,
+            &format!("{gone} more were looked for on site and are not there."),
+        ),
+    }
+    if !found.ponds.is_empty() {
         let darkest = measures.depth();
         let darkest = format!("{} {}", rounded(darkest.of(DARKEST), 0), darkest.name);
         note(
@@ -624,9 +861,15 @@ fn show_list(
     ui: &mut Ui,
     found: &Found,
     chosen: Option<usize>,
+    seen: &[Option<&PondCheck>],
     measures: Measures,
 ) -> Option<usize> {
     let mut rows = Vec::new();
+    let is_confirmed =
+        |index: &usize| seen[*index].is_some_and(|it| it.state == PondState::Confirmed);
+    let is_measured = |index: usize| {
+        seen[index].is_some_and(|it| it.measured.is_some() && it.state != PondState::NotThere)
+    };
     for place in [
         PondPlace::Ground,
         PondPlace::AgainstBuilding,
@@ -634,7 +877,8 @@ fn show_list(
     ] {
         let group = found.group(place);
         if !group.is_empty() {
-            rows.push(Row::Group(place, group.len()));
+            let confirmed = group.iter().filter(|index| is_confirmed(index)).count();
+            rows.push(Row::Group(place, group.len(), confirmed));
             rows.extend(group.into_iter().map(Row::Pond));
         }
     }
@@ -659,7 +903,7 @@ fn show_list(
                                     ui.strong(title);
                                 }
                             }
-                            Some(Row::Group(place, count)) => {
+                            Some(Row::Group(place, count, confirmed)) => {
                                 // Across the row, so that it does not widen the column of the numbers.
                                 let (cell, _) = ui.allocate_exact_size(
                                     egui::vec2(1.0, height),
@@ -674,6 +918,10 @@ fn show_list(
                                         .max_rect(across)
                                         .layout(egui::Layout::left_to_right(egui::Align::Center)),
                                 );
+                                let count = match confirmed {
+                                    0 => count.to_string(),
+                                    confirmed => format!("{count}, {confirmed} confirmed"),
+                                };
                                 title.strong(format!("{} ({count})", group_title(*place)));
                             }
                             Some(&Row::Pond(index)) => {
@@ -686,20 +934,38 @@ fn show_list(
                                 if button.on_hover_text("Shows it on the map").clicked() {
                                     clicked = Some(index);
                                 }
-                                ui.label(found.depth_text(measures, index));
-                                ui.label(short_area(measures, now.area, found.in_metres));
-                                ui.label(water_text(measures, now.volume, found.in_metres));
-                                ui.label(format!("{:.0} %", now.share * 100.0));
-                                ui.weak(match found.is_mostly_unseen(index) {
-                                    true => "mostly not seen",
-                                    false => "",
-                                });
+                                let measured = seen[index]
+                                    .and_then(|it| it.measured)
+                                    .filter(|_| is_measured(index));
+                                let depth = match measured {
+                                    Some(depth) => {
+                                        let depth = depth_text(measures, depth * found.metres);
+                                        format!("{depth}*")
+                                    }
+                                    None => found.depth_text(measures, index),
+                                };
+                                let texts = [
+                                    depth,
+                                    short_area(measures, now.area, found.in_metres),
+                                    water_text(measures, now.volume, found.in_metres),
+                                    format!("{:.0} %", now.share * 100.0),
+                                ];
+                                for text in texts {
+                                    match found.is_gone(index) {
+                                        true => ui.weak(text),
+                                        false => ui.label(text),
+                                    };
+                                }
+                                ui.weak(in_short(found, index, seen[index]));
                             }
                         }
                         ui.end_row();
                     }
                 });
         });
+    if (0..found.ponds.len()).any(is_measured) {
+        note(ui, "* measured on site");
+    }
     clicked
 }
 

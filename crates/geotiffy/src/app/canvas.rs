@@ -431,7 +431,9 @@ impl App {
             found.draw(&painter, window, placing);
         }
         if let Some(found) = self.standing_shown() {
-            found.draw(&painter, window, placing, self.analysing.standing.chosen);
+            let standing = &self.analysing.standing;
+            let seen = standing.seen_at(found);
+            found.draw(&painter, window, placing, standing.chosen, &seen);
             super::standing::draw_drains(&painter, window, placing, self.guide.drains());
         }
         if let Some(checked) = self.survey_shown() {

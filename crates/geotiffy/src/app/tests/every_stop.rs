@@ -178,6 +178,9 @@ fn tab_reaches_the_question_of_what_the_ground_of_a_mission_counts_from() {
 fn tab_reaches_everything_about_standing_water() {
     let (_folder, mut window) = super::standing::ponds_of_site();
     super::standing::type_rain(&mut window, "20");
+    // One in the middle of the list, which has one before it and one after it.
+    click(&mut window, "Pond 4");
+    wait(&mut window, "the pond", is_quiet);
     let stops = go_around(&mut window);
     for name in [
         "Rain:",
@@ -186,6 +189,15 @@ fn tab_reaches_everything_about_standing_water() {
         "Hide less deep than",
         "Hide less area than",
         "Pond 1",
+        "Not checked",
+        "Confirmed",
+        "Not there",
+        "Depth measured",
+        "On a path",
+        "Note",
+        "Previous",
+        "Next",
+        "Save the ponds as a layer",
     ] {
         assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
     }

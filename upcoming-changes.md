@@ -2066,7 +2066,7 @@ Decided by the user (2026-12-31):
 - **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
 - **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
-**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; not started)**
+**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; steps (a) and (b) are built and tested, (c) the report is next)**
 
 What the user does, in the panel "Job", under "Find standing water":
 
@@ -2097,6 +2097,15 @@ How it is built:
 
 In steps, each tested and committed: (a) the records and their matching by place in the core, with the columns; (b) "On site" in the job, the list and the map; (c) the report in the core, the command and Python;
 (d) the step "The report" in the window; (e) the documents, and a look at the real window. Before (e), the picture and the slider are timed on the trial files, which part 4 left open.
+
+Progress (2027-01-01, on `standing-water-5`):
+
+- (a) done: `pond_checks.rs` in the core (`PondCheck`, `read_pond_checks`, the columns), `RainSurface::ponds_at`, and `write_checked` beside `write`. Tests in `core/tests/standing_water.rs`.
+- (b) done: "On site" below the list in `guide/water.rs`, the checks in `app/standing.rs` (each stays at its place, and the worker says which pond it belongs to now), fading on the map and out of the water in 3D,
+  and the sums. Tests in `app/tests/standing.rs` and `every_stop.rs`. Three things differ from the draft: the list now stands above the chosen pond, so that it does not move when one is chosen;
+  "Previous" and "Next" go through the list in place of the keys Up and Down; and the checks of a layer are taken with the button "Take what was seen on site", shown when a layer on the map
+  has the column `state`, not by themselves.
+- Next: (c) the report in the core, the command and Python; (d) the step "The report"; (e) the documents, timing on the trial files, and the real window.
 
 Decided by the user (2027-01-01):
 
