@@ -172,6 +172,17 @@ places! {
         super::findings::add_at(window, 20.0, 10.0);
         click(window, "Report");
     };
+    tab_goes_around_a_photo_to_draw_on: "Words on the photo", |window| {
+        let folder = tempfile::tempdir().unwrap();
+        super::findings::start(window, folder.path());
+        super::findings::add_at(window, 20.0, 10.0);
+        let photo = folder.path().join("crack.jpg");
+        test_files::write_photo(&photo, (640, 480), &[], None);
+        super::finding_photos::give(window, false, &[&photo]);
+        click(window, "Photo crack.jpg");
+        wait(window, "the large photo", is_quiet);
+        click(window, "Text");
+    };
     tab_goes_around_the_bookmarks: "Close the panel Bookmarks", |window| from_menu(window, "View", "Bookmarks");
     tab_goes_around_the_map_tiles: "Close the panel Map tiles", |window| from_menu(window, "File", "Save map tiles");
     tab_goes_around_the_pack_to_share: "Close the panel Pack to share", |window| from_menu(window, "File", "Pack to share");

@@ -38,7 +38,7 @@ fn photo_at(path: &Path, place: (f64, f64)) {
 }
 
 /// Gives the answer of the dialog that asks for photos, and waits for what comes of it.
-fn give(window: &mut Window, by_place: bool, photos: &[&Path]) {
+pub(super) fn give(window: &mut Window, by_place: bool, photos: &[&Path]) {
     let context = window.ctx.clone();
     let photos: Vec<PathBuf> = photos.iter().map(|photo| (*photo).to_owned()).collect();
     (app(window).findings).ask_for_photos(&context, by_place, move || Ok(photos));
@@ -356,7 +356,12 @@ fn marks_are_drawn_on_the_large_photo_kept_beside_it_and_taken_back() {
 
     // Marks that cannot be read are said, and a new mark takes their place.
     fs::write(photo_folder(&file).join("crack.jpg.marks"), "{").unwrap();
-    // Looked at anew, it is read anew.
+    click(&mut window, "Close the photo");
+    assert!(
+        window
+            .query_by_label("Save a copy with the marks")
+            .is_none()
+    );
     click(&mut window, "Photo crack.jpg");
     wait(&mut window, "the large photo", is_quiet);
     window.run_steps(4);

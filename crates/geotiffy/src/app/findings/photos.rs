@@ -220,19 +220,30 @@ impl Photos {
         }
         let mut is_open = true;
         let screen = context.content_rect().size();
-        egui::Window::new(name_of(&large.photo))
+        let title = name_of(&large.photo);
+        // The heading is ours: the bar that egui gives a window is a stop for Tab without a name.
+        egui::Window::new("Photo of a finding")
             .id(egui::Id::unique("photo of a finding"))
-            .open(&mut is_open)
-            .collapsible(false)
+            .title_bar(false)
             .default_size(screen * 0.6)
             .max_size(screen * 0.9)
-            .show(context, |ui| match &mut large.picture {
-                None => note(ui, "Reading the photo…"),
-                Some(Err(problem)) => warning(ui, problem),
-                Some(Ok(marking)) => {
-                    // The small picture shows the marks too: it is read anew.
-                    if marking.show(ui, &large.photo, actions) {
-                        self.small.remove(&large.photo);
+            .show(context, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(&title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let close = ui.button("Close");
+                        name(&close, "Close the photo");
+                        is_open = !close.clicked();
+                    });
+                });
+                match &mut large.picture {
+                    None => note(ui, "Reading the photo…"),
+                    Some(Err(problem)) => warning(ui, problem),
+                    Some(Ok(marking)) => {
+                        // The small picture shows the marks too: it is read anew.
+                        if marking.show(ui, &large.photo, actions) {
+                            self.small.remove(&large.photo);
+                        }
                     }
                 }
             });
