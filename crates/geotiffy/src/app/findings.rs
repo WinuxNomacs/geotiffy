@@ -2,17 +2,20 @@
 //! in a file of their own, which is written anew with every change, so that nothing has to be saved by hand.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, RichText, Stroke, Ui};
 use geotiffy_core::{
-    Crs, Finding, FindingState, Findings, LimitIs, MOST_FINDING_LEVELS, MeasuredBy, SurveyFacts,
-    convert_points,
+    Crs, Finding, FindingState, Findings, FindingsReport, LimitIs, MOST_FINDING_LEVELS, MeasuredBy,
+    Measures, PerPage, SurveyFacts, convert_points,
 };
 
 use super::decorating::name_list;
+use super::files::LayerFile;
 use super::keyboard::Following;
 use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
+use super::saving::Reporting;
 use super::view::Placing;
 
 mod photos;
@@ -29,6 +32,46 @@ struct Kept {
     findings: Findings,
     /// Changed since the file was written.
     is_changed: bool,
+}
+
+/// The findings as they were when their report was asked for, and what it is made with.
+struct Reported {
+    findings: Findings,
+    file: PathBuf,
+    /// The picture under the map of the report.
+    under: Option<LayerFile>,
+    per_page: PerPage,
+    title: String,
+    name: String,
+}
+
+impl Reporting for Reported {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn write(&self, file: &Path, _: Measures, overwrite: bool) -> Result<(), String> {
+        // Without its picture the map shows the findings on white, which is better than no report.
+        let under = self.under.as_ref().and_then(|it| it.open().ok());
+        let report = self.findings.report(&FindingsReport {
+            title: &self.title,
+            file: Some(&self.file),
+            under: under.as_ref().map(|(_, raster)| raster),
+            per_page: self.per_page,
+        });
+        let report = report.map_err(|error| error.to_string())?;
+        let under = self.under.as_ref().map(LayerFile::path);
+        let sources: Vec<&Path> = Some(self.file.as_path()).into_iter().chain(under).collect();
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
+}
+
+fn per_page_title(per_page: PerPage) -> &'static str {
+    match per_page {
+        PerPage::AsFit => "As many as fit",
+        PerPage::One => "One finding",
+        PerPage::Two => "Two findings",
+    }
 }
 
 /// The finding that is chosen, as it is typed: the engine keeps texts without the spaces around them, which cannot be typed then.
@@ -70,6 +113,9 @@ pub struct Listing {
     /// Where the findings are on the map, for this coordinate system of it and this version.
     on_map: Option<OnMap>,
     photos: photos::Photos,
+    /// Of the report, as they are typed and chosen.
+    report_title: String,
+    per_page: PerPage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,6 +159,20 @@ impl Listing {
 
     pub fn findings(&self) -> Option<&Findings> {
         self.kept.as_ref().map(|kept| &kept.findings)
+    }
+
+    /// What writes the report of the findings as they are now. `under` is the picture for its map.
+    pub fn reported(&self, under: Option<LayerFile>) -> Option<Arc<dyn Reporting>> {
+        let kept = self.kept.as_ref()?;
+        let name = kept.file.file_stem().unwrap_or_default().to_string_lossy();
+        Some(Arc::new(Reported {
+            findings: kept.findings.clone(),
+            file: kept.file.clone(),
+            under,
+            per_page: self.per_page,
+            title: self.report_title.clone(),
+            name: format!("{name}-report.html"),
+        }))
     }
 
     /// Whether the next click on the map is for it.
@@ -474,8 +534,63 @@ impl Listing {
             );
         }
         ui.separator();
+        self.show_report(ui, count, actions);
         self.show_levels(ui);
         self.show_survey(ui);
+    }
+
+    /// What the report is to be like, and the buttons that save it and the table.
+    fn show_report(&mut self, ui: &mut Ui, count: usize, actions: &mut Vec<Action>) {
+        egui::CollapsingHeader::new("Report")
+            .id_salt("report of findings")
+            .show(ui, |ui| {
+                note(
+                    ui,
+                    "A page for a browser, which prints it or saves it as PDF: the counts, a map with the topmost picture under \
+                     the findings, a list, and each finding with its photos. No finding is cut across two printed pages.",
+                );
+                ui.horizontal(|ui| {
+                    ui.label("Title:");
+                    let field = egui::TextEdit::singleline(&mut self.report_title)
+                        .hint_text("Findings")
+                        .char_limit(200)
+                        .desired_width(160.0);
+                    let field = ui.add(field);
+                    name_field(&field, "Title of the report", &self.report_title);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("On each page:");
+                    let list = egui::ComboBox::from_id_salt("findings on each page")
+                        .selected_text(per_page_title(self.per_page))
+                        .show_ui(ui, |ui| {
+                            for per_page in [PerPage::AsFit, PerPage::One, PerPage::Two] {
+                                let title = per_page_title(per_page);
+                                ui.selectable_value(&mut self.per_page, per_page, title);
+                            }
+                        });
+                    name_list(&list.response, "On each page:");
+                    list.response.on_hover_text(
+                        "Of the printed report. A finding that says \"Starts a new page in the report\" does so anyway",
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let none = "There are no findings yet";
+                    let report = ui
+                        .add_enabled(count > 0, egui::Button::new("Save the report"))
+                        .on_hover_text("Asks where, and writes a page for a browser (.html)")
+                        .on_disabled_hover_text(none);
+                    if report.clicked() {
+                        actions.push(Action::SaveFindingsReport);
+                    }
+                    let table = ui
+                        .add_enabled(count > 0, egui::Button::new("Save as CSV"))
+                        .on_hover_text("Asks where, and writes a table for a spreadsheet, a row for each finding")
+                        .on_disabled_hover_text(none);
+                    if table.clicked() {
+                        actions.push(Action::SaveFindingsTable);
+                    }
+                });
+            });
     }
 
     fn choose(&mut self, index: usize, map: Option<&Crs>, actions: &mut Vec<Action>) {

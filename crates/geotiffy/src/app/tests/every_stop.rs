@@ -166,6 +166,12 @@ places! {
         super::findings::start(window, folder.path());
         super::findings::add_at(window, 20.0, 10.0);
     };
+    tab_goes_around_the_report_of_findings: "Save the report", |window| {
+        let folder = tempfile::tempdir().unwrap();
+        super::findings::start(window, folder.path());
+        super::findings::add_at(window, 20.0, 10.0);
+        click(window, "Report");
+    };
     tab_goes_around_the_bookmarks: "Close the panel Bookmarks", |window| from_menu(window, "View", "Bookmarks");
     tab_goes_around_the_map_tiles: "Close the panel Map tiles", |window| from_menu(window, "File", "Save map tiles");
     tab_goes_around_the_decorations: "Close the panel Decorations", |window| from_menu(window, "View", "Decorations");
