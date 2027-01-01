@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 is next: the report with its pages, and the CSV, after the user has confirmed how the pages are set.
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 is next: the report with its pages, and the CSV, after the user has confirmed how the pages are set. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1943,6 +1943,8 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 1. **Ponding map:** where water stands, where it flows, a slider for rain, and a check for ice on paths.
 2. **Findings:** one list of what was found, with a report, and "Pack to share".
+   - **Then release 0.3.0** (the user, 2027-01-01), before "Create a map from photos": with all seven parts of "Findings" done, it is a whole inspection for water, from the survey
+     to the client's report. The tag and the release need the user's yes, as always. [What its review has to cover](#before-030).
 3. **Create a map from photos,** with ODX as the optional download.
 4. **Single thermal photos:** temperatures and limits, kept as findings.
 5. **Measure a property,** with its heights compared to those of water.
@@ -1953,6 +1955,48 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 9. **Storm over time:** with drains that work or are blocked, walls, and fixes to compare.
 10. **Thermal maps.**
 11. **Point clouds** ([planned](#planning-point-clouds)).
+
+Two phases asked for on 2027-01-01 have no place in this order yet, which is the user's to say: ["Geotiffy for AI agents"](#geotiffy-for-ai-agents-asked-2027-01-01) and,
+after it, ["The README and the splash image"](#the-readme-and-the-splash-image-asked-2027-01-01).
+
+### Before 0.3.0
+
+The review before the release branch (skill `package-release`) covers these as well:
+
+- **Two checks of "One ground" that were not done** (merged 2026-12-31, `0369e18`; the user, 2027-01-01):
+  1. The real window on Linux (WSL): an orthophoto over its surface model in 3D, and "Fill with water" from it. Only the automated tests ran there; `check-window/ground.ps1` does this on Windows.
+  2. The Python test of the ground in `crates/python/tests/test_maps.py` was never seen to fail: break the code that it covers on purpose, see it fail at its own assertion, then restore it.
+- The window of "Findings" in WSL and on macOS, which parts 2 and 3 tried on Windows only, and a real photo of a phone.
+- The upgrade from 0.2.0, with a project and settings written by it.
+
+### Geotiffy for AI agents (asked 2027-01-01)
+
+**The request:** the user expects most people to install Geotiffy and then let an AI agent, such as Claude, do most or all of the work with it: look at an orthophoto and its surface
+model, and make a report. Does that need a module of its own: an MCP server, agent skills, or another form?
+
+**What it builds on** (in the code today): every feature is in the engine, so the command line and Python reach what the window does; the commands have `--json`, fixed exit codes and
+`docs/command-line.md`; `geotiffy picture` and the 3D picture give an agent something to look at; long work reports through `job.rs`.
+
+**A first answer, not researched yet** (from what is known of agents, to be vetted from primary sources when the phase is planned): an agent that can run commands needs no server. It
+needs to know that Geotiffy is there, what to call, and to see results. So the smallest useful form is instructions, not code: an agent skill and a page for agents that ship with the program. An
+MCP server is for agents that cannot run commands (chat apps on the desktop), and could be the same program (`geotiffy mcp`, over stdin and stdout, so no listener on the network and still one file).
+
+**Proposed parts**
+1. Research, with dated evidence: what the main agents read and how (skills, `AGENTS.md`, `llms.txt`, MCP), and a trial: an agent with only the installed program and its help does a whole
+   inspection for water. What it gets wrong or cannot find is the list of work.
+2. What the trial shows as missing in the commands: most likely one command that says what a file is and what can be done with it, JSON wherever it lacks, pictures sized for a model,
+   and errors that say what to do next.
+3. The instructions: a skill (and what other agents read) that `geotiffy` itself can write out or install, kept in step with the commands by a test, as the guide's examples are.
+4. Only if part 1 says so: `geotiffy mcp`. Files an agent names are untrusted input as they are now; what it may write and where needs rules (never over a source file, as everywhere).
+
+**Open decisions (the user's):** where it goes in the order (my recommendation: right after 0.3.0, since it changes who the later phases are built for); whether the window gets anything of it, or
+stays the place to look at what an agent made; a new dependency for MCP needs the user's agreement, as every one does.
+
+### The README and the splash image (asked 2027-01-01)
+
+A later phase: the README and the splash image say what Geotiffy is good at more exactly. The user's line: built by AI for AI, use any AI agent to work with it and automate a task with
+intelligence. It comes after "Geotiffy for AI agents", so that it claims only what was tried. To settle when planned: which strengths lead (one file to install, files larger than memory, jobs
+for surveyors, agents), which pictures, and that every claim has a check behind it.
 
 ### Ponding map
 
