@@ -2,7 +2,6 @@
 //! and what holds the water there. Worked out from a [`FlowField`], a tile at a time: the pieces of a hollow in neighbouring
 //! tiles are joined along their edges, since cells under water that touch always stand at one level.
 
-use std::ops::ControlFlow;
 use std::path::Path;
 
 use gdal::DriverManager;
@@ -43,7 +42,7 @@ pub(crate) struct Surroundings {
 }
 
 impl Surroundings {
-    fn at(&self, (x, y): (usize, usize)) -> u8 {
+    pub(crate) fn at(&self, (x, y): (usize, usize)) -> u8 {
         self.flags[(y / self.pixels.1) * self.columns + x / self.pixels.0]
     }
 }
@@ -112,6 +111,33 @@ impl Holding {
         match self {
             Holding::Step(height) | Holding::Rise(height) => height,
         }
+    }
+}
+
+impl Pond {
+    /// What files say about it, with its size between what comes before and after.
+    pub(crate) fn fields(&self, size: Vec<Field>) -> Vec<Field> {
+        let mut fields = vec![
+            Field::Whole(self.number as i32),
+            Field::Text(self.place.name()),
+        ];
+        fields.extend(size);
+        fields.extend([
+            Field::Number(self.drains),
+            Field::Number(self.unseen),
+            (self.held_by).map_or(Field::Empty, |it| Field::Text(it.name())),
+            (self.held_by).map_or(Field::Empty, |it| Field::Number(it.height())),
+        ]);
+        fields
+    }
+}
+
+/// Of the values in a column of a file of ponds.
+pub(crate) fn kind_of(column: &str) -> OGRFieldType::Type {
+    match column {
+        "number" => OGRFieldType::OFTInteger,
+        "place" | "held_by" => OGRFieldType::OFTString,
+        _ => OGRFieldType::OFTReal,
     }
 }
 
@@ -192,6 +218,8 @@ impl Piece {
 /// The hollows of a layer, and which cells belong to each.
 pub(crate) struct Ponds {
     pub(crate) list: Vec<Pond>,
+    /// The deepest cell of each.
+    pub(crate) deepest: Vec<(usize, usize)>,
     /// How many are smaller than asked.
     pub(crate) smaller: usize,
     /// For each tile, where the numbers of its pieces begin.
@@ -439,6 +467,7 @@ impl FlowField {
         }
         Ok(Ponds {
             smaller: whole - list.len(),
+            deepest: kept.iter().map(|&at| all[at].deepest).collect(),
             list,
             starts,
             numbers,
@@ -523,64 +552,45 @@ impl Ponds {
         overwrite: bool,
         on_progress: OnProgress,
     ) -> Result<()> {
-        if self.list.is_empty() {
-            return Err(Error::new("there is no pond to write"));
-        }
-        let (file, new) = new_shapes(result, sources, overwrite)?;
-        // Beside the result, and gone with its folder.
-        let folder = new.path().parent().expect("it lies in a folder");
-        let (values, drawn) = (folder.join("~ponds.tif"), folder.join("~ponds.gpkg"));
-        self.write_numbers(field, &values, &mut |done| on_progress(done * 0.4))?;
-        let crs = field.crs.as_ref();
-        draw(&values, &drawn, crs, true, &mut |done| {
-            on_progress(0.4 + done * 0.3)
-        })?;
-        let real = OGRFieldType::OFTReal;
-        let kinds = [
-            OGRFieldType::OFTInteger,
-            OGRFieldType::OFTString,
-            real,
-            real,
-            real,
-            real,
-            real,
-            real,
-            OGRFieldType::OFTString,
-            real,
-        ];
-        let columns: Vec<_> = POND_COLUMNS.into_iter().zip(kinds).collect();
-        let on_progress = std::cell::RefCell::new(on_progress);
-        let note = |done: f64| (on_progress.borrow_mut())(0.7 + (done - 0.8).max(0.0) * 1.5);
-        let count = self.list.len() as u64;
-        file.write_areas(new.path(), "ponds", crs, &columns, &|| Ok(()), |fill| {
-            copy_polygons(&drawn, count, &note, &mut |number, polygon| {
-                let pond = &self.list[number as usize - 1];
-                let fields = [
-                    Field::Whole(number),
-                    Field::Text(pond.place.name()),
-                    Field::Number(pond.depth),
-                    Field::Number(pond.level),
-                    Field::Number(pond.area),
-                    Field::Number(pond.volume),
-                    Field::Number(pond.drains),
-                    Field::Number(pond.unseen),
-                    pond.held_by
-                        .map_or(Field::Empty, |it| Field::Text(it.name())),
-                    pond.held_by
-                        .map_or(Field::Empty, |it| Field::Number(it.height())),
-                ];
-                fill(&fields, polygon)
-            })
-        })?;
-        new.finish()
+        let columns: Vec<_> = POND_COLUMNS
+            .iter()
+            .map(|&name| (name, kind_of(name)))
+            .collect();
+        field.write_outlines(
+            (result, sources, overwrite),
+            &columns,
+            self.list.len(),
+            &mut |path, on_progress| self.write_numbers(field, path, on_progress),
+            &|index| {
+                let pond = &self.list[index];
+                let size = [pond.depth, pond.level, pond.area, pond.volume];
+                pond.fields(size.map(Field::Number).into())
+            },
+            on_progress,
+        )
     }
 
     /// The number of the pond of each cell, 0 for none, in a GeoTIFF file.
-    fn write_numbers(
+    fn write_numbers(&self, field: &FlowField, path: &Path, on_progress: OnProgress) -> Result<()> {
+        field.write_whole_numbers(path, on_progress, &mut |tile| {
+            let read = Reader::new(field, false).take(tile)?;
+            let (labels, _) = label(&read.depths, (read.window.width, read.window.height));
+            let numbers = labels.iter().map(|&label| match label {
+                0 => 0,
+                label => self.numbers[self.starts[tile] + label as usize - 1] as i32,
+            });
+            Ok(numbers.collect())
+        })
+    }
+}
+
+impl FlowField {
+    /// Writes a whole number for each cell, which `numbers` gives tile by tile, to a GeoTIFF file where 0 is no data.
+    pub(super) fn write_whole_numbers(
         &self,
-        field: &FlowField,
         path: &Path,
-        on_progress: &mut dyn FnMut(f64) -> ControlFlow<()>,
+        on_progress: OnProgress,
+        numbers: &mut dyn FnMut(usize) -> Result<Vec<i32>>,
     ) -> Result<()> {
         engine::forget_error();
         let options = RasterCreationOptions::from_iter([
@@ -589,7 +599,7 @@ impl Ponds {
             "ZSTD_LEVEL=1",
             "BIGTIFF=IF_SAFER",
         ]);
-        let layout = &field.layout;
+        let layout = &self.layout;
         let mut dataset = DriverManager::get_driver_by_name("GTiff")?
             .create_with_band_type_with_options::<i32, _>(
                 path,
@@ -599,26 +609,54 @@ impl Ponds {
                 &options,
             )
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
-        dataset.set_geo_transform(&field.transform.0)?;
-        if let Some(crs) = &field.crs {
+        dataset.set_geo_transform(&self.transform.0)?;
+        if let Some(crs) = &self.crs {
             dataset.set_spatial_ref(&crs.reference()?)?;
         }
         let mut band = dataset.rasterband(1)?;
         band.set_no_data_value(Some(0.0))?;
         for tile in 0..layout.count() {
-            let read = Reader::new(field, false).take(tile)?;
-            let window = read.window;
+            let window = layout.window(tile);
             let size = (window.width, window.height);
-            let (labels, _) = label(&read.depths, size);
-            let numbers = labels.iter().map(|&label| match label {
-                0 => 0,
-                label => self.numbers[self.starts[tile] + label as usize - 1] as i32,
-            });
             let place = (window.x as isize, window.y as isize);
-            band.write(place, size, &mut Buffer::new(size, numbers.collect()))?;
+            band.write(place, size, &mut Buffer::new(size, numbers(tile)?))?;
             report(on_progress, tile + 1, layout.count())?;
         }
         dataset.close()?;
         engine::failure().map_or(Ok(()), Err)
+    }
+
+    /// Draws a polygon around the cells of each number that `numbers` writes to a GeoTIFF file, and writes them with the values that
+    /// `fields` gives for each to GeoJSON, a Shapefile or a GeoPackage, by the ending. `sources` are the files they are made
+    /// from, which it can never replace.
+    pub(crate) fn write_outlines(
+        &self,
+        (result, sources, overwrite): (&Path, &[&Path], bool),
+        columns: &[(&str, OGRFieldType::Type)],
+        count: usize,
+        numbers: &mut dyn FnMut(&Path, OnProgress) -> Result<()>,
+        fields: &dyn Fn(usize) -> Vec<Field>,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        if count == 0 {
+            return Err(Error::new("there is no pond to write"));
+        }
+        let (file, new) = new_shapes(result, sources, overwrite)?;
+        // Beside the result, and gone with its folder.
+        let folder = new.path().parent().expect("it lies in a folder");
+        let (values, drawn) = (folder.join("~ponds.tif"), folder.join("~ponds.gpkg"));
+        numbers(&values, &mut |done| on_progress(done * 0.4))?;
+        let crs = self.crs.as_ref();
+        draw(&values, &drawn, crs, true, &mut |done| {
+            on_progress(0.4 + done * 0.3)
+        })?;
+        let on_progress = std::cell::RefCell::new(on_progress);
+        let note = |done: f64| (on_progress.borrow_mut())(0.7 + (done - 0.8).max(0.0) * 1.5);
+        file.write_areas(new.path(), "ponds", crs, columns, &|| Ok(()), |fill| {
+            copy_polygons(&drawn, count as u64, &note, &mut |number, polygon| {
+                fill(&fields(number as usize - 1), polygon)
+            })
+        })?;
+        new.finish()
     }
 }

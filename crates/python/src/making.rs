@@ -7,7 +7,7 @@ use geotiffy_core::{
     BareGround, ConvertOptions, FillGaps, Formula, GroundFilter, Index, Joining, Levels, Light,
     Live, Named, Outlook, Part, Patches, Recipe, Reclassification, Row, Standing, Statistic, Task,
     Terrain, Tiling, Under, convert_split, index_formula as formula_of_index, join_split,
-    write_bare_ground,
+    write_bare_ground, write_soft_ground,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -386,6 +386,23 @@ pub fn not_ground(
         })
     };
     compute_one(py, raster, task, &result, options, progress)
+}
+
+/// Marks soft ground by its colour.
+#[pyfunction]
+pub fn soft_ground(
+    py: Python,
+    raster: &Raster,
+    result: PathBuf,
+    green: f64,
+    overwrite: bool,
+    progress: Progress,
+) -> PyResult<()> {
+    raster.open.with(py, |open| {
+        job::run(progress, |on_progress| {
+            write_soft_ground(&open.raster, green, &result, overwrite, on_progress)
+        })
+    })?
 }
 
 /// What was taken off a surface: the pixels, those of them without data now, and those of buildings that were kept.

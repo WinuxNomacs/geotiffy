@@ -47,20 +47,23 @@ impl Default for SmallPonds {
 /// The surface that rain runs over, and what stands around on it. Its files are deleted with it.
 pub struct RainSurface {
     // Closed before its folder goes.
-    surface: Raster,
+    pub(crate) surface: Raster,
     source: PathBuf,
-    band: usize,
+    pub(crate) band: usize,
     /// From the unit of the heights to metres.
-    unit: f64,
-    around: Surroundings,
+    pub(crate) unit: f64,
+    pub(crate) around: Surroundings,
+    pub(crate) cells: Cells,
     _folder: Option<TempDir>,
 }
 
 /// Every place where water stands.
 pub struct StandingWater {
-    field: FlowField,
+    pub(crate) field: FlowField,
     ponds: Ponds,
-    source: PathBuf,
+    pub(crate) source: PathBuf,
+    /// Which were left out, with the depth in the unit of the heights.
+    pub(crate) least: Least,
     /// Of the heights, as their file names it.
     pub unit: Option<String>,
 }
@@ -85,6 +88,7 @@ impl RainSurface {
                 band,
                 unit,
                 around,
+                cells,
                 _folder: None,
             })
         };
@@ -147,6 +151,7 @@ impl RainSurface {
             band,
             unit,
             around,
+            cells,
             _folder: Some(folder),
         })
     }
@@ -186,6 +191,7 @@ impl RainSurface {
         Ok(StandingWater {
             field,
             ponds,
+            least,
             source: self.source.clone(),
             unit: unit.map(str::to_owned),
         })
@@ -196,6 +202,11 @@ impl StandingWater {
     /// The one that holds the most first.
     pub fn ponds(&self) -> &[Pond] {
         &self.ponds.list
+    }
+
+    /// The deepest cell of each.
+    pub(crate) fn deepest(&self) -> &[(usize, usize)] {
+        &self.ponds.deepest
     }
 
     /// How many hollows are smaller than asked.
@@ -236,6 +247,23 @@ impl StandingWater {
             .write(&self.field, result, &all, overwrite, on_progress)
             .map_err(|error| error.context(format_args!("cannot write {}", result.display())))
     }
+}
+
+/// How many pixels of each cell are marked. Marks can lie on other pixels than those of the survey.
+pub(crate) fn marked(
+    surface: &Raster,
+    marks: &Raster,
+    cells: &Cells,
+    takes: &dyn Fn(f64) -> bool,
+) -> Result<Vec<u32>> {
+    let mut marked = vec![0u32; cells.count()];
+    for (y, from, to) in runs_of_marks(surface, marks, takes)? {
+        let first = (y / cells.pixels.1) * cells.size.0;
+        for x in from..to {
+            marked[first + x / cells.pixels.0] += 1;
+        }
+    }
+    Ok(marked)
 }
 
 /// What each cell has around it, from the survey itself and the marks of what stands on it, and whether anything does.
@@ -282,19 +310,8 @@ fn surroundings(
     let Some(marks) = marks else {
         return Ok((around(flags), false));
     };
-    // Marks can lie on other pixels than those of the survey.
-    let marked = |takes: &dyn Fn(f64) -> bool| -> Result<Vec<u32>> {
-        let mut marked = vec![0u32; count];
-        for (y, from, to) in runs_of_marks(surface, marks, takes)? {
-            let first = (y / cells.pixels.1) * width;
-            for x in from..to {
-                marked[first + x / cells.pixels.0] += 1;
-            }
-        }
-        Ok(marked)
-    };
-    let buildings = marked(&|mark| mark == BUILDING_MARK)?;
-    let trees = marked(&|mark| mark != BUILDING_MARK)?;
+    let buildings = marked(surface, marks, &cells, &|mark| mark == BUILDING_MARK)?;
+    let trees = marked(surface, marks, &cells, &|mark| mark != BUILDING_MARK)?;
     let stands = buildings.iter().chain(&trees).any(|&count| count > 0);
     let is_building: Vec<f64> = (buildings.iter().enumerate())
         .map(|(cell, &count)| f64::from(u8::from(count * 2 >= pixels(cell))))

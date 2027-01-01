@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use gdal::vector::LayerAccess;
 use geotiffy_core::{
-    GroundFilter, Holding, POND_COLUMNS, Pond, PondPlace, RainSurface, Raster, Result, SmallPonds,
-    Standing, StandingWater,
+    GREEN, GroundFilter, Holding, POND_COLUMNS, Pond, PondPlace, RAINED_COLUMNS, Rain, RainSurface,
+    Raster, Result, SmallPonds, Soft, Standing, StandingWater, Window, write_soft_ground,
 };
 use tempfile::TempDir;
 
@@ -348,4 +348,264 @@ fn stopping_and_wrong_sizes_leave_nothing_behind() {
         assert!(error.contains("0 or more"), "{error}");
     }
     assert_eq!(count(), 1);
+}
+
+/// Two basins with upright sides in ground that falls 1 % to the west, on pixels of 10 cm: one of 2 x 2 m and 10 cm deep, and 10 m west of it, where
+/// its water runs over to, one of 4 x 4 m and 30 cm deep.
+fn basins(file: &Path, per_metre: f32) {
+    test_files::write_heights(file, (300, 100), CORNER, 0.1, |x, y| {
+        let within = |left: usize, top: usize, side: usize| {
+            (left..left + side).contains(&x) && (top..top + side).contains(&y)
+        };
+        let height = match () {
+            () if within(200, 40, 20) => 0.2 - 0.1,
+            () if within(40, 30, 40) => 0.04 - 0.3,
+            () => x as f32 * 0.001,
+        };
+        height * per_metre
+    });
+}
+
+fn rain(millimetres: f64, soaks: f64) -> Rain {
+    Rain {
+        depth: millimetres / 1000.0,
+        soaks,
+    }
+}
+
+fn near(value: f64, wanted: f64, part: f64) {
+    assert!(
+        (value - wanted).abs() <= wanted * part,
+        "{value} for {wanted}"
+    );
+}
+
+#[test]
+fn rain_fills_the_small_pond_first_and_runs_over_into_the_next() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    for per_metre in [1.0, 1.0 / 0.3048] {
+        basins(&file, per_metre as f32);
+        if per_metre != 1.0 {
+            test_files::measure_in_feet(&file);
+        }
+        let surface = Raster::open(&file).unwrap();
+        let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+        let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+        assert_eq!(water.ponds().len(), 2);
+        let runoff = ground.runoff(&water, &mut go_on).unwrap();
+        // Each gets the rain of the strip east of it, with a pixel more on each side, which falls into it too. The small one holds 0.396 m3.
+        let (small, both) = (2.2 * 10.1, 4.2 * 26.1);
+        let after = runoff.after(rain(10.0, 0.0)).unwrap();
+        near(after.ponds[1].volume, small * 0.01, 0.002);
+        near(after.ponds[1].depth / per_metre, small * 0.01 / 4.0, 0.002);
+        near(after.ponds[1].area, 4.0, 0.001);
+        let large = (both - small) * 0.01;
+        near(after.ponds[0].volume, large, 0.002);
+        near(after.ponds[0].depth / per_metre, large / 16.0, 0.01);
+        near(after.ponds[0].share, large / water.ponds()[0].volume, 0.01);
+        near(after.fell, 30.0 * 10.0 * 0.01, 0.001);
+        // Three times as much fills it, and what is too much gets to the large one.
+        let after = runoff.after(rain(30.0, 0.0)).unwrap();
+        assert_eq!(after.ponds[1].share, 1.0);
+        near(after.ponds[1].volume, water.ponds()[1].volume, 1e-5);
+        near(
+            after.ponds[0].volume,
+            both * 0.03 - after.ponds[1].volume,
+            0.002,
+        );
+        for depth in [0.0, 10.0, 30.0, 500.0] {
+            let after = runoff.after(rain(depth, 0.0)).unwrap();
+            let all = after.soaked + after.left + after.stands + after.elsewhere;
+            assert!((all - after.fell).abs() <= 1e-9 * after.fell, "{after:?}");
+        }
+        assert!(after_all(&runoff).iter().all(|pond| pond.share == 1.0));
+    }
+}
+
+fn after_all(runoff: &geotiffy_core::Runoff) -> Vec<geotiffy_core::RainedPond> {
+    runoff.after(rain(1e5, 0.0)).unwrap().ponds
+}
+
+#[test]
+fn a_drain_in_a_pond_takes_the_rain_that_would_stand_there() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let small = SmallPonds::default();
+    // In the large one.
+    let water = (ground.standing_water(&[(60.5, 50.5)], small, &mut go_on)).unwrap();
+    assert_eq!(water.ponds().len(), 1);
+    let after = (ground
+        .runoff(&water, &mut go_on)
+        .unwrap()
+        .after(rain(10.0, 0.0)))
+    .unwrap();
+    let small = 2.2 * 10.1 * 0.01;
+    near(after.ponds[0].volume, small, 0.002);
+    near(after.left, 3.0 - small, 0.002);
+}
+
+#[test]
+fn rain_soaks_into_what_is_green_and_never_into_a_roof() {
+    let (_folder, at) = folder();
+    let (file, kinds, picture, soft) = (
+        at("basins.tif"),
+        at("kinds.tif"),
+        at("picture.tif"),
+        at("soft.tif"),
+    );
+    basins(&file, 1.0);
+    // The eastern half is green in a picture with finer pixels that begins 10 m west of the survey: grass, and a dark green roof of 10 x 5 m in it. What is
+    // hidden is not seen.
+    let corner = (CORNER.0 - 10.0, CORNER.1);
+    let transform = [corner.0, 0.05, 0.0, corner.1, 0.0, -0.05];
+    test_files::write_rgba(&picture, (800, 200), transform, 32631, |x, _| match x {
+        0..100 => [0, 255, 0, 0],
+        100..500 => [150, 150, 145, 255],
+        _ => [60, 90, 40, 255],
+    });
+    test_files::write_heights(&kinds, (300, 100), CORNER, 0.1, |x, y| {
+        match x >= 200 && y < 50 {
+            true => 2.0,
+            false => 0.0,
+        }
+    });
+    let picture = Raster::open(&picture).unwrap();
+    write_soft_ground(&picture, GREEN, &soft, false, &mut go_on).unwrap();
+    let marks = Raster::open(&soft).unwrap();
+    let values = marks
+        .read(
+            1,
+            Window {
+                x: 0,
+                y: 0,
+                width: 160,
+                height: 1,
+            },
+            160,
+            1,
+        )
+        .unwrap();
+    let counts = [255.0, 0.0, 1.0].map(|mark| values.iter().filter(|&&it| it == mark).count());
+    assert_eq!(counts, [20, 80, 60]);
+
+    let surface = Raster::open(&file).unwrap();
+    let kinds = Raster::open(&kinds).unwrap();
+    for (standing, green) in [
+        (None, 15.0 * 10.0),
+        (Some(Standing::Marked(&kinds)), 15.0 * 10.0 - 50.0),
+    ] {
+        let ground = RainSurface::new(&surface, 1, standing, &mut go_on).unwrap();
+        let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+        let mut runoff = ground.runoff(&water, &mut go_on).unwrap();
+        // Nothing is soft before it is said.
+        assert_eq!(runoff.after(rain(10.0, 1.0)).unwrap().soaked, 0.0);
+        for soft in [Soft::Green(&picture, GREEN), Soft::Marked(&marks)] {
+            (ground.soften(&water, &mut runoff, soft, &mut go_on)).unwrap();
+            let after = runoff.after(rain(10.0, 0.4)).unwrap();
+            near(after.soaked, green * 0.01 * 0.4, 0.001);
+            let all = after.soaked + after.left + after.stands + after.elsewhere;
+            assert!((all - after.fell).abs() <= 1e-9 * after.fell, "{after:?}");
+        }
+    }
+    // Heights are no picture.
+    let error = write_soft_ground(&surface, GREEN, &at("no.tif"), false, &mut go_on).unwrap_err();
+    assert!(error.to_string().contains("told by colour"), "{error}");
+    assert!(!at("no.tif").exists());
+}
+
+#[test]
+fn the_water_of_some_rain_is_drawn_up_to_where_it_stands() {
+    let (_folder, at) = folder();
+    let file = at("bowls.tif");
+    // A bowl 60 cm deep, with a ridge across it that parts its water until it stands over the ridge.
+    test_files::write_heights(&file, (200, 100), CORNER, 0.1, |x, y| {
+        let bowl = |middle: f64, deep: f64| {
+            let away = (x as f64 - middle).hypot(y as f64 - 50.0) * 0.1;
+            deep * (1.0 - away / 3.0).max(0.0)
+        };
+        let ridge = if (59..=60).contains(&x) { 0.35 } else { 0.0 };
+        (0.001 * x as f64 - bowl(60.0, 0.6) + ridge) as f32
+    });
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    assert_eq!(water.ponds().len(), 1);
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    for (depth, bodies) in [(0.0, 0), (5.0, 2), (200.0, 1)] {
+        let after = runoff.after(rain(depth, 0.0)).unwrap();
+        let result = at(&format!("water-{depth}.gpkg"));
+        let of = (&ground, &water, &after);
+        let drawn = runoff.write(of, &result, &[], false, &mut go_on).unwrap();
+        assert_eq!((drawn, result.exists()), (bodies, bodies > 0), "{depth}");
+        if bodies == 0 {
+            continue;
+        }
+        let dataset = gdal::Dataset::open(&result).unwrap();
+        let mut layer = dataset.layer(0).unwrap();
+        let columns: Vec<String> = layer.defn().fields().map(|field| field.name()).collect();
+        assert_eq!(columns, RAINED_COLUMNS);
+        let (mut areas, mut volumes) = (0.0, 0.0);
+        for feature in layer.features() {
+            let number = |column: &str| {
+                let index = feature.field_index(column).unwrap();
+                feature.field_as_double(index).unwrap().unwrap()
+            };
+            assert_eq!(number("number"), 1.0);
+            near(number("share"), after.ponds[0].share, 1e-9);
+            near(feature.geometry().unwrap().area(), number("area"), 0.03);
+            areas += number("area");
+            volumes += number("volume");
+        }
+        near(areas, after.ponds[0].area, 1e-9);
+        near(volumes, after.ponds[0].volume, 1e-9);
+    }
+    // A pond has to be 50 cm deep now, and so has what is drawn.
+    let small = SmallPonds {
+        depth: 0.5,
+        ..SmallPonds::default()
+    };
+    let deep = (ground.standing_water(&[], small, &mut go_on)).unwrap();
+    assert_eq!(deep.ponds().len(), 1);
+    let after = runoff.after(rain(5.0, 0.0)).unwrap();
+    let of = (&ground, &deep, &after);
+    let drawn = runoff.write(of, &at("none.gpkg"), &[], false, &mut go_on);
+    assert_eq!(drawn.unwrap(), 0);
+    // All of it under water is what the full pond covers.
+    let (full, pond) = (after_all(&runoff)[0], &water.ponds()[0]);
+    near(full.area, pond.area, 1e-9);
+    near(full.depth, pond.depth, 1e-6);
+}
+
+#[test]
+fn rain_that_cannot_be_is_refused_and_the_work_can_be_stopped() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    for (wrong, why) in [
+        (rain(-1.0, 0.0), "0 or more"),
+        (rain(f64::NAN, 0.0), "0 or more"),
+        (rain(1.0, 1.1), "0 to 100 %"),
+        (rain(1.0, f64::NAN), "0 to 100 %"),
+    ] {
+        let error = runoff.after(wrong).unwrap_err().to_string();
+        assert!(error.contains(why), "{wrong:?}: {error}");
+    }
+    for stop_at in [0.0, 0.5, 1.0] {
+        let stop = &mut |done: f64| match done >= stop_at {
+            true => ControlFlow::Break(()),
+            false => ControlFlow::Continue(()),
+        };
+        assert!(
+            ground.runoff(&water, stop).err().unwrap().is_cancelled(),
+            "{stop_at}"
+        );
+    }
 }

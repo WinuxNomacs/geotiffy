@@ -5,7 +5,10 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use geotiffy_core::{Crs, PlacedRaster, Pond, RainSurface, SmallPonds, Standing, StandingWater};
+use geotiffy_core::{
+    AfterRain, Crs, GREEN, PlacedRaster, Pond, Rain, RainSurface, RainedPond, SmallPonds, Soft,
+    Standing, StandingWater,
+};
 use serde_json::{Value, json};
 
 use crate::convert::epsg;
@@ -46,6 +49,19 @@ pub struct Arguments {
     /// Leave out ponds with less area than this, in square metres
     #[arg(long, value_name = "M2", default_value_t = SmallPonds::default().area)]
     least_area: f64,
+    /// Let so much rain fall, in millimetres, in place of filling every hollow: what stands then, and what runs off. All of it at once:
+    /// nothing is said about time
+    #[arg(long, value_name = "MM", allow_negative_numbers = true)]
+    rain: Option<f64>,
+    /// How much of the rain on soft ground soaks in, in percent: your own estimate, which depends on the soil and on how wet it is
+    #[arg(long, value_name = "PERCENT", allow_negative_numbers = true, requires_all = ["rain", "told"])]
+    soaks: Option<f64>,
+    /// A picture in colour, such as the orthophoto of the survey, where what is green is soft ground, as soft-ground finds it
+    #[arg(long, value_name = "FILE", requires = "soaks", group = "told")]
+    picture: Option<PathBuf>,
+    /// A file that says where the ground is soft, such as a corrected one of soft-ground: where it has data other than 0
+    #[arg(long, value_name = "FILE", requires = "soaks", group = "told")]
+    soft: Option<PathBuf>,
     /// The band of the heights, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
@@ -62,7 +78,9 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let marks = arguments.kinds.as_ref().map(sources::open).transpose()?;
     output::note_heights(&surface, arguments.band);
     let path = surface.info().path.clone();
-    let sources: Vec<&Path> = (marks.iter())
+    let picture = arguments.picture.as_ref().map(sources::open).transpose()?;
+    let soft = arguments.soft.as_ref().map(sources::open).transpose()?;
+    let sources: Vec<&Path> = (marks.iter().chain(&picture).chain(&soft))
         .map(|marks| marks.info().path.as_path())
         .collect();
     let map = match arguments.drain_crs {
@@ -75,8 +93,13 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         Some(code) => Some(Crs::from_epsg(code)?),
         None => surface.info().crs.clone(),
     };
+    let rain = arguments.rain.map(|rain| Rain {
+        depth: rain / 1000.0,
+        soaks: arguments.soaks.unwrap_or(0.0) / 100.0,
+    });
+    // Known before the work.
+    rain.as_ref().map(Rain::check).transpose()?;
     if let Some(result) = &arguments.result {
-        // Known before the work.
         StandingWater::check_result(result, &path, &sources, arguments.overwrite)?;
     }
     let standing = match &marks {
@@ -88,36 +111,66 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         depth: arguments.least_depth,
         area: arguments.least_area,
     };
-    let water = {
+    let (water, after) = {
         let mut progress = Progress::new("Finding standing water");
         let ground = RainSurface::new(&surface, arguments.band, standing, &mut |done| {
             progress.update(done * 0.6)
         })?;
         let drains = PlacedRaster::new(surface, map.as_ref())?.pixels_at(&arguments.drain);
-        ground.standing_water(&drains, small, &mut |done| {
-            progress.update(0.6 + done * 0.4)
-        })?
+        let water = ground.standing_water(&drains, small, &mut |done| {
+            progress.update(0.6 + done * 0.2)
+        })?;
+        let after = match rain {
+            None => None,
+            Some(rain) => {
+                let mut runoff =
+                    ground.runoff(&water, &mut |done| progress.update(0.8 + done * 0.1))?;
+                let soft = match (&picture, &soft) {
+                    (Some(picture), _) => Some(Soft::Green(picture, GREEN)),
+                    (None, Some(marks)) => Some(Soft::Marked(marks)),
+                    (None, None) => None,
+                };
+                if let Some(soft) = soft {
+                    ground.soften(&water, &mut runoff, soft, &mut |done| {
+                        progress.update(0.9 + done * 0.1)
+                    })?;
+                }
+                let after = runoff.after(rain)?;
+                Some((ground, runoff, after))
+            }
+        };
+        (water, after)
     };
     if let Some(result) = &arguments.result {
-        if water.ponds().is_empty() {
+        let mut progress = Progress::new("Drawing the ponds");
+        let mut on_progress = |done| progress.update(done);
+        let drawn = match &after {
+            _ if water.ponds().is_empty() => 0,
+            Some((ground, runoff, after)) => {
+                let of = (ground, &water, after);
+                runoff.write(of, result, &sources, arguments.overwrite, &mut on_progress)?
+            }
+            None => {
+                water.write(result, &sources, arguments.overwrite, &mut on_progress)?;
+                water.ponds().len()
+            }
+        };
+        drop(progress);
+        if drawn == 0 {
             output::note("there is no pond, so no file was written");
-        } else {
-            let mut progress = Progress::new("Drawing the ponds");
-            water.write(result, &sources, arguments.overwrite, &mut |done| {
-                progress.update(done)
-            })?;
         }
     }
+    let after = after.map(|(_, _, after)| after);
     if arguments.json {
-        return output::print_json(&as_json(&water, &path, arguments.band));
+        return output::print_json(&as_json(&water, after.as_ref(), &path, arguments.band));
     }
-    output::print(&describe(&water))
+    output::print(&describe(&water, after.as_ref()))
 }
 
 /// The names are documented in docs/command-line.md: scripts depend on them.
-fn as_json(water: &StandingWater, path: &Path, band: usize) -> Value {
+fn as_json(water: &StandingWater, after: Option<&AfterRain>, path: &Path, band: usize) -> Value {
     let at = |(x, y): (f64, f64)| json!({ "x": x, "y": y });
-    let ponds = water.ponds().iter().map(|pond| {
+    let ponds = water.ponds().iter().enumerate().map(|(index, pond)| {
         json!({
             "number": pond.number,
             "place": pond.place.name(),
@@ -133,6 +186,15 @@ fn as_json(water: &StandingWater, path: &Path, band: usize) -> Value {
                 "kind": it.name(),
                 "height": it.height(),
             })),
+            "after_rain": after.map(|after| {
+                let pond = after.ponds[index];
+                json!({
+                    "volume": pond.volume,
+                    "share": pond.share,
+                    "depth": pond.depth,
+                    "area": pond.area,
+                })
+            }),
         })
     });
     json!({
@@ -142,10 +204,19 @@ fn as_json(water: &StandingWater, path: &Path, band: usize) -> Value {
         "in_metres": water.in_metres(),
         "smaller": water.smaller(),
         "ponds": ponds.collect::<Vec<Value>>(),
+        "rain": after.map(|after| json!({
+            "millimetres": after.rain.depth * 1000.0,
+            "soaks_percent": after.rain.soaks * 100.0,
+            "fell": after.fell,
+            "soaked": after.soaked,
+            "left": after.left,
+            "stands": after.stands,
+            "elsewhere": after.elsewhere,
+        })),
     })
 }
 
-fn describe(water: &StandingWater) -> String {
+fn describe(water: &StandingWater, after: Option<&AfterRain>) -> String {
     let (square, cubic) = match water.in_metres() {
         true => ("m²", "m³"),
         false => ("square units", "cubic units"),
@@ -161,16 +232,22 @@ fn describe(water: &StandingWater) -> String {
         1 => text += ". 1 smaller one was left out.\n",
         smaller => writeln!(text, ". {smaller} smaller ones were left out.").expect(FITS),
     }
+    if let Some(after) = after {
+        text += &rain_text(after, cubic);
+    }
     for pond in ponds.iter().take(LISTED) {
         let unit = (water.unit.as_ref()).map_or_else(String::new, |unit| format!(" {unit}"));
         writeln!(
             text,
-            "{:>4}  {}: {:.3}{unit} deep, {:.2} {square}, {:.3} {cubic}, at {}, {}{}",
+            "{:>4}  {}: {:.3}{unit} deep, {:.2} {square}, {:.3} {cubic}{}, at {}, {}{}",
             pond.number,
             place_text(pond),
             pond.depth,
             pond.area,
             pond.volume,
+            after.map_or_else(String::new, |it| {
+                share_text(&it.ponds[pond.number as usize - 1], &unit, square)
+            }),
             pond.deepest.0,
             pond.deepest.1,
             notes(pond),
@@ -184,6 +261,37 @@ fn describe(water: &StandingWater) -> String {
 }
 
 const FITS: &str = "a String takes any text";
+
+/// What became of the rain.
+fn rain_text(after: &AfterRain, cubic: &str) -> String {
+    let full = after.ponds.iter().filter(|pond| pond.share >= FULL).count();
+    let mut text = format!(
+        "Of {:.3} {cubic} of rain, {:.3} stand there, {:.3} stand in smaller hollows and {:.3} leave the survey",
+        after.fell, after.stands, after.elsewhere, after.left
+    );
+    if after.rain.soaks > 0.0 {
+        write!(text, ". {:.3} soak in", after.soaked).expect(FITS);
+    }
+    writeln!(text, ". {full} of {} are full.", after.ponds.len()).expect(FITS);
+    text
+}
+
+/// So much of a pond is as good as all of it.
+const FULL: f64 = 0.9995;
+
+/// How full a pond is.
+fn share_text(pond: &RainedPond, unit: &str, square: &str) -> String {
+    match pond.share {
+        share if share >= FULL => ", full".to_owned(),
+        share if share < 0.0005 => ", dry".to_owned(),
+        share => format!(
+            ", {:.1} % full: {:.3}{unit} deep on {:.2} {square}",
+            share * 100.0,
+            pond.depth,
+            pond.area
+        ),
+    }
+}
 
 fn place_text(pond: &Pond) -> &'static str {
     match pond.place {

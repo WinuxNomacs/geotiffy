@@ -85,6 +85,7 @@ mod polygonize;
 mod print_files;
 mod profile;
 mod project;
+mod rainfall;
 mod ramps;
 mod ranges;
 mod raster;
@@ -103,6 +104,7 @@ mod shape_tools;
 mod sheets;
 mod shrink;
 mod smooth;
+mod soft_ground;
 mod spikes;
 mod split;
 mod standing_water;
@@ -244,6 +246,7 @@ pub use project::{
     PictureSize, Project, ProjectGroup, ProjectLayer, ProjectRow, ProjectScene, ProjectSplit,
     ProjectTheme, ProjectViews, SecondView, Shading, Shown, ShownLayer,
 };
+pub use rainfall::{AfterRain, RAINED_COLUMNS, Rain, RainedPond, Runoff, Soft};
 pub use ramps::{Purpose, Ramp};
 pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, Window};
 pub use ready_page::{ReadyPage, round_scale};
@@ -267,6 +270,7 @@ pub use shape_tools::{
 };
 pub use sheets::Joining;
 pub use smooth::SMOOTHEST;
+pub use soft_ground::{GREEN, write_soft_ground};
 pub use spikes::{MOST_SPIKES, Spikes};
 pub use split::{SMALLEST_TILE, TilesMade, Tiling, USUAL_TILE, convert_split, join_split};
 pub use standing_water::{RainSurface, SmallPonds, StandingWater};

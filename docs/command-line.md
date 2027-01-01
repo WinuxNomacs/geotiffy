@@ -32,6 +32,7 @@ geotiffy terrain slope|aspect|hillshade|ruggedness|roughness|position|profile-cu
 geotiffy around mean|median|lowest|highest|range|spread|most-common map.tif new.tif --within METRES [--band N] [the options of convert]
 geotiffy not-ground surface.tif mask.tif [--window METRES] [--slope PERCENT] [--threshold METRES] [--scalar TIMES] [--cell METRES] [--kinds] [--band N] [--area ...] [--compression ...] [--overwrite] [--record]
 geotiffy ground surface.tif ground.tif [--not-ground mask.tif | --window METRES --slope PERCENT --threshold METRES --scalar TIMES --cell METRES] [--keep-buildings] [--no-data | --smooth PIXELS] [--band N] [--overwrite] [--record]
+geotiffy soft-ground picture.tif soft.tif [--green INDEX] [--overwrite]
 geotiffy colours map.tif new.tif [--style ...] [the options of convert]
 geotiffy contours ground.tif lines.dxf --interval HEIGHT | --at HEIGHT,... [--base ...] [--index-every N] [--shortest-ring METRES] [--band N] [--overwrite]
 geotiffy polygons classes.tif areas.gpkg [--corners] [--smallest PIXELS] [--most COUNT] [--band N] [--overwrite]
@@ -518,8 +519,8 @@ square units of the file, and volumes are areas times heights.
 
 Every place where water stands after rain on the surface of a drone survey, as if each hollow were full: how deep it is, how large, how much it
 holds, and what holds it there. Trees and all else that stands on the ground are taken off first, and buildings stay, since water runs around them
-([ground](#ground) with `--keep-buildings`). It is a look at the shape of the ground, and no study of its drainage: no rain, no water that soaks in, no drains
-but those given, and no time.
+([ground](#ground) with `--keep-buildings`). It is a look at the shape of the ground, and no study of its drainage: no drains
+but those given, and no time. With `--rain`, so much rain falls in place of filling each hollow.
 
 - The second file, if given, gets a polygon around each pond, with the columns `number`, `place`, `depth`, `level`, `area`, `volume`, `drains`, `unseen`,
   `held_by` and `rise`, which mean what they do in JSON below: GeoJSON, a Shapefile or a GeoPackage, by the ending. It is not written when there is no
@@ -531,7 +532,18 @@ but those given, and no time.
   than once, in the coordinates of the file or of the system with the EPSG code in `--drain-crs`.
 - `--least-depth METRES` and `--least-area M2`: smaller ones are only counted. 0.02 and 0.25 when not given, since the surface of a survey has many small hollows
   that are only its noise.
+- `--rain MM`: lets so many millimetres of rain fall (25.4 are an inch). Each hollow gets that of the land that drains to it. A full one runs over into the
+  next, and two full ones side by side become one. All of it falls at once, and nothing is said about how long it takes to get there.
+- `--soaks PERCENT`: how much of the rain on soft ground, such as a lawn, soaks in. It is your own estimate: it depends on the soil and on how wet it is. Rain that
+  fell elsewhere and runs over soft ground does not soak in, and neither does water that stands. Where the ground is soft is said by one of:
+  - `--picture FILE`: a picture in colour, such as the orthophoto of the survey. What is green is soft, as [soft-ground](#soft-ground) finds it.
+  - `--soft FILE`: a raster with data other than 0 where the ground is soft, such as a corrected file of soft-ground.
+
+  A roof is never soft.
 - `--band`: the band of the heights, counted from 1, which is the default.
+
+With `--rain`, the file gets a polygon around each body of water that stands then, and one column more: `share`, how full its pond is, from 0 to 1. `depth`, `level`, `area` and
+`volume` are those of that body, and `number` is that of its pond, which can hold more than one until it is full. Those smaller than a pond has to be are left out.
 
 Without `--json`, it lists the 20 that hold the most.
 
@@ -548,7 +560,12 @@ In JSON, `ponds` holds for each, the one that holds the most first:
   or the next slab, and `rise` for ground that rises gently. `height` is how much, in metres: the edge at once, or the ground over the last half metre. A
   step of less than 1.5 cm counts as a rise, and so does every step when pixels are wider than 10 cm.
 
-`smaller` counts those left out, and `unit` is that of the heights.
+- `after_rain`: with `--rain`, what stands in it then, and `null` without: `volume`, `share`, how much of what it holds that is, from 0 to 1, `depth` at its deepest and `area`
+  under water. All else says what the pond is when it is full.
+
+`smaller` counts those left out, and `unit` is that of the heights. `rain` is `null` without `--rain`, and otherwise holds `millimetres`, `soaks_percent` and what became of the
+rain, as volumes: `fell`, on all of the survey that has heights, is the sum of `soaked`, `left` (over the edge of the survey, into a drain, or into ground without heights), `stands`
+(in the ponds) and `elsewhere` (in the smaller hollows).
 
 ## viewshed
 
@@ -1234,6 +1251,16 @@ Pingel's own code and PDAL's `filters.smrf` do it:
   with [`ground`](#ground).
 
 `--band`: counted from 1, which is the default.
+
+## soft-ground
+
+Marks soft ground, such as lawns, in a picture in colour, such as the orthophoto of a survey: 1 where it is green, 0 where it is not, and no data (255) where the picture shows nothing. The
+new GeoTIFF file has cells of about 25 cm. [ponds](#ponds) takes it with `--soft`, to let a part of the rain soak in there.
+
+- `--green INDEX`: how green soft ground is at least, from the index ExG of [index](#index): 0.05 when not given. Paving lies near 0, and grass from about 0.1 on.
+- `--overwrite` replaces the result if it exists.
+
+It is a suggestion. The crown of a tree is green, whatever lies under it. Dry grass, bare soil and gravel are not. Correct the file with `edit`, or in the window.
 
 ## ground
 

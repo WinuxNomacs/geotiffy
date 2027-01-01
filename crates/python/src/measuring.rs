@@ -6,10 +6,10 @@ use std::collections::HashMap;
 
 use geotiffy_core::{
     AboveSurface, AccuracyReport, Base, ChangeReport, ClearanceProblem, CutAndFill, Features,
-    Filling, FlowFiles, GroundFilter, HeightsFrom, HeightsProblem, Hint, Measures, ModelFolder,
-    Outlet, Outlines, PlacedRaster, Profile, ProfileValues, RainSurface, Range, Rim, Ruler,
-    Sections, Seeing, Shift, Sighting, SmallPonds, Standing, StandingWater, StockpileReport,
-    SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
+    Filling, FlowFiles, GREEN, GroundFilter, HeightsFrom, HeightsProblem, Hint, Measures,
+    ModelFolder, Outlet, Outlines, PlacedRaster, Profile, ProfileValues, Rain, RainSurface, Range,
+    Rim, Ruler, Sections, Seeing, Shift, Sighting, SmallPonds, Soft, Standing, StandingWater,
+    StockpileReport, SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1041,6 +1041,28 @@ pub struct FoundPond {
     unseen: f64,
     held_by: Option<&'static str>,
     rise: Option<f64>,
+    after_rain: Option<FoundAfterRain>,
+}
+
+/// What stands in a pond after some rain.
+#[derive(IntoPyObject)]
+pub struct FoundAfterRain {
+    volume: f64,
+    share: f64,
+    depth: f64,
+    area: f64,
+}
+
+/// What became of some rain.
+#[derive(IntoPyObject)]
+pub struct FoundRain {
+    millimetres: f64,
+    soaks: f64,
+    fell: f64,
+    soaked: f64,
+    left: f64,
+    stands: f64,
+    elsewhere: f64,
 }
 
 #[derive(IntoPyObject)]
@@ -1049,11 +1071,13 @@ pub struct FoundPonds {
     smaller: usize,
     unit: Option<String>,
     in_metres: bool,
+    rain: Option<FoundRain>,
 }
 
 /// Finds every place where water stands. `kinds` says what stands on the ground. Without it, that is found with `filter`: the window,
 /// the slope in percent, the threshold, the scalar and the cell. Nothing stands there when it is `None` too. `small` is the least depth
-/// and the least area, and `result` the file for the polygons and whether it may replace one.
+/// and the least area, and `result` the file for the polygons and whether it may replace one. `rain` is how much falls, in millimetres, and how
+/// much of it soaks into soft ground, in percent: where `soft` has marks, or a picture is green when its second part says so.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub fn ponds(
@@ -1065,11 +1089,16 @@ pub fn ponds(
     drains: Vec<(f64, f64)>,
     crs: Option<String>,
     small: (f64, f64),
+    rain: Option<(f64, f64)>,
+    soft: Option<(Named, bool)>,
     result: Option<(PathBuf, bool)>,
     progress: Progress,
 ) -> PyResult<FoundPonds> {
     let crs = read(crs)?;
     let kinds = kinds.map(|kinds| kinds.source(py)).transpose()?;
+    let soft = soft
+        .map(|(soft, is_picture)| PyResult::Ok((soft.source(py)?, is_picture)))
+        .transpose()?;
     raster.open.with(py, |open| {
         if crs.is_some() && open.raster.info().crs.is_none() {
             return Err(Error::new_err(
@@ -1081,11 +1110,20 @@ pub fn ponds(
             .map(|kinds| kinds.open().map_err(failed))
             .transpose()?;
         let survey = open.raster.info().path.clone();
+        let soft = (soft.as_ref())
+            .map(|(soft, is_picture)| PyResult::Ok((soft.open().map_err(failed)?, *is_picture)))
+            .transpose()?;
         let sources: Vec<&std::path::Path> = (marks.iter())
+            .chain(soft.as_ref().map(|(soft, _)| soft))
             .map(|marks| marks.info().path.as_path())
             .collect();
+        let rain = rain.map(|(depth, soaks)| Rain {
+            depth: depth / 1000.0,
+            soaks: soaks / 100.0,
+        });
+        // Known before the work.
+        rain.as_ref().map(Rain::check).transpose().map_err(failed)?;
         if let Some((path, overwrite)) = &result {
-            // Known before the work.
             StandingWater::check_result(path, &survey, &sources, *overwrite).map_err(failed)?;
         }
         let standing = match (&marks, filter) {
@@ -1105,40 +1143,85 @@ pub fn ponds(
             depth: small.0,
             area: small.1,
         };
-        let water = job::run(progress, |on_progress| {
-            let rain = RainSurface::new(&open.raster, band, standing, &mut |done| {
+        let (water, after) = job::run(progress, |on_progress| {
+            let surface = RainSurface::new(&open.raster, band, standing, &mut |done| {
                 on_progress(done * 0.6)
             })?;
-            let water =
-                rain.standing_water(&drains, small, &mut |done| on_progress(0.6 + done * 0.3))?;
+            let water = surface
+                .standing_water(&drains, small, &mut |done| on_progress(0.6 + done * 0.2))?;
+            let after = match rain {
+                None => None,
+                Some(rain) => {
+                    let mut runoff =
+                        surface.runoff(&water, &mut |done| on_progress(0.8 + done * 0.05))?;
+                    if let Some((soft, is_picture)) = &soft {
+                        let soft = match is_picture {
+                            true => Soft::Green(soft, GREEN),
+                            false => Soft::Marked(soft),
+                        };
+                        surface.soften(&water, &mut runoff, soft, &mut |done| {
+                            on_progress(0.85 + done * 0.05)
+                        })?;
+                    }
+                    let after = runoff.after(rain)?;
+                    Some((runoff, after))
+                }
+            };
             if let Some((path, overwrite)) = &result
                 && !water.ponds().is_empty()
             {
-                water.write(path, &sources, *overwrite, &mut |done| {
-                    on_progress(0.9 + done * 0.1)
-                })?;
+                let on_progress = &mut |done: f64| on_progress(0.9 + done * 0.1);
+                match &after {
+                    None => water.write(path, &sources, *overwrite, on_progress)?,
+                    Some((runoff, after)) => {
+                        let of = (&surface, &water, after);
+                        runoff.write(of, path, &sources, *overwrite, on_progress)?;
+                    }
+                }
             }
-            Ok(water)
+            Ok((water, after.map(|(_, after)| after)))
         })?;
-        let ponds = water.ponds().iter().map(|pond| FoundPond {
-            number: pond.number,
-            place: pond.place.name(),
-            deepest: pond.deepest,
-            depth: pond.depth,
-            level: pond.level,
-            area: pond.area,
-            volume: pond.volume,
-            drains: pond.drains,
-            spill: pond.spill,
-            unseen: pond.unseen,
-            held_by: pond.held_by.map(|it| it.name()),
-            rise: pond.held_by.map(|it| it.height()),
-        });
+        let ponds = water
+            .ponds()
+            .iter()
+            .enumerate()
+            .map(|(index, pond)| FoundPond {
+                number: pond.number,
+                place: pond.place.name(),
+                deepest: pond.deepest,
+                depth: pond.depth,
+                level: pond.level,
+                area: pond.area,
+                volume: pond.volume,
+                drains: pond.drains,
+                spill: pond.spill,
+                unseen: pond.unseen,
+                held_by: pond.held_by.map(|it| it.name()),
+                rise: pond.held_by.map(|it| it.height()),
+                after_rain: after.as_ref().map(|after| {
+                    let pond = after.ponds[index];
+                    FoundAfterRain {
+                        volume: pond.volume,
+                        share: pond.share,
+                        depth: pond.depth,
+                        area: pond.area,
+                    }
+                }),
+            });
         Ok(FoundPonds {
             ponds: ponds.collect(),
             smaller: water.smaller(),
             in_metres: water.in_metres(),
             unit: water.unit.clone(),
+            rain: after.as_ref().map(|after| FoundRain {
+                millimetres: after.rain.depth * 1000.0,
+                soaks: after.rain.soaks * 100.0,
+                fell: after.fell,
+                soaked: after.soaked,
+                left: after.left,
+                stands: after.stands,
+                elsewhere: after.elsewhere,
+            }),
         })
     })?
 }

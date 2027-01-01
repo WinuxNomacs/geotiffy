@@ -88,6 +88,7 @@ __all__ = [
     "volumes",
     "water",
     "zones",
+    "soft_ground",
 ]
 
 _Window = tuple[int, int, int, int]
@@ -518,6 +519,9 @@ def not_ground(
     options: _Options,
     progress: _Progress | None,
 ) -> str | None: ...
+def soft_ground(
+    raster: Raster, result: str, green: float, overwrite: bool, progress: _Progress | None
+) -> None: ...
 def bare_ground(
     raster: Raster,
     result: str,
@@ -670,6 +674,8 @@ def ponds(
     drains: list[tuple[float, float]],
     crs: str | None,
     small: tuple[float, float],
+    rain: tuple[float, float] | None,
+    soft: tuple[_Source, bool] | None,
     result: tuple[str, bool] | None,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...

@@ -160,7 +160,7 @@ mod _engine {
     use super::making::{
         around, bare_ground, build_overviews, calculate, change_areas, colours, contours, convert,
         distance_to_cells, index_formula, join, line_up, live, not_ground, polygons, reclassify,
-        sieve, terrain,
+        sieve, soft_ground, terrain,
     };
     #[pymodule_export]
     use super::measuring::{
