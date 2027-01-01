@@ -525,7 +525,7 @@ impl ForWater {
         };
         if let Some(chosen) = standing.chosen {
             show_pond(ui, found, chosen, measures);
-            let next = self.show_on_site(ui, standing, found, chosen, measures);
+            let next = self.show_on_site(ui, standing, found, chosen, measures, actions);
             goes_to = goes_to.or(next);
         } else {
             note(
@@ -574,6 +574,7 @@ impl ForWater {
         found: &Found,
         index: usize,
         measures: Measures,
+        actions: &mut Vec<Action>,
     ) -> Option<usize> {
         let before = standing.seen_at(found)[index].cloned().unwrap_or_default();
         let mut check = before.clone();
@@ -641,6 +642,11 @@ impl ForWater {
                     if button.on_hover_text(hint).clicked() {
                         goes_to = pond;
                     }
+                }
+                let hint = "Puts this pond into the list of the panel \"Findings\", with its depth and the note, to say what to do about it and who does it";
+                if ui.button("Add to findings").on_hover_text(hint).clicked() {
+                    let finding = as_finding(found, index, &check, measures);
+                    actions.push(Action::AddFinding(Box::new(finding), found.asked.map.clone()));
                 }
             });
             note(
@@ -913,6 +919,43 @@ fn show_sums(ui: &mut Ui, found: &Found, measures: Measures) {
 }
 
 /// All about the chosen one.
+/// A pond as a finding, at its deepest place on the map: with the depth that was measured on site, or else that of the survey, in
+/// the unit that the window shows depths in.
+fn as_finding(
+    found: &Found,
+    index: usize,
+    check: &PondCheck,
+    measures: Measures,
+) -> geotiffy_core::Finding {
+    let unit = measures.depth();
+    let (depth, measured_by) = match check.measured {
+        Some(depth) => (depth, geotiffy_core::MeasuredBy::Site),
+        None => (found.now(index).depth, geotiffy_core::MeasuredBy::Survey),
+    };
+    let measured: f64 = rounded(unit.of(depth * found.metres), 2)
+        .parse()
+        .unwrap_or(0.0);
+    let mut note = check.note.trim().to_owned();
+    if check.on_path {
+        let ice = "On a path: a place for ice.";
+        note = match note.is_empty() {
+            true => ice.to_owned(),
+            false => format!("{ice} {note}"),
+        };
+    }
+    geotiffy_core::Finding {
+        place: found.ponds[index].deepest,
+        title: "Standing water".to_owned(),
+        kind: "water".to_owned(),
+        measured: Some(measured),
+        unit: unit.name.to_owned(),
+        measured_by,
+        found: geotiffy_core::today(),
+        note,
+        ..geotiffy_core::Finding::default()
+    }
+}
+
 fn show_pond(ui: &mut Ui, found: &Found, index: usize, measures: Measures) {
     let (pond, now) = (&found.ponds[index], found.now(index));
     let area = |value: f64| {

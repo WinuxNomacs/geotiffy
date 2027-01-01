@@ -101,6 +101,14 @@ pub enum Action {
     FindNotGround,
     /// Saves the ponds of the job "Find standing water", as they are now.
     SavePonds,
+    /// Asks where to keep the findings, for the panel "Findings".
+    NewFindings,
+    /// Asks for a file of findings to open.
+    OpenFindings,
+    /// Puts a finding into the list of the panel "Findings", whose place is in this coordinate system.
+    AddFinding(Box<geotiffy_core::Finding>, Option<Crs>),
+    /// Moves the map so that a place of it is in sight, as near as it is now.
+    GoTo((f64, f64)),
     /// Adds marks that a job has written for the user to correct.
     OpenMarks(std::path::PathBuf, Box<geotiffy_core::Style>),
     SetVisible(LayerId, bool),

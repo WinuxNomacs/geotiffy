@@ -28,6 +28,7 @@ mod editing;
 mod every_stop;
 mod exporting;
 mod file_layers;
+mod findings;
 mod ground;
 mod groups;
 mod guide;
@@ -133,6 +134,7 @@ fn is_quiet(app: &App) -> bool {
         && app.saving.is_none()
         && app.picturing.is_none()
         && app.finding.is_none()
+        && app.asking_findings.is_none()
         && app.to_find.is_empty()
         && !app.styling.histograms.is_counting()
         && !app.styling.limits.is_measuring()

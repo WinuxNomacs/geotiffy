@@ -27,7 +27,12 @@ const VECTOR_UNITS: f64 = 2048.0;
 pub(super) const LEAST_WIDTH: f32 = 280.0;
 
 /// The panels that the menu "View" opens and closes.
-const VIEW_PANELS: [(&str, usize, &str); 3] = [
+const VIEW_PANELS: [(&str, usize, &str); 4] = [
+    (
+        "Findings",
+        super::FINDINGS,
+        "What was found on the site, as a list and as numbered marks on the map",
+    ),
     (
         "Bookmarks",
         super::BOOKMARKS,
@@ -348,6 +353,36 @@ impl App {
                 self.guide.put_brush_down();
                 context.request_repaint();
             }
+        } else if self.panels_open[super::FINDINGS] && self.findings.takes_click() {
+            // The place of a finding.
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some((place, _)) = placing.clicked(window, pointer)
+            {
+                let crs = self.shown_crs().cloned();
+                self.findings.click(place, crs.as_ref());
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            if has_keys && context.input(|input| input.key_pressed(Key::Escape)) {
+                self.findings.stop_placing();
+                context.request_repaint();
+            }
+        } else if map.clicked()
+            && self.panels_open[super::FINDINGS]
+            && let Some(pointer) = map.interact_pointer_pos()
+            && let Some(finding) = {
+                let crs = self.shown_crs().cloned();
+                (self.findings).mark_at(window, placing, crs.as_ref(), pointer)
+            }
+        {
+            self.findings.pick(finding);
+            self.identified = None;
+            // The panel was drawn before this.
+            context.request_repaint();
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
@@ -435,6 +470,10 @@ impl App {
             let seen = standing.seen_at(found);
             found.draw(&painter, window, placing, standing.chosen, &seen);
             super::standing::draw_drains(&painter, window, placing, self.guide.drains());
+        }
+        if self.panels_open[super::FINDINGS] {
+            let crs = self.shown_crs().cloned();
+            (self.findings).draw(&painter, window, placing, crs.as_ref());
         }
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
@@ -980,7 +1019,9 @@ impl App {
         let is_on = panels.any(|(_, panel, _)| self.panels_open[*panel]);
         let view = ui.add(egui::Button::new("View").selected(is_on));
         Popup::menu(&view).show(|ui| self.show_view_menu(ui));
-        view.on_hover_text("Bookmarks, a small map of everything, decorations and the background");
+        view.on_hover_text(
+            "Findings, bookmarks, a small map of everything, decorations and the background",
+        );
         background::choose_colour(ui, &mut self.background);
         let is_writing = |saving: &super::Saving| saving.is_writing.load(Ordering::Relaxed);
         if self.moving.is_some()
