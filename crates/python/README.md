@@ -14,17 +14,17 @@ import geotiffy
 
 with geotiffy.open("surface.tif") as surface, geotiffy.open("ground.tif") as ground:
     print(surface.crs, surface.bounds)
-    print(surface.at(13.4, 52.5, crs=4326).values)           # the values at a longitude and latitude
+    print(surface.at(13.4, 52.5, crs=4326).values)  # the values at a longitude and latitude
 
-    heights = surface.read() - ground.read()                 # numpy arrays, with NaN where there is no data
-    geotiffy.write("height.tif", heights, like=surface)      # in the same place as the surface
+    heights = surface.read() - ground.read()  # numpy arrays, with NaN where there is no data
+    geotiffy.write("height.tif", heights, like=surface)  # in the same place as the surface
 
     surface.convert("small.tif", crs=4326, compression="zstd")
     surface.contours("lines.geojson", 5)
     surface.save_picture("surface.png", 2000)
 
 with geotiffy.open("surface.tif") as surface, surface.edit() as edit:
-    edit.set(98.5, polygons="lake.geojson")                  # with undo, and the file changes only here:
+    edit.set(98.5, polygons="lake.geojson")  # with undo, and the file changes only here:
     edit.save(keep_old=True)
 ```
 
