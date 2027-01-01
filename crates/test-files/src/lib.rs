@@ -498,7 +498,7 @@ pub fn write_pixel<T: GdalType + Copy>(path: &Path, bands: usize, value: T) {
     dataset.close().unwrap();
 }
 
-/// Writes a photo as a camera does: a JPEG of one colour that says these things about itself, each by its name in EXIF
+/// Writes a photo as a camera does: a JPEG of one colour, but for its top left quarter, which is nearly white, that says these things about itself, each by its name in EXIF
 /// as GDAL spells it, such as `EXIF_GPSLatitude` with `(10) (30) (0)`. `xmp` is what a drone writes beside them, if anything.
 pub fn write_photo(path: &Path, size: (usize, usize), exif: &[(&str, &str)], xmp: Option<&str>) {
     let memory = DriverManager::get_driver_by_name("MEM").unwrap();
@@ -506,7 +506,13 @@ pub fn write_photo(path: &Path, size: (usize, usize), exif: &[(&str, &str)], xmp
         .create_with_band_type::<u8, _>("", size.0, size.1, 3)
         .unwrap();
     for number in 1..=3 {
-        let values = vec![(60 * number) as u8; size.0 * size.1];
+        let values = (0..size.1)
+            .flat_map(|y| (0..size.0).map(move |x| (x, y)))
+            .map(|(x, y)| match x < size.0 / 2 && y < size.1 / 2 {
+                true => 250,
+                false => (60 * number) as u8,
+            })
+            .collect();
         let mut band = dataset.rasterband(number).unwrap();
         band.write((0, 0), size, &mut Buffer::new(size, values))
             .unwrap();

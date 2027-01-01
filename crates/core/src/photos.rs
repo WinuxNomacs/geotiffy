@@ -12,7 +12,8 @@ use crate::distance::EARTH_RADIUS;
 use crate::error::{Error, Result};
 use crate::findings::{Findings, plain_name};
 use crate::new_file::NewFile;
-use crate::raster::Raster;
+use crate::picture::Picture;
+use crate::raster::{Raster, Window};
 
 /// The largest photo that is copied, in bytes.
 pub const LARGEST_PHOTO: u64 = 512 * 1024 * 1024;
@@ -94,6 +95,83 @@ fn of_xmp(xmp: &str, name: &str) -> Option<f64> {
 
 /// Reads what a photo says about itself. It has to be a JPEG or a PNG picture.
 pub fn photo_facts(photo: &Path) -> Result<PhotoFacts> {
+    Ok(open_photo(photo)?.1)
+}
+
+/// The longest side of a picture of a photo, in pixels, at most.
+pub const LONGEST_PHOTO_PICTURE: usize = 4096;
+
+/// A photo as a picture to look at, upright, and no longer or higher than `longest` pixels. Only so much of a large photo is read.
+pub fn photo_picture(photo: &Path, longest: usize) -> Result<Picture> {
+    let (raster, facts) = open_photo(photo)?;
+    let longest = longest.clamp(1, LONGEST_PHOTO_PICTURE) as f64;
+    let (stored_width, stored_height) = (facts.width, facts.height_in_pixels);
+    let smaller = (longest / stored_width.max(stored_height) as f64).min(1.0);
+    let size = |stored: usize| ((stored as f64 * smaller).round() as usize).max(1);
+    let (width, height) = (size(stored_width), size(stored_height));
+    let whole = Window {
+        x: 0,
+        y: 0,
+        width: stored_width,
+        height: stored_height,
+    };
+    let count = raster.info().bands.len();
+    // Grey, grey with opacity, colours, or colours with opacity.
+    let (colours, opacity): (&[usize], Option<usize>) = match count {
+        1 => (&[1, 1, 1], None),
+        2 => (&[1, 1, 1], Some(2)),
+        3 => (&[1, 2, 3], None),
+        _ => (&[1, 2, 3], Some(4)),
+    };
+    let mut stored = vec![255_u8; width * height * 4];
+    for (part, band) in colours
+        .iter()
+        .copied()
+        .map(Some)
+        .chain([opacity])
+        .enumerate()
+    {
+        let Some(band) = band else {
+            continue;
+        };
+        let values = raster.read(band, whole, width, height)?;
+        for (pixel, value) in stored.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+            pixel[part] = value.clamp(0.0, 255.0) as u8;
+        }
+    }
+    // Where the pixel of the upright picture is in the stored one.
+    let turned = facts.orientation >= 5;
+    let (shown_width, shown_height) = match turned {
+        true => (height, width),
+        false => (width, height),
+    };
+    let (last_x, last_y) = (width - 1, height - 1);
+    let from = |x: usize, y: usize| match facts.orientation {
+        2 => (last_x - x, y),
+        3 => (last_x - x, last_y - y),
+        4 => (x, last_y - y),
+        5 => (y, x),
+        6 => (y, last_y - x),
+        7 => (last_x - y, last_y - x),
+        8 => (last_x - y, x),
+        _ => (x, y),
+    };
+    let mut rgba = Vec::with_capacity(stored.len());
+    for y in 0..shown_height {
+        for x in 0..shown_width {
+            let (stored_x, stored_y) = from(x, y);
+            let at = (stored_y * width + stored_x) * 4;
+            rgba.extend_from_slice(&stored[at..at + 4]);
+        }
+    }
+    Ok(Picture {
+        width: shown_width,
+        height: shown_height,
+        rgba,
+    })
+}
+
+fn open_photo(photo: &Path) -> Result<(Raster, PhotoFacts)> {
     let name = photo.display();
     let ending = photo.extension().and_then(|it| it.to_str()).unwrap_or("");
     if ["heic", "heif"]
@@ -187,7 +265,7 @@ pub fn photo_facts(photo: &Path) -> Result<PhotoFacts> {
         .and_then(|it| it.parse::<u8>().ok())
         .filter(|it| (1..=8).contains(it))
         .unwrap_or(1);
-    Ok(PhotoFacts {
+    let facts = PhotoFacts {
         place,
         height,
         direction,
@@ -196,7 +274,8 @@ pub fn photo_facts(photo: &Path) -> Result<PhotoFacts> {
         width: info.width,
         height_in_pixels: info.height,
         orientation,
-    })
+    };
+    Ok((raster, facts))
 }
 
 /// The folder of the photos of a file of findings, beside it: `site-photos` for `site.gpkg`.

@@ -276,3 +276,52 @@ fn the_finding_nearest_to_a_photo_is_found_with_how_far_it_is() {
         .unwrap();
     assert_eq!(nowhere.nearest((3.0, 0.0)).unwrap(), None);
 }
+
+#[test]
+fn a_photo_is_shown_upright_and_no_larger_than_asked() {
+    use geotiffy_core::photo_picture;
+    let (_folder, at) = folder();
+    // The top left quarter of what the camera stored is nearly white, and the rest is darker.
+    let is_bright = |picture: &geotiffy_core::Picture, x: usize, y: usize| {
+        let at = (y * picture.width + x) * 4;
+        assert_eq!(picture.rgba[at + 3], 255);
+        picture.rgba[at..at + 3].iter().all(|it| *it > 230)
+    };
+    // Where the bright quarter is seen, by the orientation that the camera wrote: left or right, and top or bottom.
+    for (orientation, size, (right, bottom)) in [
+        ("1", (64, 48), (false, false)),
+        ("2", (64, 48), (true, false)),
+        ("3", (64, 48), (true, true)),
+        ("4", (64, 48), (false, true)),
+        ("5", (48, 64), (false, false)),
+        ("6", (48, 64), (true, false)),
+        ("7", (48, 64), (true, true)),
+        ("8", (48, 64), (false, true)),
+    ] {
+        let file = at(&format!("turned-{orientation}.jpg"));
+        photo(&file, &[("EXIF_Orientation", orientation)]);
+        let picture = photo_picture(&file, 64).unwrap();
+        assert_eq!((picture.width, picture.height), size, "{orientation}");
+        assert_eq!(picture.rgba.len(), size.0 * size.1 * 4);
+        let corner = |right: bool, bottom: bool| {
+            let x = if right { size.0 - 5 } else { 4 };
+            let y = if bottom { size.1 - 5 } else { 4 };
+            is_bright(&picture, x, y)
+        };
+        for (is_right, is_bottom) in [(false, false), (true, false), (false, true), (true, true)] {
+            let expected = (is_right, is_bottom) == (right, bottom);
+            assert_eq!(
+                corner(is_right, is_bottom),
+                expected,
+                "{orientation}: {is_right} {is_bottom}"
+            );
+        }
+    }
+    // Half as long: the same picture, smaller. More than it has is what it has.
+    let small = photo_picture(&at("turned-6.jpg"), 32).unwrap();
+    assert_eq!((small.width, small.height), (24, 32));
+    assert!(is_bright(&small, 20, 3) && !is_bright(&small, 3, 3));
+    let all = photo_picture(&at("turned-1.jpg"), 100_000).unwrap();
+    assert_eq!((all.width, all.height), (64, 48));
+    assert!(photo_picture(&at("gone.jpg"), 64).is_err());
+}
