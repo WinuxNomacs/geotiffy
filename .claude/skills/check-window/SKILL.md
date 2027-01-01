@@ -103,7 +103,10 @@ numbered marks, the second red with a ring, and its fields below the list), choo
 the three findings listed by the command at the end, and "exit code 0x0". With `-Photos` and the folder that `make_photos.py` wrote (run as `make_sample.py` is,
 with the folder as its argument), it then takes two photos of a visit by their places: `findings-offer.png` has both, "crack.jpg" offered to finding 3, the pond in the middle, at 3 m and
 "gate.jpg" as a new finding, with a mark and a wedge on the map for each; `findings-photos.png` has "Added 2 photos, 1 of them as new findings." and finding 4, "gate",
-with its small picture; `findings-large.png` shows that photo large. Expect "copies: crack.jpg, gate.jpg".
+with its small picture; `findings-large.png` shows that photo large, with the tools "Arrow", "Circle", "Text" and "Blur" above it. It then draws an arrow and a blur
+on it (`findings-marked.png`: a red arrow, large squares at the top right, and "Marks:" with both in the list). Expect "copies: crack.jpg, gate.jpg" and "marks beside
+the photo: True"; at the end the command lists the two marks, and "the photo in the pack is another file than the copy here: True", since the blur is in its pixels there
+(the panel "Pack to share" says so in orange).
 With or without photos it ends with the section "Report" (`findings-report.png`: "Title:", "On each page:" with "Two findings", and the two buttons), and saves
 `site-report.html` and `site-list.csv` through the dialogs (`findings-saved.png` says "Saved" for both). Expect "pages that begin anew in the report: 2" (for three findings, and for the
 four with the photos), and a row of the table for each finding and one of titles. Open the report in a browser and look at it.

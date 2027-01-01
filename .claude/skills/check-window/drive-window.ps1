@@ -40,20 +40,21 @@ public static class Shot {
   // Two clicks after one movement, for the same reason.
   public static void DoubleClick(IntPtr h, int x, int y) { var at = (IntPtr)((y << 16) | x); Move(h, x, y);
     for (int i = 0; i < 2; i++) { PostMessage(h, 0x201, (IntPtr)1, at); PostMessage(h, 0x202, IntPtr.Zero, at); } }
-  // With the left button down, in steps, so that the program sees the pointer move between frames. It is pressed at once, as in Click.
+  // With the left button down, in steps, so that the program sees the pointer move between frames. It is pressed at once, as in Click, and
+  // let go right after the last movement, to a new place: once Windows has said that the mouse left, the program no longer hears the button, and the drag never ends.
   public static void Drag(IntPtr h, int x0, int y0, int x1, int y1) {
     Move(h, x0, y0);
     PostMessage(h, 0x201, (IntPtr)1, (IntPtr)((y0 << 16) | x0)); System.Threading.Thread.Sleep(50);
-    for (int i = 1; i <= 20; i++) { int x = x0 + (x1 - x0) * i / 20, y = y0 + (y1 - y0) * i / 20;
+    for (int i = 1; i < 20; i++) { int x = x0 + (x1 - x0) * i / 20, y = y0 + (y1 - y0) * i / 20;
       PostMessage(h, 0x200, (IntPtr)1, (IntPtr)((y << 16) | x)); System.Threading.Thread.Sleep(30); }
-    PostMessage(h, 0x202, IntPtr.Zero, (IntPtr)((y1 << 16) | x1)); }
+    PostMessage(h, 0x200, (IntPtr)1, (IntPtr)((y1 << 16) | x1)); PostMessage(h, 0x202, IntPtr.Zero, (IntPtr)((y1 << 16) | x1)); }
   // The same with the right button.
   public static void RightDrag(IntPtr h, int x0, int y0, int x1, int y1) {
     Move(h, x0, y0);
     PostMessage(h, 0x204, (IntPtr)2, (IntPtr)((y0 << 16) | x0)); System.Threading.Thread.Sleep(50);
-    for (int i = 1; i <= 20; i++) { int x = x0 + (x1 - x0) * i / 20, y = y0 + (y1 - y0) * i / 20;
+    for (int i = 1; i < 20; i++) { int x = x0 + (x1 - x0) * i / 20, y = y0 + (y1 - y0) * i / 20;
       PostMessage(h, 0x200, (IntPtr)2, (IntPtr)((y << 16) | x)); System.Threading.Thread.Sleep(30); }
-    PostMessage(h, 0x205, IntPtr.Zero, (IntPtr)((y1 << 16) | x1)); }
+    PostMessage(h, 0x200, (IntPtr)2, (IntPtr)((y1 << 16) | x1)); PostMessage(h, 0x205, IntPtr.Zero, (IntPtr)((y1 << 16) | x1)); }
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int width, int height, uint flags);
   // Gives the window another size, in pixels, where it is.
   public static void Size(IntPtr h, int width, int height) { SetWindowPos(h, IntPtr.Zero, 0, 0, width, height, 0x16); }

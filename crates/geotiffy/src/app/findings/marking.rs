@@ -15,6 +15,9 @@ use super::super::layers::{Action, note, warning};
 use super::super::panels::{name, name_field};
 use super::photos::texture;
 
+/// A drag shorter than this, in points, draws nothing: it was a click.
+const SHORTEST: f32 = 4.0;
+
 /// So many changes to the marks of a photo can be taken back.
 const MOST_UNDONE: usize = 50;
 
@@ -256,8 +259,10 @@ impl Marking {
         let size = self.texture.resolution_vec2();
         let fits = (room.x / size.x).min(room.y / size.y).min(1.0);
         let image = egui::Image::new((self.texture.id(), size * fits));
+        // A tool that is dragged takes no clicks: the drag then begins with the press, and goes on when the pointer leaves the window.
         let sense = match self.tool {
-            Some(_) => Sense::click_and_drag(),
+            Some(MarkKind::Text) => Sense::click(),
+            Some(_) => Sense::drag(),
             None => Sense::hover(),
         };
         let response = ui.add(image.sense(sense));
@@ -296,20 +301,23 @@ impl Marking {
                     }
                 }
             }
-            // A press that does not move is a click, and draws nothing.
+            // A press that hardly moves draws nothing.
             Some(kind) => {
                 if response.drag_started()
                     && let Some(from) = ui.input(|input| input.pointer.press_origin())
                 {
                     self.dragged = Some((place(from), place(from)));
                 }
-                if let (Some(dragged), Some(at)) =
-                    (&mut self.dragged, response.interact_pointer_pos())
+                // Not the response's own place of the pointer, which it loses while the pointer is outside the window.
+                let pointer = ui.input(|input| input.pointer.interact_pos());
+                if let (Some(dragged), Some(at)) = (&mut self.dragged, pointer)
+                    && (response.dragged() || response.drag_stopped())
                 {
                     dragged.1 = place(at);
                 }
                 if response.drag_stopped()
                     && let Some((from, to)) = self.dragged.take()
+                    && on_screen(from).distance(on_screen(to)) >= SHORTEST
                 {
                     new = Some(PhotoMark {
                         kind,
