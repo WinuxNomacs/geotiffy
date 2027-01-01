@@ -300,6 +300,11 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 - "Add photos" under a finding takes JPEG or PNG pictures of it. Each is copied into a folder beside the file of findings (`site-photos` for `site.gpkg`), and
   the original stays as it is. The finding shows them small, a click shows one large, and "Take away" takes one from the finding. Where a photo was taken is
   on the map while its finding is chosen, with where the camera looked, when the photo says so. A phone that saves HEIC has to be set to JPEG ("Most Compatible" on an iPhone).
+- The large photo has tools to draw on it: "Arrow", "Circle" and "Text" in red, yellow, white or black, and "Blur", which hides what nobody else is to see,
+  such as a face, a number plate or a sign, as large squares that cannot be undone from the result. Drag on the photo to draw; "Undo" takes the last change back,
+  and a mark chosen in the list goes with "Take away". The photo itself is never changed: the marks are kept in a file beside it, and the report shows the photo with
+  them. "Save a copy" writes the marked photo as a picture of its own, which holds pixels and nothing else. `geotiffy marks` and `write_photo_marks` in Python
+  do the same in scripts.
 - "Add photos by their place" takes the photos of a visit: each is offered to the finding nearest to where it was taken, when that is within 15 m, and makes a new
   finding at its place otherwise. A photo that says no place is offered to the chosen finding. Nothing is added before you have seen the list, where each photo
   can go elsewhere or be left out. `geotiffy findings --photo` and `--at-photo`, and `read_photo` in Python, do the same in scripts.
@@ -310,7 +315,7 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   the pack lies. The panel lists what goes in and how large it is, and says what does not: a basemap is drawn from the internet where the pack is opened too.
   "With the report" puts the report of the findings and their table beside the project, for who has no Geotiffy. Nothing is changed where it lies, and a folder
   that holds anything is never written into. **Photos go as they are, with what they say of their place, their time and the camera:** take out of a finding
-  what should not leave. `geotiffy pack` and `project.pack` in Python do the same in scripts.
+  what should not leave. A photo with a blur is written anew for the pack, with the blur in its pixels, and says only its place, its direction and its time. `geotiffy pack` and `project.pack` in Python do the same in scripts.
 
 ### Correct it, and make new files
 
