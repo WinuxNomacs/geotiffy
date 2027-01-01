@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    Crs, Finding, FindingState, Findings, LimitIs, MeasuredBy, SurveyFacts, convert_points,
-    photo_facts, photo_folder,
+    Crs, Finding, FindingState, Findings, FindingsReport, LimitIs, MeasuredBy, PerPage,
+    SurveyFacts, convert_points, photo_facts, photo_folder,
 };
 use serde_json::{Value, json};
 
@@ -26,8 +26,8 @@ pub struct Arguments {
     /// For --new: the EPSG code of the coordinate system that the places of the findings are in
     #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "new")]
     crs: Option<u32>,
-    /// For --new: take its place when the file is there already
-    #[arg(long, requires = "new")]
+    /// For --new, --report and --csv: take the place of a file that is there already
+    #[arg(long)]
     overwrite: bool,
     /// Add a finding, at --at or --at-photo and with --title
     #[arg(long, requires = "title", conflicts_with_all = ["change", "remove"])]
@@ -115,6 +115,21 @@ pub struct Arguments {
     /// The weather and the like on the day of the survey
     #[arg(long, value_name = "TEXT")]
     conditions: Option<String>,
+    /// Write the report of the findings, with their photos, as a page for a browser: a file whose name ends in .html
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
+    /// For --report: what stands at its top, in place of "Findings"
+    #[arg(long, value_name = "TEXT", requires = "report")]
+    report_title: Option<String>,
+    /// For --report: how many findings a printed page holds: 1, 2, or as many as fit
+    #[arg(long, value_name = "1|2|fit", value_parser = per_page, requires = "report")]
+    per_page: Option<PerPage>,
+    /// For --report: a raster that its map shows under the numbers, such as the orthophoto
+    #[arg(long, value_name = "RASTER", requires = "report")]
+    under: Option<PathBuf>,
+    /// Write the findings as a table of text for a spreadsheet: a file whose name ends in .csv
+    #[arg(long, value_name = "FILE")]
+    csv: Option<PathBuf>,
     /// Go on though the file has columns that are not of findings, which a change does not keep
     #[arg(long)]
     drop_others: bool,
@@ -126,6 +141,10 @@ pub struct Arguments {
 fn state(text: &str) -> Result<FindingState, String> {
     FindingState::named(text)
         .ok_or_else(|| "it is one of open, fixed and \"checked again\"".to_owned())
+}
+
+fn per_page(text: &str) -> Result<PerPage, String> {
+    PerPage::named(text).ok_or_else(|| "a printed page holds 1, 2 or fit".to_owned())
 }
 
 fn measured_by(text: &str) -> Result<MeasuredBy, String> {
@@ -232,6 +251,10 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let changes_one = arguments.add || arguments.change.is_some();
     if arguments.has_fields() && !changes_one {
         wrong("say which finding that is for: --add for a new one, or --change with its number");
+    }
+    let writes = arguments.report.is_some() || arguments.csv.is_some();
+    if arguments.overwrite && !arguments.new && !writes {
+        wrong("--overwrite is for --new, --report and --csv, and none of them is given");
     }
     if arguments.new && arguments.file.exists() && !arguments.overwrite {
         return Err(format!(
@@ -345,13 +368,34 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         // As the file is now: without the columns that were not kept.
         findings = Findings::open(&arguments.file)?;
     }
+    if let Some(file) = &arguments.report {
+        let under = (arguments.under.as_ref()).map(crate::sources::open);
+        let under = under.transpose()?;
+        let report = findings.report(&FindingsReport {
+            title: arguments.report_title.as_deref().unwrap_or_default(),
+            file: Some(&arguments.file),
+            under: under.as_ref(),
+            per_page: arguments.per_page.unwrap_or_default(),
+        })?;
+        let mut sources = vec![arguments.file.as_path()];
+        sources.extend(arguments.under.as_deref());
+        report.save(file, &sources, arguments.overwrite)?;
+    }
+    if let Some(file) = &arguments.csv {
+        findings.save_csv(file, &[&arguments.file], arguments.overwrite)?;
+    }
     if arguments.json {
         return print_json(&as_json(arguments, &findings));
     }
+    for file in arguments.report.iter().chain(&arguments.csv) {
+        note(format_args!("Wrote {}", file.display()));
+    }
+    let changes = changes || writes;
     match (changes, done) {
         (true, Some(done)) => note_done(&done, arguments),
         (true, None) if arguments.new => note_done("Made", arguments),
-        (true, None) => note_done("Changed", arguments),
+        (true, None) if !writes || arguments.changes_file() => note_done("Changed", arguments),
+        (true, None) => {}
         (false, _) => {}
     }
     match changes {
@@ -511,6 +555,8 @@ fn as_json(arguments: &Arguments, findings: &Findings) -> Value {
     let survey = findings.survey();
     json!({
         "file": arguments.file,
+        "report": arguments.report,
+        "csv": arguments.csv,
         "crs": findings.crs().map(|crs| json!({ "name": crs.name, "epsg": crs.epsg })),
         "levels": findings.levels(),
         "survey": {

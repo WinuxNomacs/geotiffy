@@ -99,7 +99,7 @@ enum Command {
     Ponds(ponds::Arguments),
     /// Keep what was found on a site in a file of findings: list them, add one, change one, and say how serious each is in your
     /// own words
-    Findings(findings::Arguments),
+    Findings(Box<findings::Arguments>),
     /// Work out what can be seen from a place, and how high a thing must be elsewhere to be seen from there
     Viewshed(viewshed::Arguments),
     /// Fill the hollows of the heights and work out where water runs over the whole file: the direction of flow from each pixel

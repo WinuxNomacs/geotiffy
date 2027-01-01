@@ -63,7 +63,7 @@ geotiffy values-at wells.gpkg new.gpkg --raster FILE [--band N | --all-bands] [-
 geotiffy stats-in fields.gpkg new.gpkg --raster FILE [--stats pixels,sum,mean,median,lowest,highest,range,spread,most-common,shares] [--prefix NAME] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy drape roads.gpkg new.gpkg --raster FILE [--above HEIGHT] [--along-edges] [--nearest] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
-geotiffy findings site.gpkg [--new [--crs EPSG] [--overwrite]] [--add --at X,Y --title TEXT | --change NUMBER | --remove NUMBER] [--level ...] [--state ...] [--measured ...] [--limit ...] [--levels A,B,...] [--rename-level OLD=NEW] [--surveyed DAY] ... [--json]
+geotiffy findings site.gpkg [--new [--crs EPSG] [--overwrite]] [--add --at X,Y --title TEXT | --change NUMBER | --remove NUMBER] [--level ...] [--state ...] [--measured ...] [--limit ...] [--levels A,B,...] [--rename-level OLD=NEW] [--surveyed DAY] ... [--report FILE.html [--per-page 1|2|fit] [--under RASTER]] [--csv FILE.csv] [--json]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
@@ -609,6 +609,15 @@ command lists its findings.
 - `--levels A,B,...`: the levels of the file in your own words, from the least serious to the most. A new file has `Watch`, `Repair`, `Urgent` and `Safety hazard`. There are
   at most 12. A level that findings have must stay: `--rename-level OLD=NEW` gives it another word, in the list and in every finding that has it.
 - `--surveyed DAY`, `--equipment TEXT` and `--conditions TEXT`: what is known about the survey that the findings are from, which goes with them as evidence.
+- `--report FILE.html`: writes the report of the findings for whoever has to act on them, as one page for a browser that holds everything and runs no script: how many findings
+  each level has, a map with their numbers, a list, and then each finding with its photos. `--report-title TEXT` stands at its top in place of "Findings", and `--under RASTER`
+  is what the map shows under the numbers, such as the orthophoto. Printed, or saved as a PDF from the browser, the report sets its own pages: the summary comes first, and
+  `--per-page 1`, `2` or `fit` says how many findings a page holds, which is as many as fit unless said. A finding with `--new-page yes` begins a page, and none is cut in two
+  unless it is longer than a page. With `2`, the photos stand beside what is known of the finding; one with much text or more than two photos can still need more than half a page.
+  A photo goes into the report as its pixels alone, no larger than paper needs: where it was taken, the camera and all else that the file of the photo holds stay behind.
+- `--csv FILE.csv`: writes the findings as a table for a spreadsheet, a row for each, with the columns below, `number`, `x`, `y` and, where the file says what its coordinates
+  are, `longitude` and `latitude` in degrees of WGS 84. A text that a spreadsheet would take for a formula begins with an apostrophe.
+- `--overwrite` lets `--report` and `--csv` replace a file that is there. Neither ever replaces the file of findings or the raster.
 - `--drop-others`: a file that another program has given columns of its own is listed as it is, but a change does not keep those columns, and is refused without this.
 
 A change is written to a new file, which is read back and only then takes the place of the old one. The columns of the layer are `title`, `kind`, `level`, `state`, `to_do`,
@@ -619,6 +628,7 @@ A state or a number that cannot be read is an error that names the finding and t
 In JSON, which also follows a change:
 
 - `file`, `crs` (`name` and `epsg`, or `null`) and `levels`.
+- `report` and `csv`: the files that were written, or `null`.
 - `survey`: `surveyed`, `equipment` and `conditions`, each empty when not known.
 - `not_kept`: the columns of the file that are not of findings.
 - `findings`, each with `number`, from 1, `x` and `y`, and what the columns hold, under their names: texts are empty when there is none, and `level`, `measured`, `limit`,

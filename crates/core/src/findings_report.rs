@@ -56,11 +56,13 @@ impl PerPage {
         PerPage::ALL.into_iter().find(|it| it.name() == name)
     }
 
-    /// How high a photo is on paper at most, in millimetres.
-    fn tallest_photo(self) -> u16 {
-        match self {
-            PerPage::One => 110,
-            PerPage::Two | PerPage::AsFit => 70,
+    /// How high a photo of a finding with so many of them is on paper at most, in millimetres: so that two findings with a
+    /// row of photos fit a page of A4 or Letter, or one finding with two rows.
+    fn tallest_photo(self, photos: usize) -> u16 {
+        match (self, photos) {
+            (PerPage::One, 0 | 1) => 110,
+            (PerPage::One | PerPage::AsFit, _) => 70,
+            (PerPage::Two, _) => 45,
         }
     }
 }
@@ -241,11 +243,8 @@ impl Findings {
 
     /// One finding: its number and title, what is known of it, its note and its photos.
     fn one(&self, index: usize, finding: &Finding, asked: &FindingsReport) -> Vec<Block> {
-        let mut blocks = vec![Block::Subheading(format!(
-            "{}. {}",
-            index + 1,
-            finding.title
-        ))];
+        let heading = Block::Subheading(format!("{}. {}", index + 1, finding.title));
+        let mut blocks = Vec::new();
         let mut rows: Vec<Vec<String>> = Vec::new();
         let mut row = |name: &str, text: String| {
             if !text.is_empty() {
@@ -267,15 +266,24 @@ impl Findings {
         if !finding.note.is_empty() {
             blocks.push(Block::Text(finding.note.clone()));
         }
-        let tallest = asked.per_page.tallest_photo();
+        let tallest = asked.per_page.tallest_photo(finding.photos.len());
+        let mut photos = Vec::new();
         for name in &finding.photos {
-            blocks.push(match asked.file.map(|file| photo(file, name, tallest)) {
+            photos.push(match asked.file.map(|file| photo(file, name, tallest)) {
                 Some(Ok(photo)) => Block::Photo(photo),
                 Some(Err(error)) => Block::Text(format!("The photo {name} is not shown: {error}.")),
                 None => Block::Text(format!("Photo: {name}")),
             });
         }
-        blocks
+        // Two on a page have their photos beside what is known, since each has half a page and no more.
+        match asked.per_page {
+            PerPage::Two if !photos.is_empty() => vec![heading, Block::Beside(blocks, photos)],
+            _ => {
+                blocks.insert(0, heading);
+                blocks.extend(photos);
+                blocks
+            }
+        }
     }
 
     /// The findings as numbered dots, over what was given to lie under them.

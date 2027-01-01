@@ -32,6 +32,8 @@ pub enum Block {
     NewPage,
     /// Blocks that stay on one page when the report is printed, as long as they fit on one.
     Together(Vec<Block>),
+    /// Two columns, the first the wider one, where there is room for them: on paper, and in a wide window.
+    Beside(Vec<Block>, Vec<Block>),
 }
 
 /// A photo as a JPEG file, which holds nothing but its pixels.
@@ -137,7 +139,8 @@ impl Report {
 }
 
 fn blocks_html(html: &mut String, blocks: &[Block]) -> Result<()> {
-    for block in blocks {
+    let mut blocks = blocks.iter().peekable();
+    while let Some(block) = blocks.next() {
         match block {
             Block::Heading(text) => _ = writeln!(html, "<h2>{}</h2>", escaped(text)),
             Block::Subheading(text) => _ = writeln!(html, "<h3>{}</h3>", escaped(text)),
@@ -146,14 +149,33 @@ fn blocks_html(html: &mut String, blocks: &[Block]) -> Result<()> {
             Block::Figure(figure) => figure_html(html, figure)?,
             Block::Chart(chart) => chart_html(html, chart),
             Block::Photo(photo) => photo_html(html, photo),
-            Block::NewPage => *html += "<hr class=\"new-page\">\n",
-            Block::Together(blocks) => {
-                *html += "<section class=\"together\">\n";
-                blocks_html(html, blocks)?;
-                *html += "</section>\n";
+            // What stays together begins the page itself: a break of its own before it would leave a page empty when
+            // it is longer than one.
+            Block::NewPage => match blocks.next_if(|next| matches!(next, Block::Together(_))) {
+                Some(Block::Together(together)) => together_html(html, together, true)?,
+                _ => *html += "<div class=\"new-page\"></div>\n",
+            },
+            Block::Together(together) => together_html(html, together, false)?,
+            Block::Beside(first, second) => {
+                *html += "<div class=\"beside\">\n<div>\n";
+                blocks_html(html, first)?;
+                *html += "</div>\n<div>\n";
+                blocks_html(html, second)?;
+                *html += "</div>\n</div>\n";
             }
         }
     }
+    Ok(())
+}
+
+fn together_html(html: &mut String, blocks: &[Block], new_page: bool) -> Result<()> {
+    let class = match new_page {
+        true => "together new-page",
+        false => "together",
+    };
+    let _ = writeln!(html, "<section class=\"{class}\">");
+    blocks_html(html, blocks)?;
+    *html += "</section>\n";
     Ok(())
 }
 
@@ -189,11 +211,14 @@ svg text { font-family: system-ui, sans-serif; font-size: 12px; fill: #444; }
 h3 { font-size: 1.1rem; margin-top: 1.6rem; } p { white-space: pre-line; }
 figure.photo { display: inline-block; vertical-align: top; margin: 0.5rem 1rem 0.5rem 0; max-width: 100%; }
 figure.photo img { max-width: 100%; height: auto; max-height: 32rem; width: auto; display: block; }
-hr.new-page { border: 0; border-top: 1px dashed #bbb; margin: 2.5rem 0; }
+.new-page { border-top: 1px dashed #bbb; margin-top: 2.5rem; padding-top: 1rem; }
+.beside { display: grid; grid-template-columns: 3fr 2fr; gap: 0 1.5rem; align-items: start; }
+@media screen and (max-width: 44rem) { .beside { display: block; } }
 @page { margin: 15mm; }
 @media print { body { margin: 0; padding: 0; max-width: none; } h2 { break-before: auto; } h2, h3 { break-after: avoid; }
 figure, table, tr, section.together { break-inside: avoid; } svg { max-width: 100%; height: auto; }
-hr.new-page { break-before: page; visibility: hidden; margin: 0; }
+.new-page { break-before: page; border: 0; margin: 0; padding: 0; }
+figure.tall-45, figure.tall-70 { max-width: 46%; } .beside figure.photo { max-width: 100%; }
 figure.tall-45 img { max-height: 45mm; } figure.tall-70 img { max-height: 70mm; } figure.tall-110 img { max-height: 110mm; } figure.tall-170 img { max-height: 170mm; } }
 </style>
 ";

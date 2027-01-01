@@ -231,9 +231,15 @@ fn what_is_on_each_printed_page_is_as_asked_and_a_finding_can_begin_one() {
     let html = (findings.report(&FindingsReport::default()).unwrap())
         .html()
         .unwrap();
-    assert_eq!(html.matches("<hr class=\"new-page\">").count(), 2);
-    assert_eq!(html.matches("<section class=\"together\">").count(), 5);
-    assert!(html.contains("hr.new-page { break-before: page;"));
+    // The finding begins the page itself, so that one longer than a page leaves none empty before it.
+    assert_eq!(
+        html.matches("<section class=\"together new-page\">")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("<section class=\"together\">").count(), 3);
+    assert!(!html.contains("<div class=\"new-page\">"));
+    assert!(html.contains(".new-page { break-before: page;"));
     assert!(html.contains("section.together { break-inside: avoid; }"));
 
     for (name, per_page) in [
@@ -381,7 +387,34 @@ fn a_photo_in_the_report_is_only_its_pixels_and_one_that_is_gone_is_said() {
         "no photo"
     );
     assert!(html.contains("src=\"data:image/jpeg;base64,/9j/"));
-    // A page for each finding leaves room for a larger photo.
+    // Two findings on a page leave less room for each photo, and a page for each finding more for a single one.
+    let two = findings
+        .report(&FindingsReport {
+            file: Some(&file),
+            per_page: PerPage::Two,
+            ..FindingsReport::default()
+        })
+        .unwrap();
+    assert!(
+        two.html()
+            .unwrap()
+            .contains("<figure class=\"photo tall-45\">")
+    );
+    // And have them beside what is known of the finding, so that each takes half a page and no more.
+    let beside = two.blocks.iter().find_map(|block| match block {
+        Block::Together(blocks) => match &blocks[..] {
+            [Block::Subheading(_), Block::Beside(known, photos)] => {
+                Some((known.len(), photos.len()))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+    assert_eq!(beside, Some((1, 2)));
+    assert!(two.html().unwrap().contains("<div class=\"beside\">"));
+    let mut single = findings.all()[1].clone();
+    single.photos.pop();
+    findings.change(1, single).unwrap();
     let larger = findings
         .report(&FindingsReport {
             file: Some(&file),
@@ -491,6 +524,6 @@ fn a_report_of_thousands_of_findings_is_made_in_a_moment() {
     let report = findings.report(&FindingsReport::default()).unwrap();
     let html = report.html().unwrap();
     assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
-    assert_eq!(html.matches("<section class=\"together\">").count(), 3000);
+    assert_eq!(html.matches("<section class=\"together").count(), 3000);
     assert_eq!(findings.csv().matches("\r\n").count(), 3001);
 }
