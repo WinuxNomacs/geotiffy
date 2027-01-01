@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::{Error, Result};
-use crate::made_by::civil;
+use crate::made_by::{civil, local_time};
 
 /// The largest number that the old fields of a zip hold stands for "look in the zip64 part".
 const OLD_MOST: u64 = 0xFFFF_FFFF;
@@ -76,7 +76,7 @@ impl ZipOut {
         let seconds = changed
             .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
             .map(|since| since.as_secs());
-        let (time, date) = dos_time(seconds.unwrap_or(0));
+        let (time, date) = dos_time(local_parts(seconds.unwrap_or(0)));
         let changed = seconds.and_then(|seconds| u32::try_from(seconds).ok());
         let is_large = size >= self.large_from;
         let offset = self.written;
@@ -248,15 +248,30 @@ fn time_extra(changed: Option<u32>) -> Vec<u8> {
     extra
 }
 
-/// The time and the date as DOS wrote them, which begin in 1980 and end in 2107. Not in the time of this place: the same
-/// files give the same zip wherever it is made.
-fn dos_time(seconds: u64) -> (u16, u16) {
-    let (year, month, day) = civil((seconds / 86_400) as i64);
+/// A time in seconds since 1970 as the year, month, day, hour, minute and second where this computer is, which is what the
+/// date of DOS means: the programs that read no more than it, as the Explorer of Windows does, show it as it is. The time of
+/// Greenwich when the computer cannot tell its own.
+fn local_parts(seconds: u64) -> [i64; 6] {
+    local_time(seconds).unwrap_or_else(|| {
+        let (year, month, day) = civil((seconds / 86_400) as i64);
+        let of_day = (seconds % 86_400) as i64;
+        [
+            year,
+            month,
+            day,
+            of_day / 3600,
+            of_day / 60 % 60,
+            of_day % 60,
+        ]
+    })
+}
+
+/// The time and the date as DOS wrote them, which begin in 1980 and end in 2107.
+fn dos_time([year, month, day, hour, minute, second]: [i64; 6]) -> (u16, u16) {
     if !(1980..=2107).contains(&year) {
         return (0, 1 << 5 | 1);
     }
-    let of_day = seconds % 86_400;
-    let time = (of_day / 3600) << 11 | (of_day / 60 % 60) << 5 | ((of_day % 60) / 2);
+    let time = hour << 11 | minute << 5 | (second / 2);
     let date = (year - 1980) << 9 | month << 5 | day;
     (time as u16, date as u16)
 }
@@ -408,11 +423,14 @@ mod tests {
 
     #[test]
     fn the_time_is_that_of_dos() {
-        // 2027-01-01 00:00:00 and 12:34:56.
-        assert_eq!(dos_time(1_798_761_600), (0, 47 << 9 | 1 << 5 | 1));
+        assert_eq!(dos_time([2027, 1, 1, 0, 0, 0]), (0, 47 << 9 | 1 << 5 | 1));
         let time = 12 << 11 | 34 << 5 | 28;
-        assert_eq!(dos_time(1_798_761_600 + 45_296).0, time);
+        assert_eq!(dos_time([2027, 1, 1, 12, 34, 56]).0, time);
         // Before DOS.
-        assert_eq!(dos_time(0), (0, 1 << 5 | 1));
+        assert_eq!(dos_time([1970, 1, 1, 0, 0, 0]), (0, 1 << 5 | 1));
+        // Where this computer is: at most a day from the time of Greenwich, and a whole number of quarters of an hour.
+        let [year, month, day, hour, minute, second] = local_parts(1_798_761_600 + 45_296);
+        assert!((year, month) == (2027, 1) || (year, month, day) == (2026, 12, 31));
+        assert!((0..24).contains(&hour) && (minute - 34).rem_euclid(15) == 0 && second == 56);
     }
 }

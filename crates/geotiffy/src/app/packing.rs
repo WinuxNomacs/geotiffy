@@ -124,6 +124,22 @@ impl Packing {
                 bytes_text(listed.bytes)
             ),
         );
+        // Where they come from is in sight without asking: a project of somebody else can name any file of this computer.
+        let folders = folders_of(&listed.files);
+        for (folder, count) in folders.iter().take(MOST_FOLDERS) {
+            let files = match count {
+                1 => "1 file".to_owned(),
+                count => format!("{count} files"),
+            };
+            note(ui, &format!("From {}: {files}", folder.display()));
+        }
+        if folders.len() > MOST_FOLDERS {
+            let more = folders.len() - MOST_FOLDERS;
+            note(
+                ui,
+                &format!("And from {more} more folders, in the list below."),
+            );
+        }
         egui::CollapsingHeader::new("Files")
             .id_salt("files of the pack")
             .show(ui, |ui| {
@@ -160,6 +176,23 @@ impl Packing {
     pub fn set_zip(&mut self, as_zip: bool) {
         self.as_zip = as_zip;
     }
+}
+
+/// So many of the folders that the files come from are named above their list.
+const MOST_FOLDERS: usize = 6;
+
+/// The folders that files come from, with how many of each, those with the most first.
+fn folders_of(files: &[(String, u64, PathBuf)]) -> Vec<(PathBuf, usize)> {
+    let mut folders: Vec<(PathBuf, usize)> = Vec::new();
+    for (_, _, from) in files {
+        let folder = from.parent().unwrap_or(from).to_owned();
+        match folders.iter_mut().find(|(known, _)| *known == folder) {
+            Some((_, count)) => *count += 1,
+            None => folders.push((folder, 1)),
+        }
+    }
+    folders.sort_by(|one, other| other.1.cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
+    folders
 }
 
 fn sentence(text: &str) -> String {

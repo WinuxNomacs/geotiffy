@@ -366,6 +366,27 @@ pub fn today() -> String {
     }
 }
 
+/// The year, the month, the day, and the hour, the minute and the second of a time, given in seconds since 1970, where this
+/// computer is. `None` when that cannot be told.
+pub(crate) fn local_time(seconds: u64) -> Option<[i64; 6]> {
+    let mut local = std::mem::MaybeUninit::zeroed();
+    // SAFETY: as in `today`.
+    let local = unsafe {
+        gdal_sys::VSILocalTime(&(seconds as gdal_sys::time_t), local.as_mut_ptr());
+        local.assume_init()
+    };
+    (local.tm_mday != 0).then(|| {
+        [
+            i64::from(local.tm_year) + 1900,
+            i64::from(local.tm_mon) + 1,
+            i64::from(local.tm_mday),
+            i64::from(local.tm_hour),
+            i64::from(local.tm_min),
+            i64::from(local.tm_sec),
+        ]
+    })
+}
+
 /// The date so many days after 1970-01-01, as `2026-12-22`.
 fn date_of(days: i64) -> String {
     let (year, month, day) = civil(days);

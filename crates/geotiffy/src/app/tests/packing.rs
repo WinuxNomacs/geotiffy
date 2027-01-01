@@ -41,6 +41,9 @@ fn a_map_is_packed_with_its_files_and_findings_into_a_folder_or_a_zip() {
     wait(&mut window, "the files", is_quiet);
     window.run_steps(4);
     assert!(shows(&window, "2 files and the project, "));
+    // Where they come from is said without asking.
+    let from = format!("From {}: 2 files", folder.path().display());
+    assert!(shows(&window, &from), "{from}");
     // What is typed last is in the pack too, though the file of findings is written only once nobody types.
     let title = |window: &Window| {
         window

@@ -107,6 +107,10 @@ with its small picture; `findings-large.png` shows that photo large. Expect "cop
 With or without photos it ends with the section "Report" (`findings-report.png`: "Title:", "On each page:" with "Two findings", and the two buttons), and saves
 `site-report.html` and `site-list.csv` through the dialogs (`findings-saved.png` says "Saved" for both). Expect "pages that begin anew in the report: 2" (for three findings, and for the
 four with the photos), and a row of the table for each finding and one of titles. Open the report in a browser and look at it.
+Last it packs the map: "Pack to share" in the menu "File" (`pack.png`: how many files and how large, the folding list "Files", what the photos say of themselves in
+orange, the ticks "As one zip file" and "With the report", which is ticked), then the button and the dialog for the new folder `To share` (`packed.png` says "Packed").
+Expect "in the pack:" with `To share.geotiffy`, the report and the table, `files\` with the files of the layers, and `findings\findings.gpkg` with the photos in
+`findings\findings-photos\`; and the list of `geotiffy pack --list` at the end, whose files all lie in the folder `To share`.
 
 After a change to the job "Find standing water", `ponds.ps1` with the site of `make_ponds.py` (run as `make_sample.py` is, `-File` the site): it finds the ponds
 (`ponds-full.png`: a hollow in the middle, a small one to the south-west, and the roof of the building in blue, with a list that fits the panel), lets

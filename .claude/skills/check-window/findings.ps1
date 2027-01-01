@@ -1,6 +1,6 @@
 # The panel "Findings" on the site of make_ponds.py: opens the panel, keeps the findings in a new file, adds two with clicks on the map,
 # says how serious the second is and gives it a measurement beyond its limit, chooses the first by its mark, and takes a pond of the job
-# "Find standing water" as a third. It then saves the report, two findings on each page, and the table. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
+# "Find standing water" as a third. It then saves the report, two findings on each page, and the table, and packs the map to share into a new folder. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [string]$Photos, [int]$Wait=60)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 function Is-Shown($n){ $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); $null -ne $w.FindFirst($T::Descendants,$shown) }
@@ -47,5 +47,14 @@ try {
   Wait-File "$Out\site-list.csv"; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-saved.png")
   "pages that begin anew in the report: $(([regex]::Matches((Get-Content "$Out\site-report.html" -Raw), 'class="[^"]*new-page')).Count)"
   "rows of the table: $((Get-Content "$Out\site-list.csv").Count)"
+  # "Pack to share": the map, its files, the findings with their photos and the report, in one new folder.
+  $pack=Join-Path (Resolve-Path $Out) 'To share'; if(Test-Path $pack){ Remove-Item -LiteralPath $pack -Recurse }
+  Press 'File'; Press 'Pack to share'; Wait-For 'With the report'; Start-Sleep 3; [Shot]::Save($h,"$Out\pack.png")
+  Press 'Pack the map to share'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Name a new folder for the pack', $pack)){ throw 'no dialog to name the folder of the pack with' }
+  Wait-File "$pack\To share.geotiffy"; Start-Sleep 1; [Shot]::Save($h,"$Out\packed.png")
+  "in the pack: $((Get-ChildItem -LiteralPath $pack -Recurse -File | ForEach-Object { $_.FullName.Substring($pack.Length+1) }) -join ', ')"
 } catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 & (Join-Path $PWD 'target\release\geotiffy.exe') findings "$Out\findings.gpkg"
+# The project of the pack names its files from its own folder: what a pack of it would hold are the files of the pack.
+if(Test-Path "$Out\To share\To share.geotiffy"){ & (Join-Path $PWD 'target\release\geotiffy.exe') pack "$Out\To share\To share.geotiffy" --list }

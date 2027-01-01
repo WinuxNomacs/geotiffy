@@ -92,11 +92,11 @@ def test_a_zip_of_a_project_is_one_that_other_programs_read(site, tmp_path):
             assert archive.read(f"site/{file.name}") == file.source.read_bytes()
             about = archive.getinfo(f"site/{file.name}")
             assert about.compress_type == zipfile.ZIP_STORED
-        # The time the file was changed, to the two seconds that a zip keeps.
+        # The time the file was changed where this computer is, as other programs read it, to the two seconds that a zip keeps.
         changed = archive.getinfo("site/files/hills.tif").date_time
         archive.extractall(tmp_path / "out")
-    written = datetime.datetime.fromtimestamp((job / "hills.tif").stat().st_mtime, datetime.UTC)
-    assert abs(datetime.datetime(*changed, tzinfo=datetime.UTC) - written) <= datetime.timedelta(seconds=2)
+    written = datetime.datetime.fromtimestamp((job / "hills.tif").stat().st_mtime)
+    assert abs(datetime.datetime(*changed) - written) <= datetime.timedelta(seconds=2)
     there = geotiffy.open_project(tmp_path / "out" / "site" / "site.geotiffy")
     assert there.picture(64).tobytes() == project.picture(64).tobytes()
 
