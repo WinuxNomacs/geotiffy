@@ -328,7 +328,7 @@ fn marks_are_drawn_on_the_large_photo_kept_beside_it_and_taken_back() {
     wait(&mut window, "the copy", is_quiet);
     window.run_steps(4);
     let sent = folder.path().join("sent.jpg");
-    window.get_by_label(&*format!("Saved {}.", sent.display()));
+    window.get_by_label(&format!("Saved {}.", sent.display()));
     let bytes = fs::read(&sent).unwrap();
     assert!(!bytes.windows(7).any(|it| it == b"Model 5"));
     assert!(
@@ -362,7 +362,9 @@ fn marks_are_drawn_on_the_large_photo_kept_beside_it_and_taken_back() {
     window.run_steps(4);
     window.get_by_label_contains("it is damaged");
     click(&mut window, "Circle");
+    choose(&mut window, "Colour of the marks", "Black");
     drag_on_photo(&mut window, (0.2, 0.2), (0.4, 0.4));
     assert_eq!(kinds(&copy), [MarkKind::Circle]);
+    assert_eq!(photo_marks(&copy).unwrap()[0].colour, MarkColour::Black);
     assert!(window.query_by_label_contains("it is damaged").is_none());
 }

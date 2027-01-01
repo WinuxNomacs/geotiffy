@@ -18,9 +18,6 @@ use super::photos::texture;
 /// So many changes to the marks of a photo can be taken back.
 const MOST_UNDONE: usize = 50;
 
-/// A drag shorter than this, in points of the screen, draws nothing: it was a click.
-const SHORTEST: f32 = 4.0;
-
 /// The photo as it was read, and its marks, or why they cannot be read.
 pub(super) type Read = (Picture, Result<Vec<PhotoMark>, String>);
 
@@ -299,6 +296,7 @@ impl Marking {
                     }
                 }
             }
+            // A press that does not move is a click, and draws nothing.
             Some(kind) => {
                 if response.drag_started()
                     && let Some(from) = ui.input(|input| input.pointer.press_origin())
@@ -312,7 +310,6 @@ impl Marking {
                 }
                 if response.drag_stopped()
                     && let Some((from, to)) = self.dragged.take()
-                    && (on_screen(to) - on_screen(from)).length() >= SHORTEST
                 {
                     new = Some(PhotoMark {
                         kind,
