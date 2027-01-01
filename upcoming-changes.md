@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 is next, on the branch `findings-1`.
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) is built. Part 2, the panel "Findings", is next.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2159,9 +2159,10 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 **Design**
 
 - **The file of findings** is a GeoPackage with one point for each finding, a layer like any other, as the ponds are. Columns: `title`, `kind`, `level`, `state` ("open", "fixed", "checked again"), `to_do`, `who`,
-  `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_from` (the source of the limit, typed), `passes` (worked out), `found` (the date), `note`, `new_page`. One place can hold several findings.
-  The levels, and the date, equipment and conditions of the survey, are kept once in the file. Photos are listed in a table of their own, each with its finding, its file in the folder beside, its place and direction if
-  it has them, and what was drawn on it.
+  `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_is` ("at most" or "at least"), `limit_from` (the source of the limit, typed), `passes` (worked out), `found` (the date), `note`, `new_page`
+  and `photos`. One place can hold several findings. The limit is in the unit of the measurement, so the two cannot disagree. The levels, and the date, equipment and conditions of the survey, are kept once in the
+  file, with the layer (GeoPackage's own table for metadata). Changed while building part 1: photos are no table of their own but the column `photos`, the plain names of files in the folder beside, one on
+  each line. The place and direction of a photo stay in the photo itself, and what is drawn on it will be kept beside it (part 6).
 - **In the window:** a panel "Findings" on the left, beside "Layers" and "Results": the list, "Add a finding" and then a click on the map, and the fields of the chosen one below. Each finding is a numbered mark on the map.
   In the job "Find standing water", step "Where water stands", under "On site", "Add to findings" takes the place, depth, note and "On a path" of the pond along.
 - **Photos:** "Add photos" on a finding. A photo that holds its place is shown on the map with its direction, and offered to the nearest finding.
@@ -2179,7 +2180,10 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 
 **Parts**
 
-1. The file of findings in the engine (`findings.rs`): making, reading, adding, changing, the levels; `geotiffy findings` on the command line, and Python.
+1. **Done (2027-01-01, branch `findings-1`):** the file of findings in the engine (`crates/core/src/findings.rs`, tests in `crates/core/tests/findings.rs`): making, reading, adding, changing, the levels, which
+   can be renamed but not dropped while findings have them, and the name of a photo, which is refused when it could lead out of its folder. `geotiffy findings` (`crates/geotiffy/src/findings.rs`, a test in
+   `tests/command_line.rs`, `docs/command-line.md`), and in Python `geotiffy.Findings` and `geotiffy.Finding` (`crates/python/geotiffy/_findings.py`, `tests/test_findings.py`, `docs/python.md`). A file with columns
+   of another program is read and listed, and changed only with `--drop-others`, since saving writes the whole file anew and does not keep them. Photos have no option on the command line yet: they come with part 3.
 2. The panel "Findings", the marks on the map, and "Add to findings" for ponds.
 3. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
 4. The report with its pages, and the CSV.
@@ -2187,8 +2191,7 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 6. Drawing on photos and blurring by hand.
 7. Documents, and the real window (`check-window`).
 
-What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a measurement in inches against a limit in
-millimetres; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
+What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
 a pack whose layers lie on two drives, or whose files have the same name; a pack over an existing folder.
 
 ### Create a map from photos

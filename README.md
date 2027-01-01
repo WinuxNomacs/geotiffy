@@ -463,6 +463,7 @@ geotiffy ground dsm.tif water.tif --keep-buildings     # takes off trees and car
 geotiffy ponds dsm.tif ponds.gpkg       # every place where water stands after rain: how deep, how large, and what holds it there
 geotiffy ponds dsm.tif water.gpkg --rain 25 --soaks 50 --picture ortho.tif   # the same after 25 mm of rain, half of which soaks into what is green
 geotiffy ponds dsm.tif --report ponds.html --checked seen.gpkg --picture ortho.tif   # a report with a map, and what was seen on site at each pond
+geotiffy findings site.gpkg --add --at 391500,5817500 --title "A step at the joint" --level Urgent   # what was found on a site, kept in one file
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts

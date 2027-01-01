@@ -42,6 +42,7 @@ __all__ = [
     "draw_project",
     "engine_version",
     "find_shift",
+    "finding_passes",
     "flow",
     "flow_field",
     "from_raster",
@@ -69,6 +70,7 @@ __all__ = [
     "profile",
     "raster_layers",
     "rasterize",
+    "read_findings",
     "reclassify",
     "sample",
     "save_project",
@@ -88,6 +90,7 @@ __all__ = [
     "viewshed",
     "volumes",
     "water",
+    "write_findings",
     "zones",
 ]
 
@@ -738,3 +741,31 @@ def cut_and_fill(
     progress: _Progress | None,
 ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]: ...
 def validate(raster: Raster, progress: _Progress | None) -> tuple[int, int, list[dict[str, Any]]]: ...
+
+_ToldFinding: TypeAlias = tuple[
+    tuple[float, float],
+    tuple[str, str, str | None, str],
+    tuple[str, str],
+    tuple[float | None, str, str],
+    tuple[float | None, str, str],
+    tuple[str, str, bool],
+    list[str],
+]
+_ToldFindings: TypeAlias = tuple[
+    tuple[str, int | None, str | None] | None,
+    list[str],
+    tuple[str, str, str],
+    list[_ToldFinding],
+    list[str],
+]
+
+def read_findings(file: str) -> _ToldFindings: ...
+def write_findings(
+    file: str,
+    crs: str | None,
+    levels: list[str],
+    survey: tuple[str, str, str],
+    all: list[_ToldFinding],
+    overwrite: bool,
+) -> _ToldFindings: ...
+def finding_passes(measured: float, limit: float, side: str) -> bool: ...

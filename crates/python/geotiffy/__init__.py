@@ -22,6 +22,7 @@ from ._crs import Crs
 from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthArrow, ScaleBar
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
+from ._findings import Finding, Findings
 from ._flow import FlowField
 from ._heights import HeightModel, height_models
 from ._layouts import (
@@ -154,6 +155,8 @@ __all__ = [
     "FileLayer",
     "FileRaster",
     "FileRead",
+    "Finding",
+    "Findings",
     "Flow",
     "FlowField",
     "Frame",

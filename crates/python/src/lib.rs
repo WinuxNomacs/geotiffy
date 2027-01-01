@@ -3,6 +3,7 @@
 
 mod crs;
 mod editing;
+mod findings;
 mod heights;
 mod job;
 mod looks;
@@ -154,6 +155,8 @@ mod _engine {
     use super::crs::{crs_from_epsg, crs_from_json};
     #[pymodule_export]
     use super::editing::{Editing, SavedCopy};
+    #[pymodule_export]
+    use super::findings::{finding_passes, read_findings, write_findings};
     #[pymodule_export]
     use super::heights::{convert_raster_heights, convert_vector_heights, height_models};
     #[pymodule_export]

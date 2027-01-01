@@ -38,6 +38,10 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 
 ## 0.2.0 - 2026-12-31
 
+- **A file of findings:** `geotiffy findings site.gpkg` keeps what was found on a site in one GeoPackage, a layer of points that every program for maps opens: each
+  finding with its place, how serious it is, what is to be done about it, who does it, and a measurement against a limit that you name. The levels are your own words
+  (`--levels`), and a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". `--add`, `--change` and `--remove` change it, and `--json` lists it for scripts.
+  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. The window, photos and the report follow.
 - **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid
   of a US state plane came out 3.28 times too large. They count in feet now, the unit of the coordinate system, and the window, reports and
   commands say so. If the heights are in metres after all, name it: "Unit:" in the panel "Edit", or `geotiffy edit --unit m`.

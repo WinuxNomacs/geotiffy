@@ -879,6 +879,37 @@ print(paged.print("field {feature.field}.pdf", "Fields"))   # a file of each fie
   names the item. Lines, points and labels are as many points wide on paper as their style gives pixels, and what cannot be drawn as asked
   is said in an `IncompletePicture` warning. Earlier versions of Geotiffy refuse a project with layouts.
 
+## Findings
+
+What was found on a site, whatever found it, is kept in one file: a GeoPackage with a layer `findings` of points, which every program for maps opens,
+and Geotiffy as a layer like any other. Each finding has its place, how serious it is, what is to be done about it and who does it:
+
+```python
+findings = geotiffy.Findings(crs=25833)
+findings.surveyed = "2027-01-31"
+step = geotiffy.Finding(391500, 5817500, "A step at the joint", level="Urgent", to_do="Grind the edge", who="The contractor")
+step.measured, step.unit, step.measured_by = 1.25, "in", "site"      # with a tape, which reads a low step more exactly than a survey
+step.limit, step.limit_from = 0.5, "The client's rule for paths"     # which rule holds at a place is yours to say
+print(step.passes)                                                   # False: 1.25 is more than "at most" 0.5
+findings.findings.append(step)
+findings.save("findings.gpkg")
+
+findings = geotiffy.Findings.open("findings.gpkg")
+findings.findings[0].state = "fixed"
+findings.save("findings.gpkg", overwrite=True)
+```
+
+- `findings.findings` is a list of `geotiffy.Finding`, to change as you like. A finding has `x` and `y` in the coordinates of the file, a `title`, and then `kind` (in your own
+  words), `level`, `state` ("open", "fixed" or "checked again"), `to_do`, `who`, `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_is` ("at most" or
+  "at least"), `limit_from`, `found` (the day, as "2027-01-31"), `note`, `new_page` (it begins a page of its own in a report) and `photos`, the names of its photos.
+- `findings.levels` says how serious a finding can be, in your own words, from the least serious to the most: "Watch", "Repair", "Urgent" and "Safety hazard" unless you give
+  others, at most 12. The level of a finding is one of them; capitals do not count.
+- `surveyed`, `equipment` and `conditions` say what is known about the survey that the findings are from, which goes with them as evidence.
+- `save` writes a new file, reads it back, and only then lets it take the place of one that is there, which needs `overwrite=True`. What a file cannot hold is a
+  `geotiffy.Error` that names the finding: one without a title, a level that is not in the list, a day that is none. Afterwards the findings are as the file keeps them.
+- A file that was typed elsewhere needs a column `title` and a point for each finding. The columns it has beside those of findings are in `not_kept`, since saving does not
+  keep them.
+
 ## Long work
 
 Everything that can take long has the option `progress`: a function that is told how much is done, from 0 to 1. Ctrl+C stops
