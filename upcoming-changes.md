@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Next: part 6, drawing on photos and blurring by hand, to be planned with the user. After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is planned and being built on the branch `findings-6`. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2294,7 +2294,17 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    names only files inside that folder.
    Not tried: WSL and macOS; Explorer itself on the zip; a disk too full (the refusal has no test, since a full disk cannot be made in one); layers on two drives.
    Seen on the way, not changed: with a job open on the right, the ticks of the panel lie below the fold and need scrolling.
-6. Drawing on photos and blurring by hand.
+6. **Being built (branch `findings-6`):** drawing on photos and blurring by hand. Nothing is built yet; first the engine, then the command and Python, then the window.
+   **Decided by the user (2027-01-01):** in a pack, a photo with a blur goes as a new picture with the blur in its pixels, keeping only its place, direction and time;
+   photos without a blur go as they are, and arrows, circles and text stay changeable ("Blur burnt in"). A blur is large squares of the average colour ("Pixelated").
+   **Design:** the large photo of the panel "Findings" gets the tools "Arrow", "Circle", "Text" and "Blur", a colour (red, yellow, white, black), "Undo" and "Take away".
+   The marks are kept in a file beside the copy of the photo (`crack.jpg.marks`), with places as fractions of the upright picture; the photo is never changed. The engine
+   alone puts marks onto pixels (text with `text.rs`), so the window, the small pictures, the report, the command and Python show the same. "Save a copy with the marks"
+   writes one marked photo as pixels alone. The pack takes the marks files along.
+   **Checked (2027-01-01):** GDAL 3.13.4 writes EXIF into a JPEG from the metadata given to it (`EXIFCreate` in `jpgdataset.cpp`, `WRITE_EXIF_METADATA` on by default),
+   with the tags of place, direction and time (`gdalexif.cpp`). Read in its source, not run yet: the test of the pack will show it.
+   **What can go wrong (each gets a test):** a marks file that is damaged or of a newer version; a mark outside the picture; a photo that is gone while its marks remain;
+   a photo that lies on its side; a blur too small to hide anything; very long text; a blur that could be undone from the result.
 7. Documents, and the real window (`check-window`).
 
 What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
