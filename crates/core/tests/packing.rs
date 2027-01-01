@@ -9,6 +9,10 @@ use geotiffy_core::{
     Paper, PerPage, PictureItem, Project, ProjectLayer, ProjectLayout, Raster, Service, Style,
     VectorStyle, Web, keep_photo, photo_folder,
 };
+use geotiffy_core::{
+    MarkColour, MarkKind, PhotoMark, keep_marks, marks_file, photo_facts, photo_marks,
+    photo_picture,
+};
 use tempfile::TempDir;
 
 const UTM: u32 = 32631;
@@ -629,4 +633,159 @@ fn the_space_that_is_free_is_told_where_the_pack_would_lie() {
         Packing::free_space(&to.path().join("none").join("pack")),
         None
     );
+}
+
+#[test]
+fn a_photo_with_something_hidden_leaves_with_that_in_its_pixels_and_says_little() {
+    let from = tempfile::tempdir().unwrap();
+    let (project, file) = site_with_findings(&from);
+    let photos = photo_folder(&file);
+    // A second photo, which lies on its side and says all that a phone says, for the other finding.
+    let taken = from.path().join("camera").join("crack.jpg");
+    let mut phone = PHONE.to_vec();
+    phone.extend([
+        ("EXIF_GPSLatitudeRef", "S"),
+        ("EXIF_GPSImgDirection", "(135)"),
+        ("EXIF_GPSImgDirectionRef", "T"),
+        ("EXIF_DateTimeOriginal", "2026:08:26 10:11:12"),
+        ("EXIF_Orientation", "6"),
+    ]);
+    test_files::write_photo(&taken, (640, 480), &phone, None);
+    let mut findings = Findings::open(&file).unwrap();
+    findings.add_photo(1, &file, &taken).unwrap();
+    findings.save(&file, true).unwrap();
+    let mark = |kind: MarkKind, from: (f64, f64), to: (f64, f64)| PhotoMark {
+        kind,
+        from,
+        to: Some(to),
+        words: String::new(),
+        colour: MarkColour::Red,
+    };
+    // Upright it is 480 wide and 640 high, with its bright quarter at the top right. What is hidden lies across its edge.
+    let arrow = mark(MarkKind::Arrow, (0.25, 0.75), (0.75, 0.75));
+    let hide = mark(MarkKind::Blur, (0.25, 0.0), (0.75, 0.75));
+    keep_marks(&photos.join("crack.jpg"), &[arrow.clone(), hide]).unwrap();
+    // What is only drawn on hides nothing: that photo goes as it is, with its marks.
+    keep_marks(&photos.join("step.jpg"), std::slice::from_ref(&arrow)).unwrap();
+
+    let packing = project.packing().unwrap();
+    assert_eq!(packing.photos(), 2);
+    assert_eq!(
+        packing.notes(),
+        [
+            "1 photo goes with what is hidden in its pixels, and says only its place, its direction and its time",
+            "1 photo goes as it is, with what it says of its place, its time and the camera",
+            "1 photo of the findings is gone",
+        ]
+    );
+    let to = tempfile::tempdir().unwrap();
+    let pack = to.path().join("site");
+    let mut heard = Vec::new();
+    let mut hear = |done: f64| {
+        heard.push(done);
+        ControlFlow::Continue(())
+    };
+    let packed = packing.save(&pack, None, false, &mut hear).unwrap();
+    assert_eq!(heard.last(), Some(&1.0), "{heard:?}");
+    let names = names_in(&pack);
+    assert_eq!(packed.files, names.len(), "{names:?}");
+    let size = |name: &String| fs::metadata(pack.join(name)).unwrap().len();
+    assert_eq!(
+        packed.bytes,
+        names.iter().map(size).sum::<u64>() - size(&"site.geotiffy".to_owned())
+    );
+    let there = pack.join("findings").join("found-photos");
+    for name in ["step.jpg", "step.jpg.marks"] {
+        assert_eq!(
+            fs::read(there.join(name)).unwrap(),
+            fs::read(photos.join(name)).unwrap(),
+            "{name}"
+        );
+    }
+
+    let sent = there.join("crack.jpg");
+    assert_ne!(
+        fs::read(&sent).unwrap(),
+        fs::read(photos.join("crack.jpg")).unwrap()
+    );
+    // Upright, so that it needs no turning, and it says where, in which direction and when, and not with what.
+    let (facts, before) = (
+        photo_facts(&sent).unwrap(),
+        photo_facts(&photos.join("crack.jpg")).unwrap(),
+    );
+    assert_eq!(
+        (facts.width, facts.height_in_pixels, facts.orientation),
+        (480, 640, 1)
+    );
+    let (place, was) = (facts.place.unwrap(), before.place.unwrap());
+    assert_eq!(was, (20.25, -10.5));
+    // A tenth of a second of arc, which is about three metres... and far less is lost: a millionth of a degree.
+    assert!(
+        (place.0 - was.0).abs() < 1e-6 && (place.1 - was.1).abs() < 1e-6,
+        "{place:?}"
+    );
+    assert_eq!(facts.direction, Some(135.0));
+    assert_eq!(facts.taken, "2026-08-26 10:11:12");
+    assert_eq!(
+        (before.camera.as_str(), facts.camera.as_str()),
+        ("Maker Model 5", "")
+    );
+    assert_eq!(facts.height, None);
+    let bytes = fs::read(&sent).unwrap();
+    assert!(!bytes.windows(5).any(|it| it == b"Maker"));
+    // What was hidden is one colour now, between the bright and the dark that it covered, and the rest is as it was.
+    let picture = photo_picture(&sent, 640).unwrap();
+    let pixel = |x: usize, y: usize| picture.rgba[(y * 480 + x) * 4];
+    // Squares of 80 pixels: those across the edge, from 200 to 280, are neither bright nor dark any more.
+    let across = [
+        pixel(210, 100),
+        pixel(270, 100),
+        pixel(239, 310),
+        pixel(241, 250),
+    ];
+    assert!((120..190).contains(&across[0]), "{across:?}");
+    assert!(
+        across.iter().all(|it| it.abs_diff(across[0]) < 8),
+        "{across:?}"
+    );
+    assert!(pixel(420, 100) > 230 && pixel(420, 400) < 90 && pixel(100, 100) < 90);
+    // The arrow is not in its pixels: it stays a mark that can be changed, in the file beside it.
+    assert!(pixel(200, 480) < 90, "{}", pixel(200, 480));
+    assert_eq!(photo_marks(&sent).unwrap(), std::slice::from_ref(&arrow));
+
+    // The photo beside the findings is as it was, with both its marks.
+    assert_eq!(photo_marks(&photos.join("crack.jpg")).unwrap().len(), 2);
+    assert_eq!(photo_facts(&photos.join("crack.jpg")).unwrap(), before);
+
+    // In a zip, the same: the photo that hides something is not in it as it was.
+    let zip = to.path().join("site.zip");
+    let zipped = packing.save(&zip, None, false, &mut go_on).unwrap();
+    assert_eq!(zipped.files, packed.files);
+    let bytes = fs::read(&zip).unwrap();
+    let holds = |part: &[u8]| bytes.windows(part.len()).any(|it| it == part);
+    assert!(holds(&fs::read(photos.join("step.jpg")).unwrap()));
+    assert!(!holds(&fs::read(photos.join("crack.jpg")).unwrap()));
+    assert!(holds(&fs::read(&sent).unwrap()[..2000]));
+    assert!(holds(b"site/findings/found-photos/crack.jpg.marks"));
+    assert!(!holds(b"\"blur\""));
+
+    // Only a blur: no file of marks goes along. And marks that cannot be read may hide something, so nothing is packed.
+    keep_marks(
+        &photos.join("crack.jpg"),
+        &[mark(MarkKind::Blur, (0.0, 0.0), (1.0, 1.0))],
+    )
+    .unwrap();
+    let only = to.path().join("only");
+    (project.packing().unwrap())
+        .save(&only, None, false, &mut go_on)
+        .unwrap();
+    assert!(!only.join("findings/found-photos/crack.jpg.marks").exists());
+    assert!(only.join("findings/found-photos/crack.jpg").is_file());
+    fs::write(marks_file(&photos.join("crack.jpg")), "{").unwrap();
+    let error = project.packing().unwrap_err().to_string();
+    assert!(
+        error.starts_with("the findings: cannot read the marks"),
+        "{error}"
+    );
+    assert!(error.contains("crack.jpg.marks: it is damaged"), "{error}");
 }

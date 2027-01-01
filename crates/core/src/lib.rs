@@ -79,6 +79,7 @@ mod page;
 mod parts;
 mod patches;
 mod pdf;
+mod photo_marks;
 mod photos;
 mod picture;
 mod pieces;
@@ -250,6 +251,10 @@ pub use pack::{PackReport, Packed, PackedFile, Packing};
 pub use package::{Contents, FileRaster};
 pub use page::{DrawIn3d, PrintedItem, PrintedPdf, Printing};
 pub use patches::Patches;
+pub use photo_marks::{
+    MARKS_SUFFIX, MOST_MARK_TEXT, MOST_MARKS, MarkColour, MarkKind, PhotoMark, Which, draw_marks,
+    keep_marks, marked_picture, marks_file, photo_marks, save_marked,
+};
 pub use photos::{
     LARGEST_PHOTO, LONGEST_PHOTO_PICTURE, PhotoFacts, keep_photo, photo_facts, photo_folder,
     photo_picture,

@@ -49,6 +49,7 @@ mod other_formats;
 mod overlay_and_location;
 mod overviews;
 mod packing;
+mod photo_marks;
 mod photos;
 mod pixels;
 mod point_tables;
