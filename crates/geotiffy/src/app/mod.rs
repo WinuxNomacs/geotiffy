@@ -45,6 +45,7 @@ mod new_layer;
 mod on_pixels;
 mod open_dialog;
 mod overlay;
+mod packing;
 mod panels;
 mod polygon_choice;
 mod projects;
@@ -413,6 +414,7 @@ struct App {
     styling: Styling,
     exporting: Exporting,
     map_tiles: map_tiles::MapTiles,
+    packing: packing::Packing,
     analysing: Analysing,
     /// The jobs of the panel "Job".
     guide: guide::Guide,
@@ -536,7 +538,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 14;
+const PANELS: usize = 15;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -553,6 +555,7 @@ const DECORATIONS: usize = 10;
 const JOB: usize = 11;
 const MAP_TILES: usize = 12;
 const FINDINGS: usize = 13;
+const PACK: usize = 14;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -703,6 +706,7 @@ impl App {
                 Panel::closed("Job"),
                 Panel::closed("Map tiles"),
                 Panel::closed_left("Findings"),
+                Panel::closed("Pack to share"),
             ],
             panels_open: [false; PANELS],
             focus: keyboard::Focus::default(),
@@ -710,6 +714,7 @@ impl App {
             styling: Styling::default(),
             exporting: Exporting::new(),
             map_tiles: map_tiles::MapTiles::default(),
+            packing: packing::Packing::default(),
             analysing: Analysing::new(),
             guide: guide::Guide::new(),
             starting: None,
@@ -819,6 +824,9 @@ impl App {
         if !self.panels_open[MAP_TILES] {
             self.map_tiles.rest();
         }
+        if !self.panels_open[PACK] {
+            self.packing.rest();
+        }
         if !self.panels_open[FINDINGS] {
             self.findings.stop_placing();
         }
@@ -904,6 +912,7 @@ impl App {
             self.act(action, &context, frame);
         }
         self.ask_for_map_tiles(&context, frame);
+        self.ask_for_pack(&context, frame);
         if context.input(|input| input.modifiers.command && input.key_pressed(Key::O)) {
             self.ask_for_files(&context, frame);
         }
@@ -1075,6 +1084,7 @@ impl App {
             WHOLE_MAP => return self.show_whole_map(ui),
             DECORATIONS => return self.show_decorations(ui),
             MAP_TILES => return self.show_map_tiles(ui),
+            PACK => return self.show_packing(ui),
             FINDINGS => {
                 let crs = self.shown_crs().cloned();
                 let has_map = self.here.view.is_some() || self.here.scene.is_some();
@@ -1291,6 +1301,7 @@ impl App {
         }
         self.basemaps.receive(context);
         self.receive_map_tiles();
+        self.receive_pack();
         self.receive_moved(context);
         self.receive_reloaded(context);
         self.receive_live(context);
@@ -3606,6 +3617,7 @@ impl App {
         self.analysing.stop();
         self.guide.stop();
         self.map_tiles.stop();
+        self.packing.stop();
         self.editing.close();
         self.reader.stop(Duration::from_secs(3));
         for saving in self
@@ -3635,6 +3647,7 @@ impl App {
             build.job.wait(Duration::from_secs(5));
         }
         self.map_tiles.close();
+        self.packing.close();
         // One that still asks where to write has nothing to delete.
         for maker in Maker::ALL {
             if let Some(writing) = self.making(maker).writing.take()

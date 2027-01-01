@@ -175,6 +175,13 @@ impl Listing {
         }))
     }
 
+    /// The title of the report and what a printed page of it holds, as the section "Report" has them. `None` without a file of
+    /// findings.
+    pub fn report_asked(&self) -> Option<(String, PerPage)> {
+        self.kept.as_ref()?;
+        Some((self.report_title.clone(), self.per_page))
+    }
+
     /// Whether the next click on the map is for it.
     pub fn takes_click(&self) -> bool {
         self.placing.is_some() && self.kept.is_some() && !self.photos.is_busy()
