@@ -28,6 +28,7 @@ use super::selection::is_same_file;
 use super::shaping::{self, FeatureLayer, Shaping};
 use super::sizes::{self, length_text, metres_of};
 use super::sources::{Candidate, Pick, Source, conversion};
+use super::standing::Standing;
 use super::styling::band_name;
 use super::summing::{self, Subject, Summing};
 use super::surveying::Surveying;
@@ -468,6 +469,8 @@ pub struct Analysing {
     pub flowing: Flowing,
     pub surveying: Surveying,
     pub clearing: Clearing,
+    /// Of the job "Find standing water", which is no tool of the panel.
+    pub standing: Standing,
     /// How often models of the sea have been downloaded, and whether that is going on.
     pub downloads: (u64, bool),
     pub computing: Computing,
@@ -510,6 +513,7 @@ impl Analysing {
             flowing: Flowing::new(),
             surveying: Surveying::new(),
             clearing: Clearing::default(),
+            standing: Standing::default(),
             downloads: (0, false),
             computing: Computing::new(),
             interpolating: Interpolating::new(),
@@ -724,6 +728,7 @@ impl Analysing {
         self.flowing.forget(layer);
         self.surveying.forget(layer);
         self.clearing.forget(layer);
+        self.standing.forget(layer);
         self.shaping.forget(layer);
     }
 
@@ -734,6 +739,7 @@ impl Analysing {
         self.flowing.stop();
         self.surveying.stop();
         self.clearing.stop();
+        self.standing.stop();
         self.computing.making.stop();
         self.shaping.stop();
     }
@@ -747,6 +753,7 @@ impl Analysing {
             && self.flowing.is_idle()
             && self.surveying.is_idle()
             && self.clearing.is_idle()
+            && self.standing.is_idle()
             && self.is_answered()
             && self.computing.making.is_idle()
             && self.pixeling.is_idle()

@@ -194,6 +194,9 @@ impl App {
                 let show = self.analysing.viewing.show;
                 looked.drawn(show).picture.draw(&painter, window, view);
             }
+            if let Some(found) = self.standing_shown() {
+                found.draw_picture(&painter, window, view);
+            }
             if let Some(found) = self.flow_shown() {
                 found.draw_picture(&painter, window, view);
             }
@@ -317,7 +320,18 @@ impl App {
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
         {
-            self.identify(place, scale, context);
+            match self
+                .standing_shown()
+                .and_then(|it| it.pond_at(place, scale))
+            {
+                Some(pond) => {
+                    self.analysing.standing.chosen = Some(pond);
+                    self.identified = None;
+                    // The panel was drawn before this.
+                    context.request_repaint();
+                }
+                None => self.identify(place, scale, context),
+            }
         } else {
             self.use_escape(context, has_keys);
         }
@@ -383,6 +397,9 @@ impl App {
         }
         if let Some(found) = self.flow_shown() {
             found.draw(&painter, window, placing);
+        }
+        if let Some(found) = self.standing_shown() {
+            found.draw(&painter, window, placing, self.analysing.standing.chosen);
         }
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
@@ -591,6 +608,12 @@ impl App {
     pub(super) fn flow_shown(&self) -> Option<&super::flowing::Found> {
         let found = self.analysing.flowing.found()?;
         (self.is_analysing() && self.analysing.asks_flow()).then_some(&**found)
+    }
+
+    /// Where water stands, while the job that finds it is open.
+    pub(super) fn standing_shown(&self) -> Option<&super::standing::Found> {
+        let found = self.analysing.standing.found()?;
+        (self.panels_open[super::JOB] && self.guide.is_water()).then_some(&**found)
     }
 
     /// The points that a surface is checked against, while the tool for it is in use.

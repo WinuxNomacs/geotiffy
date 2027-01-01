@@ -12,6 +12,9 @@ const MILE: f64 = 5280.0 * FOOT;
 const ACRE: f64 = 43_560.0 * SQUARE_FOOT;
 const SQUARE_MILE: f64 = MILE * MILE;
 const CUBIC_YARD: f64 = 27.0 * FOOT * FOOT * FOOT;
+const INCH: f64 = FOOT / 12.0;
+/// The US liquid gallon, 231 cubic inches.
+const GALLON: f64 = 231.0 * INCH * INCH * INCH;
 /// 2000 pounds, in tonnes.
 const US_TON: f64 = 0.907_184_74;
 
@@ -119,6 +122,29 @@ impl Measures {
         }
     }
 
+    /// Of standing water.
+    pub fn depth(self) -> Unit {
+        match self {
+            Measures::Metric => unit("cm", 0.01),
+            Measures::Us => unit("in", INCH),
+        }
+    }
+
+    pub fn rain(self) -> Unit {
+        match self {
+            Measures::Metric => unit("mm", 0.001),
+            Measures::Us => unit("in", INCH),
+        }
+    }
+
+    /// Of so little water as stands in a pond.
+    pub fn water(self) -> Unit {
+        match self {
+            Measures::Metric => unit("L", 0.001),
+            Measures::Us => unit("gal", GALLON),
+        }
+    }
+
     pub fn weight(self) -> Unit {
         match self {
             Measures::Metric => unit("t", 1.0),
@@ -209,6 +235,9 @@ mod tests {
             (us.volume(), 0.764_554_857_984),
             (us.land(), 4_046.856_422_4),
             (us.weight(), 0.907_184_74),
+            (us.depth(), 0.0254),
+            (us.rain(), 0.0254),
+            (us.water(), 0.003_785_411_784),
             (us.suiting_length(5000.0), 1_609.344),
             (us.suiting_area(1e8), 2_589_988.110_336),
             // 1.5 tons of gravel in a cubic yard are 1.78 tonnes in a cubic metre.

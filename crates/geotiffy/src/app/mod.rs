@@ -59,6 +59,7 @@ mod shaping;
 mod shutdown;
 mod sizes;
 mod sources;
+mod standing;
 mod status;
 mod styling;
 mod summing;
@@ -3439,6 +3440,7 @@ impl App {
         }
         self.reloading.clear();
         self.shown.clear();
+        self.analysing.standing.close();
         self.guide.delete_files();
         // Nothing of these writes, so there is nothing to wait for.
         self.give_up_vector();

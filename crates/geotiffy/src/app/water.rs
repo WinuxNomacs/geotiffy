@@ -22,7 +22,7 @@ const SURFACE: usize = 256;
 /// How much the water hides of what lies below it: on the map, and in 3D.
 const ON_MAP: u8 = 190;
 const IN_3D: u8 = 150;
-const SHORE: Color32 = Color32::from_rgb(5, 25, 90);
+pub const SHORE: Color32 = Color32::from_rgb(5, 25, 90);
 /// Water smaller than this in the window, in points, gets a ring around it, or nobody would find it.
 const EASY_TO_SEE: f32 = 16.0;
 /// The most lines that the shore is drawn of. That of water in very many small pieces is painted into the picture.
@@ -169,7 +169,11 @@ fn draw(water: &Water, map: Option<&Crs>) -> Result<Option<Drawn>, String> {
             }
         });
     let picture = Overlay::new("water", &grid(&fine), pixels.collect(), map)?;
-    let surface = surface(&coarse, water.level, deepest, map)?;
+    let cells = grid(&coarse);
+    let wet = (coarse.depths.iter().enumerate())
+        .filter(|(_, depth)| !depth.is_nan())
+        .map(|(index, &depth)| (index, water.level, blue(f64::from(depth), deepest)));
+    let surface = surface(&cells, &cells.corners_on_map(map)?, wet);
     Ok(Some(Drawn {
         picture,
         shore,
@@ -200,7 +204,7 @@ fn is_at_shore(wet: &[bool], width: usize, index: usize) -> bool {
 }
 
 /// Light where the water is shallow, dark where it is deep, and blue everywhere, so that it stands out from grey and pale maps.
-fn blue(depth: f64, deepest: f64) -> [u8; 3] {
+pub fn blue(depth: f64, deepest: f64) -> [u8; 3] {
     let share = match deepest > 0.0 {
         true => (depth / deepest).clamp(0.0, 1.0),
         false => 0.0,
@@ -212,21 +216,20 @@ fn blue(depth: f64, deepest: f64) -> [u8; 3] {
     })
 }
 
-/// A flat surface at the level of the water over the cells where it stands, which lets what lies below show through.
-fn surface(
-    depths: &DepthGrid,
-    level: f64,
-    deepest: f64,
-    map: Option<&Crs>,
-) -> Result<Shapes3d, String> {
-    let width = depths.width;
-    let places = grid(depths).corners_on_map(map)?;
+/// A flat piece over each cell where water stands, which lets what lies below show through. `wet` are these cells of `grid`, whose
+/// corners lie at `places` on the map, with the level of the water and its colour.
+pub fn surface(
+    grid: &Grid,
+    places: &[Option<(f64, f64)>],
+    wet: impl Iterator<Item = (usize, f64, [u8; 3])>,
+) -> Shapes3d {
+    let width = grid.width;
     let origin = places.iter().flatten().next().copied().unwrap_or_default();
     let mut triangles = Vec::new();
-    for (index, &depth) in depths.depths.iter().enumerate() {
-        if depth.is_nan() {
-            continue;
-        }
+    let mut heights: Option<(f64, f64)> = None;
+    for (index, level, [red, green, blue]) in wet {
+        let (lowest, highest) = heights.unwrap_or((level, level));
+        heights = Some((lowest.min(level), highest.max(level)));
         let (column, row) = (index % width, index / width);
         let at = |column: usize, row: usize| places[row * (width + 1) + column];
         let square = [
@@ -238,7 +241,6 @@ fn surface(
         let Some(square) = square.into_iter().collect::<Option<Vec<_>>>() else {
             continue;
         };
-        let [red, green, blue] = blue(f64::from(depth), deepest);
         let corner = |(x, y): (f64, f64)| Corner3d {
             at: [(x - origin.0) as f32, (y - origin.1) as f32, level as f32],
             colour: [red, green, blue, IN_3D],
@@ -247,7 +249,7 @@ fn surface(
             triangles.push(corner(square[index]));
         }
     }
-    Ok(Shapes3d {
+    Shapes3d {
         origin,
         triangles,
         opaque: 0,
@@ -256,6 +258,6 @@ fn surface(
         shape: PointShape::default(),
         lifted: Vec::new(),
         anchors: Vec::new(),
-        heights: Some((level, level)),
-    })
+        heights,
+    }
 }

@@ -7,6 +7,7 @@ mod ground;
 mod page;
 mod stockpiles;
 mod surveys;
+mod water;
 
 use std::path::{Path, PathBuf};
 
@@ -28,11 +29,13 @@ use page::ToPrint;
 pub use page::{OnMap, file_name};
 use stockpiles::Stockpiles;
 use surveys::TwoSurveys;
+use water::ForWater;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SurveyJob {
     Accuracy,
     Stockpiles,
+    Water,
     Surveys,
     Ground,
     Cad,
@@ -40,9 +43,10 @@ pub enum SurveyJob {
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 6] = [
+    pub const ALL: [SurveyJob; 7] = [
         SurveyJob::Accuracy,
         SurveyJob::Stockpiles,
+        SurveyJob::Water,
         SurveyJob::Surveys,
         SurveyJob::Ground,
         SurveyJob::Cad,
@@ -53,6 +57,7 @@ impl SurveyJob {
         match self {
             SurveyJob::Accuracy => "Check accuracy",
             SurveyJob::Stockpiles => "Measure stockpiles",
+            SurveyJob::Water => "Find standing water",
             SurveyJob::Surveys => "Compare two surveys",
             SurveyJob::Ground => "Clean to bare ground",
             SurveyJob::Cad => "Contours and sections for CAD",
@@ -70,6 +75,9 @@ impl SurveyJob {
             }
             SurveyJob::Stockpiles => {
                 "How much is in each pile, in cubic metres and tonnes, with a report to hand over"
+            }
+            SurveyJob::Water => {
+                "Where rain stands on a site and on its roofs, how deep, and what holds it there"
             }
             SurveyJob::Ground => {
                 "The ground without the buildings, trees and machines on it, from the surface of a flight"
@@ -101,6 +109,7 @@ pub struct Guide {
     steps: Steps,
     accuracy: Accuracy,
     stockpiles: Stockpiles,
+    water: ForWater,
     surveys: TwoSurveys,
     ground: CleanGround,
     cad: ForCad,
@@ -114,6 +123,7 @@ impl Guide {
             steps: Steps::default(),
             accuracy: Accuracy::default(),
             stockpiles: Stockpiles::default(),
+            water: ForWater::default(),
             surveys: TwoSurveys::default(),
             ground: CleanGround::default(),
             cad: ForCad::default(),
@@ -141,6 +151,7 @@ impl Guide {
         let is_answer = match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.opened(layer, is_raster),
             Some(SurveyJob::Stockpiles) => self.stockpiles.opened(layer, is_raster),
+            Some(SurveyJob::Water) => self.water.opened(layer, is_raster),
             Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
             Some(SurveyJob::Ground) => self.ground.opened(layer, is_raster),
             Some(SurveyJob::Cad) => self.cad.opened(layer, is_raster),
@@ -225,6 +236,11 @@ impl Guide {
         self.job == Some(SurveyJob::Page)
     }
 
+    /// Whether the job at hand shows where water stands, on the map too.
+    pub fn is_water(&self) -> bool {
+        self.job == Some(SurveyJob::Water)
+    }
+
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
         self.surveys.is_idle()
@@ -236,6 +252,7 @@ impl Guide {
         match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.asks_for_file = true,
             Some(SurveyJob::Stockpiles) => self.stockpiles.asks_for_file = true,
+            Some(SurveyJob::Water) => self.water.asks_for_file = true,
             Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
             Some(SurveyJob::Ground) => self.ground.asks_for_file = true,
             Some(SurveyJob::Cad) => self.cad.asks_for_file = true,
@@ -273,6 +290,7 @@ impl Guide {
             Some(SurveyJob::Stockpiles) => {
                 (self.stockpiles).show(ui, steps, analysing, around, actions);
             }
+            Some(SurveyJob::Water) => self.water.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Surveys) => self.surveys.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Ground) => {
                 let tools = (analysing, &*editing);

@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is planned below, with the user's two decisions, and not begun.
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is begun on the branch `standing-water-4`: steps (a) to (c) are built and tested (the picture in the core, the job with the ponds on the map and in its list, the two sliders). Next are (d) and (e).
 
 **Decided by the user (2026-12-31)**
 
@@ -2035,7 +2035,7 @@ What the user does, in the panel "Job", under "Find standing water":
    - **On the map:** the water in blues by its depth, on one scale for all ponds, so that the dark ones are the deep ones. The largest have their number and depth, the others when they are chosen. Hatched where
      the ground was not seen.
    - **In 3D:** the same water, each pond flat at its own level.
-   - **"Rain:"** a slider whose right end is "Every low spot full", where it starts. Left of that it has an amount, from 0 to 100 mm or 4 inches, with half of its way for the first 25 mm or inch, where most of the change is.
+   - **"Rain:"** a slider whose right end is "Every low spot full", where it starts. Left of that it has an amount, from 0 to 100 mm or 4 inches, in round stops, with more than half of them for the first 25 mm or inch, where most of the change is.
      An amount can also be typed. Beside it stands "All at once: this says nothing about how long it takes".
    - **"Soaks into soft ground:"** 0 to 100 %, there once an amount of rain is set, and called "your own estimate". It takes a picture in colour that lies over the surface, and says which. "Show soft ground" puts it on the map in green, and the brush
      paints "Soft" or "Paved".

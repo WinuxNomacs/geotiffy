@@ -1,0 +1,303 @@
+//! The job "Find standing water": the ponds on the map and in the list, for any rain.
+
+use super::analysing::use_tool;
+use super::guide::{choose_units, open_step};
+use super::*;
+use geotiffy_core::PondPlace;
+
+const SIZE: (usize, usize) = (500, 400);
+const PIXEL: f64 = 0.1;
+/// Dishes in ground that rises to the east: their middles in pixels, and how wide and deep they are in metres.
+const LARGE: (usize, usize, f64, f64) = (120, 280, 2.0, 0.2);
+const SMALL: (usize, usize, f64, f64) = (320, 300, 1.5, 0.12);
+/// At the edge of the survey, where little is known about the ground.
+const AT_EDGE: (usize, usize, f64, f64) = (10, 180, 1.2, 0.3);
+/// A building with a rim around its flat roof.
+const ROOF: (usize, usize) = (310, 110);
+const DRY: (usize, usize) = (220, 220);
+
+pub(super) fn write_site(path: &Path) {
+    test_files::write_surface(path, SIZE, PIXEL, |x, y| {
+        let dish = |(column, row, wide, deep): (usize, usize, f64, f64)| {
+            let away = (x as f64 - column as f64).hypot(y as f64 - row as f64) * PIXEL;
+            deep * (1.0 - away / wide).max(0.0)
+        };
+        let is_in =
+            |rim: usize| (250 + rim..370 - rim).contains(&x) && (60 + rim..160 - rim).contains(&y);
+        let building = match (is_in(0), is_in(4)) {
+            (true, true) => 4.0,
+            (true, false) => 4.3,
+            _ => 0.0,
+        };
+        let dishes = dish(LARGE) + dish(SMALL) + dish(AT_EDGE);
+        (20.0 + 0.001 * x as f64 + building - dishes) as f32
+    });
+}
+
+/// A picture of the site, of which the western part is grass.
+fn write_picture(path: &Path) {
+    let (west, north) = test_files::GROUND_CORNER;
+    let transform = [west, PIXEL, 0.0, north, 0.0, -PIXEL];
+    test_files::write_rgba(path, SIZE, transform, 32631, |x, _| match x < 240 {
+        true => [60, 110, 40, 255],
+        false => [150, 150, 145, 255],
+    });
+}
+
+pub(super) fn find(window: &mut Window) {
+    from_menu(window, "Jobs", "Find standing water");
+    window.run_steps(4);
+    click(window, "Find the ponds");
+    wait(window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+}
+
+/// The site with its ponds found.
+pub(super) fn ponds_of_site() -> (TempDir, Window) {
+    let (folder, path) = file(write_site);
+    let mut window = open(&[&path]);
+    find(&mut window);
+    (folder, window)
+}
+
+pub(super) fn type_rain(window: &mut Window, amount: &str) {
+    // The slider of rain begins at its end.
+    if window.query_by_label("Amount:").is_none() {
+        window
+            .get_by_role_and_label(egui::Role::Slider, "Rain:")
+            .focus();
+        window.step();
+        window.key_press(Key::ArrowLeft);
+        wait(window, "the first rain", is_quiet);
+    }
+    type_number(window, "Amount:", amount);
+}
+
+pub(super) fn found(window: &mut Window) -> std::rc::Rc<crate::app::standing::Found> {
+    app(window).analysing.standing.found().unwrap().clone()
+}
+
+/// Where a pixel of the site is seen, from the middle of the map.
+pub(super) fn on_map(window: &mut Window, (x, y): (usize, usize)) -> egui::Vec2 {
+    window.run_steps(30);
+    let app = app(window);
+    let (west, north) = test_files::GROUND_CORNER;
+    let place = (
+        west + (x as f64 + 0.5) * PIXEL,
+        north - (y as f64 + 0.5) * PIXEL,
+    );
+    let canvas = app.here.canvas;
+    app.here.view.unwrap().to_window(canvas, place) - canvas.center()
+}
+
+pub(super) fn click_site(window: &mut Window, pixel: (usize, usize)) {
+    let place = on_map(window, pixel);
+    click_map(window, place.x, place.y);
+    window.run_steps(4);
+    wait(window, "the click", is_quiet);
+}
+
+/// The place in the list of the pond at a pixel of the site.
+fn pond(window: &mut Window, (x, y): (usize, usize)) -> usize {
+    let (west, north) = test_files::GROUND_CORNER;
+    let middle = (west + x as f64 * PIXEL, north - y as f64 * PIXEL);
+    let is_it = |pond: &geotiffy_core::Pond| {
+        (pond.deepest.0 - middle.0).hypot(pond.deepest.1 - middle.1) < 0.5
+    };
+    found(window).ponds.iter().position(is_it).unwrap()
+}
+
+fn chosen(window: &mut Window) -> Option<usize> {
+    app(window).analysing.standing.chosen
+}
+
+#[test]
+fn a_job_finds_the_ponds_of_a_site_in_groups_with_those_that_nobody_has_seen_last() {
+    let (_folder, mut window) = ponds_of_site();
+    assert_eq!(open_step(&window), 2);
+    let found = found(&mut window);
+    assert_eq!(found.ponds.len(), 4);
+    let [large, small, at_edge] =
+        [LARGE, SMALL, AT_EDGE].map(|(x, y, ..)| pond(&mut window, (x, y)));
+    // That at the edge holds more than the small one, and still comes after it.
+    assert!(at_edge < small, "{at_edge} and {small}");
+    assert_eq!(found.group(PondPlace::Ground), [large, small, at_edge]);
+    assert!(found.is_mostly_unseen(at_edge) && !found.is_mostly_unseen(small));
+    assert_eq!(found.group(PondPlace::Roof), [0]);
+    window.get_by_label("On the ground (3)");
+    window.get_by_label("On a roof (1)");
+    window.get_by_label("mostly not seen");
+    window.get_by_label_contains("4 places hold water: ");
+    window.get_by_label("Every low spot full");
+    // As one reads it: the water of the dish ends at its lower side.
+    let depth = found.depth_text(Measures::Metric, large);
+    let wanted = geotiffy_core::Measures::Metric.depth();
+    let centimetres = wanted.of(found.ponds[large].depth);
+    assert!((15.0..20.0).contains(&centimetres), "{centimetres}");
+    assert_eq!(depth, format!("{centimetres:.1} cm"));
+    window.get_by_label(&depth);
+}
+
+#[test]
+fn a_click_on_water_chooses_its_pond_and_one_beside_it_says_what_is_there() {
+    let (_folder, mut window) = ponds_of_site();
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    click_site(&mut window, (SMALL.0, SMALL.1));
+    assert_eq!(chosen(&mut window), Some(small));
+    assert!(app(&mut window).identified.is_none());
+    let depth = found(&mut window).depth_text(Measures::Metric, small);
+    window.get_by_label(&format!("Pond {}: {depth} deep", small + 1));
+    window.get_by_label_contains("Held by: Ground that rises gently");
+
+    click_site(&mut window, DRY);
+    assert_eq!(chosen(&mut window), Some(small));
+    assert!(app(&mut window).identified.is_some());
+
+    // The list takes the map to a pond.
+    click(&mut window, "Pond 1");
+    window.run_steps(30);
+    assert_eq!(chosen(&mut window), Some(0));
+    let roof = on_map(&mut window, ROOF);
+    assert!(roof.length() < 15.0, "{roof:?}");
+
+    // Another job has no ponds on the map.
+    from_menu(&mut window, "Jobs", "Measure stockpiles");
+    window.run_steps(4);
+    assert!(app(&mut window).standing_shown().is_none());
+}
+
+#[test]
+fn rain_fills_the_ponds_in_part_and_every_drop_of_it_is_told() {
+    let (_folder, mut window) = ponds_of_site();
+    let large = pond(&mut window, (LARGE.0, LARGE.1));
+    let full = found(&mut window);
+    type_rain(&mut window, "3");
+    let wetted = found(&mut window);
+    assert_eq!(wetted.asked.rain.unwrap().depth, 0.003);
+    let (now, most) = (wetted.now(large), full.now(large));
+    assert!(now.share > 0.0 && now.share < 1.0, "{now:?}");
+    assert!(now.depth < most.depth && now.area < most.area);
+    // 3 mm on 50 by 40 m are 6 m³, a little more on the ground than on the map.
+    let after = wetted.after.as_ref().unwrap();
+    assert!((after.fell - 6.0).abs() < 0.02, "{}", after.fell);
+    let all = after.stands + after.elsewhere + after.soaked + after.left;
+    assert!((all - after.fell).abs() < 1e-6);
+    window.get_by_label("Fell");
+    window.get_by_label("Ran off");
+    assert!(window.query_by_label("Soaked in").is_none());
+    window.get_by_label_contains("open a picture of the site in colour");
+    let wet = |found: &crate::app::standing::Found| found.area_of(large).unwrap();
+    assert!(wet(&wetted).east - wet(&wetted).west < wet(&full).east - wet(&full).west);
+
+    click(&mut window, "Fill every low spot");
+    wait(&mut window, "every low spot", is_quiet);
+    assert_eq!(found(&mut window).now(large), most);
+    assert!(window.query_by_label("Fell").is_none());
+}
+
+#[test]
+fn rain_soaks_into_what_is_green_in_the_picture_of_the_site() {
+    let (folder, path) = file(write_site);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    let mut window = open(&[&path, &picture]);
+    find(&mut window);
+    type_rain(&mut window, "10");
+    window.get_by_label("All of it runs off, as on paving or on wet ground.");
+    assert_eq!(found(&mut window).after.as_ref().unwrap().soaked, 0.0);
+    type_number(&mut window, "Soaks into soft ground:", "50");
+    let after = found(&mut window);
+    let after = after.after.as_ref().unwrap();
+    // Half of 10 mm on 24 by 40 m.
+    assert!((after.soaked - 4.8).abs() < 0.05, "{}", after.soaked);
+    window.get_by_label("Soaked in");
+
+    // Without the picture nobody knows where the ground is soft.
+    let layer = app(&mut window).map.layers()[0].id();
+    app(&mut window).remove(layer);
+    window.run_steps(4);
+    wait(&mut window, "the ponds without the picture", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    assert_eq!(found(&mut window).after.as_ref().unwrap().soaked, 0.0);
+}
+
+#[test]
+fn ponds_smaller_than_what_is_typed_are_left_out_and_words_are_refused() {
+    let (_folder, mut window) = ponds_of_site();
+    write_in(&mut window, "Hide less deep than", "14");
+    let found = found(&mut window);
+    assert_eq!((found.ponds.len(), found.smaller), (3, 1));
+    window.get_by_label("1 smaller hollow is left out.");
+    write_in(&mut window, "Hide less area than", "much");
+    window.get_by_label("Type a depth and an area of 0 or more.");
+}
+
+#[test]
+fn finding_ponds_can_be_stopped_and_gone_on_with() {
+    let (_folder, path) = file(write_site);
+    let mut window = open(&[&path]);
+    app(&mut window).analysing.standing.is_held = true;
+    from_menu(&mut window, "Jobs", "Find standing water");
+    window.run_steps(4);
+    click(&mut window, "Find the ponds");
+    wait(&mut window, "the work", |app| {
+        app.analysing.standing.progress().is_some()
+    });
+    thread::sleep(Duration::from_millis(350));
+    window.step();
+    window.get_by_label("Finding where water stands.");
+    click(&mut window, "Stop");
+    wait(&mut window, "the end of it", is_quiet);
+    window.get_by_label("Stopped.");
+    assert!(app(&mut window).analysing.standing.found().is_none());
+    app(&mut window).analysing.standing.is_held = false;
+    click(&mut window, "Go on finding");
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+}
+
+#[test]
+fn ponds_go_with_their_surface_and_another_asks_again() {
+    let (folder, mut window) = ponds_of_site();
+    let other = folder.path().join("other.tif");
+    test_files::write_surface(&other, SIZE, PIXEL, |x, _| 20.0 + 0.001 * x as f32);
+    app(&mut window).waiting.push_back(other);
+    wait(&mut window, "the other surface", is_quiet);
+    // It stays with the one that it began with.
+    assert_eq!(open_step(&window), 2);
+    assert_eq!(found(&mut window).ponds.len(), 4);
+    let site = app(&mut window).map.layers()[1].id();
+    app(&mut window).remove(site);
+    window.run_steps(4);
+    assert!(app(&mut window).analysing.standing.found().is_none());
+    assert_eq!(open_step(&window), 1);
+    click(&mut window, "Find the ponds");
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    window.get_by_label("No place holds water");
+}
+
+#[test]
+fn ponds_are_shown_in_the_units_chosen() {
+    let (_folder, mut window) = ponds_of_site();
+    choose_units(&mut window, "United States");
+    wait(&mut window, "the units", is_quiet);
+    let large = pond(&mut window, (LARGE.0, LARGE.1));
+    let inches = found(&mut window).ponds[large].depth / 0.0254;
+    window.get_by_label(&format!("{inches:.1} in"));
+    type_rain(&mut window, "1");
+    let depth = found(&mut window).asked.rain.unwrap().depth;
+    assert!((depth - 0.0254).abs() < 1e-9, "{depth}");
+}
+
+#[test]
+fn another_tool_has_no_ponds_on_the_map() {
+    let (_folder, mut window) = ponds_of_site();
+    assert!(app(&mut window).standing_shown().is_some());
+    use_tool(&mut window, "map", "Fill with water");
+    assert!(app(&mut window).standing_shown().is_none());
+}

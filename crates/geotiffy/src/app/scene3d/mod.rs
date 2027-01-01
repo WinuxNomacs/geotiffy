@@ -901,6 +901,7 @@ impl App {
         let show = self.analysing.viewing.show;
         let water = (self.water_shown())
             .and_then(|filled| Some(filled.drawn.as_ref()?.surface.clone()))
+            .or_else(|| Some(self.standing_shown()?.surface.clone()))
             .or_else(|| Some(self.viewshed_shown()?.drawn(show).surface.clone()));
         let Some(scene) = &mut self.here.scene else {
             return;
