@@ -2259,7 +2259,12 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    mypy clean. Each new test was seen failing at the assertion its break aims at. The real window on Windows (`findings.ps1 -Photos`, with the photos of `make_photos.py`): both photos offered with
    their distances, marks with wedges on the map, "Added 2 photos, 1 of them as new findings.", the copies beside the file, and the photo large; exit code 0x0. Not tried: WSL and macOS, and a real phone's photo.
    Not built here, and for the later parts: photos in the report and the pack lose their hidden place (parts 4 and 5); drawing and blurring (part 6).
-4. The report with its pages, and the CSV.
+4. **In work on the branch `findings-4` (2027-01-01):** the report with its pages, and the CSV. The pages follow my reading of the user's answer, told three times and not corrected; the user
+   said "continue" (2027-01-01): the summary, the map and the list come first, then "On each page:" one finding, two, or as many as fit; a finding can begin a page; none is cut in two.
+   Built: the engine (`crates/core/src/findings_report.rs`, tests in `tests/findings_report.rs`; `report.rs` has photos, new pages, blocks kept together and two columns), and the command
+   (`--report`, `--report-title`, `--per-page`, `--under`, `--csv`). Photos go in as pixels alone (no place, no camera), and a CSV cell that looks like a formula is text.
+   Seen printed to PDF by headless Edge, on Letter paper with made-up findings and photos: 8 pages for one on a page (3 of summary, map and list, then 5), 6 for two, 6 for as many as fit; nothing cut.
+   Next: Python, the window ("Save the report", "On each page:", "Save as CSV"), documents, the full runs.
 5. "Pack to share".
 6. Drawing on photos and blurring by hand.
 7. Documents, and the real window (`check-window`).
