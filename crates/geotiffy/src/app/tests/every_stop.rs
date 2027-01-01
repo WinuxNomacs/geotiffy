@@ -192,6 +192,23 @@ fn tab_reaches_everything_about_standing_water() {
 }
 
 #[test]
+fn tab_reaches_the_brushes_for_trees_and_buildings() {
+    let (_folder, mut window) = super::standing::ponds_of_site();
+    super::standing::take_brush(&mut window, "Correct trees and buildings");
+    let stops = go_around(&mut window);
+    for name in [
+        "Water can leave here",
+        "Correct trees and buildings",
+        "Paint Building",
+        "Paint Tree",
+        "Paint Ground",
+        "Width of the brush:",
+    ] {
+        assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
+    }
+}
+
+#[test]
 fn tab_reaches_every_answer_to_whether_tiles_become_one_layer() {
     let (_folder, mut window) = super::tile_folders::question();
     let stops = go_around(&mut window);

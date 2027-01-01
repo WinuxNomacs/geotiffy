@@ -99,6 +99,8 @@ pub enum Action {
     Write(Maker),
     /// Writes the marks that the job "Clean to bare ground" describes, to a file that is only kept until the window closes.
     FindNotGround,
+    /// Adds marks that a job has written for the user to correct.
+    OpenMarks(std::path::PathBuf, Box<geotiffy_core::Style>),
     SetVisible(LayerId, bool),
     /// Adds a layer to the map that is worked out from others while it is drawn, with its name and the style that suits it.
     AddLive(Box<LiveOf>, String, Option<Box<Style>>),

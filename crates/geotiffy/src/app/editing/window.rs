@@ -426,14 +426,12 @@ impl App {
             Leaving::Close | Leaving::New | Leaving::OpenProject => true,
         };
         // The marks of a job go with the window. The job says so.
-        let marks = self.guide.marks().filter(|_| {
-            matches!(
-                leaving,
-                Leaving::Close | Leaving::New | Leaving::OpenProject
-            )
-        });
+        let goes_with_window = matches!(
+            leaving,
+            Leaving::Close | Leaving::New | Leaving::OpenProject
+        );
         (layers.filter(is_meant))
-            .filter(|layer| Some(*layer) != marks)
+            .filter(|layer| !(goes_with_window && self.guide.is_marks(*layer)))
             .filter(|layer| self.editing.is_at_risk(*layer) || self.features_at_risk(*layer))
             .collect()
     }

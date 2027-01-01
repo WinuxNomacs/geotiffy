@@ -1,6 +1,7 @@
 //! Where water stands after rain: the surface that rain runs over, which is that of a survey without its trees and with its
 //! buildings, and every hollow of it once full.
 
+use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,7 @@ use crate::error::{Error, Result};
 use crate::flow::{FlowField, Least, NEAR_BUILDING, Pond, Ponds, ROOF, Surroundings, UNSEEN};
 use crate::ground::{BUILDING_MARK, Cells, Disk, spread};
 use crate::job::OnProgress;
+use crate::new_file::NewFile;
 use crate::raster::{Raster, RasterInfo};
 use crate::relief::metres_of;
 use crate::task::{Task, compute};
@@ -19,6 +21,9 @@ use crate::{ConvertOptions, Named};
 
 /// How wide the cells are on which it is kept what stands around, in metres.
 const CELL: f64 = 0.25;
+/// How wide the cells of marks are where nothing was found, in metres, unless the pixels are larger.
+const MARKED: f64 = 0.1;
+const KINDS: &str = "kinds.tif";
 /// So near to the edge of a survey its heights are weak, in metres.
 const EDGE: f64 = 2.0;
 /// Water so near to a building stands against it, in metres.
@@ -126,7 +131,7 @@ impl RainSurface {
         let marks = match standing {
             Standing::Marked(marks) => marks,
             Standing::Found(filter) => {
-                let kinds = folder.path().join("kinds.tif");
+                let kinds = folder.path().join(KINDS);
                 let named = [Named {
                     name: "surface",
                     raster: surface,
@@ -176,6 +181,28 @@ impl RainSurface {
             cells,
             _folder: Some(folder),
         })
+    }
+
+    /// Writes the marks of the trees and buildings that were found, as [`Task::Standing`] makes them, so that they can be corrected
+    /// and given to [`RainSurface::new`]. Where none was found, all of it is marked as ground. Not for a surface that came with marks.
+    pub fn write_kinds(&self, result: &Path, overwrite: bool) -> Result<()> {
+        let write = || {
+            let new = NewFile::create(result, &[&self.info.path], overwrite)?;
+            let kinds = (self._folder.as_ref()).map(|folder| folder.path().join(KINDS));
+            match kinds {
+                Some(kinds) => {
+                    fs::copy(&kinds, new.path())
+                        .map_err(|error| Error::new(format!("cannot copy the marks: {error}")))?;
+                }
+                None => {
+                    let surface = self.open()?;
+                    let cells = Cells::at_most(&surface, MARKED)?;
+                    cells.write_marks(vec![0; cells.count()], &surface, new.path())?;
+                }
+            }
+            new.finish()
+        };
+        write().map_err(|error| error.context(format_args!("cannot write {}", result.display())))
     }
 
     /// The heights, to read them.

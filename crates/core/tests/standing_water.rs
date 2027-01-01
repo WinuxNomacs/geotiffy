@@ -739,3 +739,24 @@ fn rain_that_cannot_be_is_refused_and_the_work_can_be_stopped() {
         );
     }
 }
+
+#[test]
+fn the_trees_and_buildings_that_were_found_can_be_written_and_given_back() {
+    let (_folder, at) = folder();
+    let (file, kinds) = (at("yard.tif"), at("kinds.tif"));
+    yard::write(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let found = RainSurface::new(&surface, 1, FOUND, &mut go_on).unwrap();
+    found.write_kinds(&kinds, false).unwrap();
+    let error = found.write_kinds(&kinds, false).unwrap_err().to_string();
+    assert!(error.contains("kinds.tif"), "{error}");
+    let marks = Raster::open(&kinds).unwrap();
+    let marked = Standing::Marked(&marks);
+    let again = RainSurface::new(&surface, 1, Some(marked), &mut go_on).unwrap();
+    let ponds = |surface: &RainSurface| {
+        let water = surface.standing_water(&[], SmallPonds::default(), &mut go_on);
+        water.unwrap().ponds().to_vec()
+    };
+    assert_eq!(ponds(&found).len(), 2);
+    assert_eq!(ponds(&found), ponds(&again));
+}

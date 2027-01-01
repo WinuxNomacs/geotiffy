@@ -685,8 +685,8 @@ impl App {
                 shade: (queued.layer.shade).map(|(place, shade)| (Read::Place(place), shade)),
             });
         }
-        let marks = self.guide.marks();
-        for layer in (self.map.layers().iter()).filter(|it| Some(it.id()) != marks) {
+        let layers = self.map.layers().iter();
+        for layer in layers.filter(|it| !self.guide.is_marks(it.id())) {
             let Some((mut content, live)) = content(layer) else {
                 continue;
             };
@@ -1027,7 +1027,7 @@ impl App {
     /// What is made from the files of the map, as "Pages" are, lacks these edits. `None` when there are none.
     pub(super) fn lacking_edits(&self, what: &str) -> Option<String> {
         let edited: Vec<&str> = (self.map.layers().iter())
-            .filter(|layer| Some(layer.id()) != self.guide.marks())
+            .filter(|layer| !self.guide.is_marks(layer.id()))
             .filter(|layer| self.is_ahead_of_its_file(layer.id()))
             .map(|layer| layer.name.as_str())
             .collect();
@@ -1041,7 +1041,7 @@ impl App {
 
     fn saved_text(&self, file: &Path) -> String {
         let edited: Vec<&str> = (self.map.layers().iter())
-            .filter(|layer| Some(layer.id()) != self.guide.marks())
+            .filter(|layer| !self.guide.is_marks(layer.id()))
             .filter(|layer| {
                 self.editing.is_at_risk(layer.id()) || self.features_at_risk(layer.id())
             })

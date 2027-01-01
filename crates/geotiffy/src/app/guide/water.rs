@@ -4,6 +4,7 @@ use eframe::egui::{self, Ui};
 use geotiffy_core::{Holding, LayerId, Measure, Measures, PondPlace, Rain, SmallPonds};
 
 use super::super::analysing::Analysing;
+use super::super::editing::{Brush, Editor};
 use super::super::keyboard::{Following, in_row};
 use super::super::layers::{Action, note, warning};
 use super::super::making::Around;
@@ -13,6 +14,7 @@ use super::super::sources::{Candidate, Source};
 use super::super::standing::{Asked, DARKEST, Found, SoftFrom, Standing, depth_text, water_text};
 use super::super::styling::{choice, labelled};
 use super::ground::why_not;
+use super::pond_tools::PondTools;
 use super::{RASTER_HINT, Steps, choose_raster, chosen_or_only, open_button};
 
 const TITLES: [&str; 2] = ["The surface", "Where water stands"];
@@ -56,6 +58,7 @@ pub struct ForWater {
     picture: Option<LayerId>,
     least_depth: Typed,
     least_area: Typed,
+    pub tools: PondTools,
 }
 
 impl Default for ForWater {
@@ -69,6 +72,7 @@ impl Default for ForWater {
             picture: None,
             least_depth: Typed::default(),
             least_area: Typed::default(),
+            tools: PondTools::default(),
         }
     }
 }
@@ -128,14 +132,16 @@ impl ForWater {
         is_answer
     }
 
+    /// `blocked` says why the marks cannot be edited now. Returns the brush that the map is to be painted with.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         steps: &mut Steps,
-        analysing: &mut Analysing,
+        (analysing, editing): (&mut Analysing, &Editor),
+        blocked: Option<&str>,
         around: Around,
         actions: &mut Vec<Action>,
-    ) {
+    ) -> Option<Brush> {
         analysing.use_none();
         let rasters = around.rasters;
         let surface = chosen_or_only(self.surface, rasters, None);
@@ -153,14 +159,29 @@ impl ForWater {
             .map(|it| it.name.to_owned())];
         let open = steps.open(&TITLES, &answers);
         let mut goes_on = false;
+        let mut brush = None;
+        let hands = (editing, rasters, blocked);
+        self.tools.follow(around.map);
+        if open != 1 {
+            self.tools.put_down();
+        }
         let standing = &mut analysing.standing;
         steps.show(ui, &TITLES, &answers, |ui| match &begun {
             Some(begun) if open == 1 => {
-                if let Some(asked) = self.show_settings(ui, begun, &around) {
+                let (asked, painted) = self.show_settings(ui, begun, &around, hands, actions);
+                brush = painted;
+                if let Some(asked) = asked {
                     standing.want(ui.ctx(), &asked);
                     show_work(ui, standing, &asked);
                 }
-                if let Some(found) = standing.found().cloned() {
+                let found = standing.found().cloned();
+                // What was said can leave nothing to find, and has to be taken back then.
+                if found.is_some() || self.tools.have_said() {
+                    let tools = &mut self.tools;
+                    let painted = tools.show(ui, &begun.source, standing, hands, actions);
+                    brush = painted.or(brush.take());
+                }
+                if let Some(found) = found {
                     self.show_found(ui, standing, &found, actions);
                 }
             }
@@ -186,6 +207,9 @@ impl ForWater {
                 if ui.add(button).on_hover_text(hint).clicked() {
                     // It stays the one when others are opened.
                     self.surface = Some(surface.layer());
+                    if self.begun.as_ref() != Some(&now) {
+                        self.tools.start_over();
+                    }
                     self.begun = Some(now);
                     standing.try_again();
                     goes_on = true;
@@ -195,23 +219,37 @@ impl ForWater {
         if goes_on {
             steps.go_on();
         }
+        self.tools.settle(actions);
+        brush.filter(|brush| self.tools.correcting() == Some(brush.layer))
     }
 
     /// How much it rains, how much soaks in, and which ponds are left out. `None` while something typed is no number.
-    fn show_settings(&mut self, ui: &mut Ui, begun: &Begun, around: &Around) -> Option<Asked> {
+    /// With it comes the brush for soft ground.
+    fn show_settings(
+        &mut self,
+        ui: &mut Ui,
+        begun: &Begun,
+        around: &Around,
+        hands: (&Editor, &[Candidate], Option<&str>),
+        actions: &mut Vec<Action>,
+    ) -> (Option<Asked>, Option<Brush>) {
         let measures = sizes::measures(ui.ctx());
         self.show_rain(ui, measures);
-        let soft = match self.rain {
-            Some(_) => self.show_soaking(ui, around.rasters),
-            None => None,
+        let (soft, brush) = match self.rain {
+            Some(_) => self.show_soaking(ui, hands, actions),
+            None => (None, None),
         };
-        let small = self.show_smallest(ui, measures)?;
-        Some(Asked {
+        if soft.is_none() {
+            self.tools.put_soft_down();
+        }
+        let small = self.show_smallest(ui, measures);
+        let kinds = self.tools.kinds(around.rasters);
+        let asked = small.map(|small| Asked {
             source: begun.source.clone(),
             band: begun.band,
             map: around.map.cloned(),
-            kinds: None,
-            drains: Vec::new(),
+            kinds,
+            drains: self.tools.drains().to_vec(),
             small,
             rain: self.rain.map(|depth| Rain {
                 depth,
@@ -221,7 +259,8 @@ impl ForWater {
                 },
             }),
             soft,
-        })
+        });
+        (asked, brush)
     }
 
     fn show_rain(&mut self, ui: &mut Ui, measures: Measures) {
@@ -271,7 +310,13 @@ impl ForWater {
     }
 
     /// Returns what tells where the ground is soft, when something does.
-    fn show_soaking(&mut self, ui: &mut Ui, rasters: &[Candidate]) -> Option<SoftFrom> {
+    fn show_soaking(
+        &mut self,
+        ui: &mut Ui,
+        hands: (&Editor, &[Candidate], Option<&str>),
+        actions: &mut Vec<Action>,
+    ) -> (Option<SoftFrom>, Option<Brush>) {
+        let rasters = hands.1;
         let pictures: Vec<&Candidate> = rasters
             .iter()
             .filter(|it| it.likeness == super::super::ground::Likeness::Picture && it.is_placed)
@@ -285,7 +330,7 @@ impl ForWater {
                 ui,
                 "To have some of the rain soak into lawns, open a picture of the site in colour, such as its orthophoto.",
             );
-            return None;
+            return (None, None);
         };
         let label = ui.label("Soaks into soft ground:");
         let slider = egui::Slider::new(&mut self.soaks, 0.0..=100.0)
@@ -297,7 +342,7 @@ impl ForWater {
         );
         if self.soaks <= 0.0 {
             note(ui, "All of it runs off, as on paving or on wet ground.");
-            return None;
+            return (None, None);
         }
         note(
             ui,
@@ -312,8 +357,14 @@ impl ForWater {
             });
             self.picture = Some(picked);
         }
-        let picture = pictures.iter().find(|it| it.layer() == picked)?;
-        Some(SoftFrom::Picture(picture.source.clone()))
+        let picture = pictures.iter().find(|it| it.layer() == picked);
+        let picture = picture.unwrap_or(chosen).source.clone();
+        let brush = self.tools.show_soft(ui, &picture, hands, actions);
+        let soft = match self.tools.soft_of(&picture, rasters) {
+            Some(marks) => SoftFrom::Marks(marks),
+            None => SoftFrom::Picture(picture),
+        };
+        (Some(soft), brush)
     }
 
     /// "Hide smaller than:". Nothing typed is what a survey tells from its own noise.

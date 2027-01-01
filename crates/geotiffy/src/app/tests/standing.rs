@@ -301,3 +301,197 @@ fn another_tool_has_no_ponds_on_the_map() {
     use_tool(&mut window, "map", "Fill with water");
     assert!(app(&mut window).standing_shown().is_none());
 }
+
+#[test]
+fn a_click_sets_a_drain_that_empties_its_pond_and_another_takes_it_away() {
+    let (_folder, mut window) = ponds_of_site();
+    let all = found(&mut window).ponds.clone();
+    click(&mut window, "Water can leave here");
+    click_site(&mut window, (LARGE.0, LARGE.1));
+    assert_eq!(app(&mut window).guide.drains().len(), 1);
+    assert_eq!(found(&mut window).ponds.len(), 3);
+    window.get_by_label("Water leaves at 1 place.");
+    assert!(app(&mut window).identified.is_none() && chosen(&mut window).is_none());
+    click_site(&mut window, (LARGE.0, LARGE.1));
+    assert_eq!(app(&mut window).guide.drains(), []);
+    assert_eq!(found(&mut window).ponds, all);
+
+    // Nothing is known beside the survey.
+    click_site(&mut window, (200, SIZE.1 + 40));
+    assert_eq!(app(&mut window).guide.drains(), []);
+    window.get_by_label("The surface has no heights there.");
+
+    // One tool at a time has the clicks.
+    from_menu(&mut window, "Measure on the map", "Measure length");
+    assert!(!app(&mut window).guide.sets_drains());
+    click(&mut window, "Water can leave here");
+    assert!(app(&mut window).here.measuring.is_none());
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    assert!(!app(&mut window).guide.sets_drains());
+}
+
+/// Takes a tool that shows marks, and waits until the brush can paint.
+pub(super) fn take_brush(window: &mut Window, tool: &str) {
+    click(window, tool);
+    window.run_steps(2);
+    wait(window, "the marks", |app| {
+        is_quiet(app) && app.brush().is_some()
+    });
+}
+
+#[test]
+fn trees_and_buildings_are_corrected_with_a_brush_and_the_ponds_found_again() {
+    let (_folder, mut window) = ponds_of_site();
+    take_brush(&mut window, "Correct trees and buildings");
+    assert_eq!(layers(&mut window), ["trees-and-buildings", "map"]);
+    let marks = app(&mut window).map.layers()[0].id();
+    let file = app(&mut window).shown[&marks].file.path().to_owned();
+    assert!(!is_enabled(&window, "Find the ponds again"));
+    assert!(app(&mut window).guide.is_marks(marks));
+
+    // What looked like a building is ground, and there is a tree over the large pond.
+    click(&mut window, "Paint Ground");
+    type_number(&mut window, "Width of the brush:", "200");
+    click_site(&mut window, ROOF);
+    click(&mut window, "Paint Tree");
+    type_number(&mut window, "Width of the brush:", "60");
+    click_site(&mut window, (LARGE.0, LARGE.1));
+    // Nothing is found again before the user says so.
+    assert_eq!(found(&mut window).group(PondPlace::Roof), [0]);
+    click(&mut window, "Find the ponds again");
+    window.run_steps(2);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    let corrected = found(&mut window);
+    assert!(corrected.group(PondPlace::Roof).is_empty());
+    assert_eq!(corrected.ponds.len(), 3);
+    assert!(app(&mut window).brush().is_none());
+    assert!(!app(&mut window).map.layer(marks).unwrap().is_visible);
+
+    // They are kept, seen again, and can be taken back.
+    take_brush(&mut window, "Correct trees and buildings");
+    assert!(app(&mut window).map.layer(marks).unwrap().is_visible);
+    click(&mut window, "Undo");
+    wait(&mut window, "the undo", is_quiet);
+    click(&mut window, "Find the ponds again");
+    window.run_steps(2);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    assert_eq!(found(&mut window).ponds.len(), 4);
+
+    app(&mut window).close();
+    assert!(!file.parent().unwrap().exists());
+}
+
+#[test]
+fn a_site_without_trees_and_buildings_gets_empty_marks_to_paint_on() {
+    let (_folder, path) = file(|path| {
+        test_files::write_surface(path, (300, 200), PIXEL, |x, y| {
+            let away = (x as f64 - 150.0).hypot(y as f64 - 100.0) * PIXEL;
+            (20.0 + 0.001 * x as f64 - 0.2 * (1.0 - away / 2.0).max(0.0)) as f32
+        });
+    });
+    let mut window = open(&[&path]);
+    find(&mut window);
+    assert_eq!(found(&mut window).group(PondPlace::Ground), [0]);
+    take_brush(&mut window, "Correct trees and buildings");
+    type_number(&mut window, "Width of the brush:", "100");
+    click_site(&mut window, (150, 100));
+    click(&mut window, "Find the ponds again");
+    window.run_steps(2);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    assert_eq!(found(&mut window).group(PondPlace::Roof), [0]);
+
+    // With trees all over it there is no ground, which can be taken back.
+    take_brush(&mut window, "Correct trees and buildings");
+    click(&mut window, "Paint Tree");
+    type_number(&mut window, "Width of the brush:", "1000");
+    click_site(&mut window, (150, 100));
+    click(&mut window, "Find the ponds again");
+    window.run_steps(2);
+    wait(&mut window, "the trouble", is_quiet);
+    assert!(app(&mut window).analysing.standing.found().is_none());
+    take_brush(&mut window, "Correct trees and buildings");
+    click(&mut window, "Undo");
+    wait(&mut window, "the undo", is_quiet);
+    click(&mut window, "Find the ponds again");
+    window.run_steps(2);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+}
+
+#[test]
+fn soft_ground_is_shown_and_corrected_and_the_rain_follows_at_once() {
+    let (folder, path) = file(write_site);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    let mut window = open(&[&path, &picture]);
+    find(&mut window);
+    type_rain(&mut window, "10");
+    type_number(&mut window, "Soaks into soft ground:", "50");
+    let soaked = |window: &mut Window| found(window).after.as_ref().unwrap().soaked;
+    let before = soaked(&mut window);
+    take_brush(&mut window, "Show soft ground");
+    assert_eq!(layers(&mut window)[0], "soft-ground");
+    assert!((soaked(&mut window) - before).abs() < 0.05);
+    // A paved yard 10 m wide in the lawn: half of 10 mm on 78.5 square metres no longer soak in.
+    click(&mut window, "Paint Paved");
+    let marks = app(&mut window).map.layers()[0].id();
+    let marks = app(&mut window).shown[&marks].file.path().to_owned();
+    let pixel = SIZE.0 as f64 * PIXEL / info(&marks).width as f64;
+    type_number(
+        &mut window,
+        "Width of the brush:",
+        &format!("{:.0}", 10.0 / pixel),
+    );
+    click_site(&mut window, (120, 200));
+    let less = before - soaked(&mut window);
+    let wanted = std::f64::consts::PI * 25.0 * 0.01 * 0.5;
+    assert!((less - wanted).abs() < 0.03, "{less}");
+
+    // With nothing soaking in there is nothing to paint.
+    type_number(&mut window, "Soaks into soft ground:", "0");
+    assert!(app(&mut window).brush().is_none());
+}
+
+#[test]
+fn the_marks_of_ponds_belong_to_no_project_and_go_with_another_job() {
+    let (_folder, mut window) = ponds_of_site();
+    take_brush(&mut window, "Correct trees and buildings");
+    click(&mut window, "Paint Tree");
+    click_site(&mut window, DRY);
+    assert_eq!(app(&mut window).lacking_edits("Pages"), None);
+    from_menu(&mut window, "Jobs", "Measure stockpiles");
+    window.run_steps(4);
+    assert!(app(&mut window).brush().is_none());
+    let marks = app(&mut window).map.layers()[0].id();
+    assert!(!app(&mut window).map.layer(marks).unwrap().is_visible);
+}
+
+#[test]
+fn a_drain_stays_on_its_place_when_the_map_is_shown_in_another_system() {
+    let (_folder, mut window) = ponds_of_site();
+    click(&mut window, "Water can leave here");
+    click_site(&mut window, (LARGE.0, LARGE.1));
+    let before = app(&mut window).guide.drains()[0];
+    let context = window.ctx.clone();
+    let degrees = Crs::from_epsg(4326).unwrap();
+    app(&mut window).change_crs(degrees, &context);
+    window.run_steps(4);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    let after = app(&mut window).guide.drains()[0];
+    assert!(after.0.abs() < 180.0 && before.0 > 180.0, "{after:?}");
+    assert_eq!(found(&mut window).ponds.len(), 3);
+    // The water is found where it is in this system too.
+    let small = found(&mut window).ponds[1].deepest;
+    let index = found(&mut window).pond_at(small, 1e-7);
+    assert_eq!(index, Some(1));
+}

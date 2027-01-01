@@ -2,6 +2,7 @@
 //! runs over and where its water goes are kept, so that another amount of rain takes no time.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -427,30 +428,32 @@ impl Found {
         Area::around(corners.into_iter())
     }
 
+    /// Places on the map, in columns and rows of the picture.
+    fn to_cells(&self, places: &[(f64, f64)]) -> Option<Vec<(f64, f64)>> {
+        let (map, own) = (self.asked.map.as_ref(), self.cells.crs.as_ref());
+        let places = match (map, own) {
+            (Some(map), Some(own)) if map != own => convert_points(map, own, places)
+                .ok()?
+                .into_iter()
+                .collect::<Option<_>>()?,
+            _ => places.to_vec(),
+        };
+        let [x, across, x_down, y, y_across, down] = self.cells.transform;
+        let turned = across * down - x_down * y_across;
+        let cells = places.into_iter().map(|(at_x, at_y)| {
+            let (from_x, from_y) = (at_x - x, at_y - y);
+            (
+                (from_x * down - from_y * x_down) / turned,
+                (from_y * across - from_x * y_across) / turned,
+            )
+        });
+        Some(cells.collect())
+    }
+
     /// The pond whose water is at a place on the map or close to it. `scale` is how much of the map a point of the window shows there.
     pub fn pond_at(&self, place: (f64, f64), scale: f64) -> Option<usize> {
-        let (map, own) = (self.asked.map.as_ref(), self.cells.crs.as_ref());
-        let to_cell = |places: &[(f64, f64)]| -> Option<Vec<(f64, f64)>> {
-            let places = match (map, own) {
-                (Some(map), Some(own)) if map != own => convert_points(map, own, places)
-                    .ok()?
-                    .into_iter()
-                    .collect::<Option<_>>()?,
-                _ => places.to_vec(),
-            };
-            let [x, across, x_down, y, y_across, down] = self.cells.transform;
-            let turned = across * down - x_down * y_across;
-            let cells = places.into_iter().map(|(at_x, at_y)| {
-                let (from_x, from_y) = (at_x - x, at_y - y);
-                (
-                    (from_x * down - from_y * x_down) / turned,
-                    (from_y * across - from_x * y_across) / turned,
-                )
-            });
-            Some(cells.collect())
-        };
         let beside = (place.0 + NEAR * scale, place.1);
-        let cells = to_cell(&[place, beside])?;
+        let cells = self.to_cells(&[place, beside])?;
         let (column, row) = cells[0];
         let near = (cells[1].0 - column).hypot(cells[1].1 - row);
         if !(column.is_finite() && row.is_finite() && near.is_finite()) {
@@ -481,23 +484,22 @@ impl Found {
         nearest.map(|(_, number)| number as usize - 1)
     }
 
-    /// Which of the drains a click at a point of the window is meant for.
-    pub fn drain_at(&self, window: Rect, placing: &Placing, point: Pos2) -> Option<usize> {
-        let places = self.asked.drains.iter();
-        let away = places.enumerate().filter_map(|(index, &drain)| {
-            Some((placing.to_window(window, drain)?.distance(point), index))
-        });
-        let nearest = away.min_by(|one, other| one.0.total_cmp(&other.0));
-        nearest
-            .filter(|(away, _)| *away <= NEAR_DRAIN)
-            .map(|(_, index)| index)
+    /// Whether the survey has a height at a place on the map.
+    pub fn has_ground(&self, place: (f64, f64)) -> bool {
+        let Some((column, row)) = self.to_cells(&[place]).map(|cells| cells[0]) else {
+            return false;
+        };
+        let (width, height) = (self.cells.width as f64, self.cells.height as f64);
+        (0.0..width).contains(&column)
+            && (0.0..height).contains(&row)
+            && !self.cells.heights[row as usize * self.cells.width + column as usize].is_nan()
     }
 
     pub fn draw_picture(&self, painter: &Painter, window: Rect, view: View) {
         self.picture.draw(painter, window, view);
     }
 
-    /// The edges of the chosen pond and where it runs over, the drains, and the numbers of the largest ponds with their depths.
+    /// The edges of the chosen pond and where it runs over, and the numbers of the largest ponds with their depths.
     pub fn draw(&self, painter: &Painter, window: Rect, placing: &Placing, chosen: Option<usize>) {
         let measures = sizes::measures(painter.ctx());
         let ring = Stroke::new(2.0, Color32::WHITE);
@@ -513,16 +515,6 @@ impl Found {
             }
             if let Some(at) = placing.to_window(window, self.ponds[index].spill) {
                 painter.circle(at, 5.0, Color32::from_rgb(15, 50, 110), ring);
-            }
-        }
-        for &drain in &self.asked.drains {
-            if let Some(at) = placing.to_window(window, drain) {
-                let place = Rect::from_center_size(at, vec2(13.0, 13.0));
-                painter.rect(place, 2.0, Color32::BLACK, ring, egui::StrokeKind::Middle);
-                for along in [-3.0, 0.0, 3.0] {
-                    let ends = [at + vec2(along, -4.0), at + vec2(along, 4.0)];
-                    painter.line_segment(ends, Stroke::new(1.5, Color32::WHITE));
-                }
             }
         }
         // The largest last, over the others.
@@ -575,6 +567,38 @@ impl Found {
             .collect();
         overlay::outline(&part, &cells, self.asked.map.as_ref()).unwrap_or_default()
     }
+}
+
+/// The places where water leaves, as gratings.
+pub fn draw_drains(painter: &Painter, window: Rect, placing: &Placing, drains: &[(f64, f64)]) {
+    for &drain in drains {
+        let Some(at) = placing.to_window(window, drain) else {
+            continue;
+        };
+        let place = Rect::from_center_size(at, vec2(13.0, 13.0));
+        let ring = Stroke::new(2.0, Color32::WHITE);
+        painter.rect(place, 2.0, Color32::BLACK, ring, egui::StrokeKind::Middle);
+        for along in [-3.0, 0.0, 3.0] {
+            let ends = [at + vec2(along, -4.0), at + vec2(along, 4.0)];
+            painter.line_segment(ends, Stroke::new(1.5, Color32::WHITE));
+        }
+    }
+}
+
+/// Which of the drains a click at a point of the window is meant for.
+pub fn drain_at(
+    drains: &[(f64, f64)],
+    window: Rect,
+    placing: &Placing,
+    point: Pos2,
+) -> Option<usize> {
+    let away = drains.iter().enumerate().filter_map(|(index, &drain)| {
+        Some((placing.to_window(window, drain)?.distance(point), index))
+    });
+    let nearest = away.min_by(|one, other| one.0.total_cmp(&other.0));
+    nearest
+        .filter(|(away, _)| *away <= NEAR_DRAIN)
+        .map(|(_, index)| index)
 }
 
 /// Of water, to the millimetre or so.
@@ -662,6 +686,17 @@ impl Standing {
         self.stop();
         self.work = Arc::default();
         (self.found, self.chosen) = (None, None);
+    }
+
+    /// What writes the trees and buildings that were found to a file, in another thread, once nothing else uses them.
+    pub fn kinds_writer(&self) -> impl FnOnce(&Path) -> Result<(), String> + Send + 'static {
+        let work = self.work.clone();
+        move |file| {
+            let work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            let ground = (work.ground.as_ref()).ok_or("The ponds are not found yet")?;
+            let written = ground.surface.write_kinds(file, false);
+            written.map_err(|error| error.to_string())
+        }
     }
 
     fn receive(&mut self) {

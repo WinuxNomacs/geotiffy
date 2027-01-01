@@ -194,7 +194,10 @@ impl App {
                 let show = self.analysing.viewing.show;
                 looked.drawn(show).picture.draw(&painter, window, view);
             }
-            if let Some(found) = self.standing_shown() {
+            // It would hide the marks that are being corrected.
+            if let Some(found) = self.standing_shown()
+                && self.guide.correcting().is_none()
+            {
                 found.draw_picture(&painter, window, view);
             }
             if let Some(found) = self.flow_shown() {
@@ -316,6 +319,27 @@ impl App {
                 context.request_repaint();
             }
             self.use_escape(context, has_keys);
+        } else if self.guide.sets_drains()
+            && let Some(found) = self.standing_shown()
+        {
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some((place, _)) = placing.clicked(window, pointer)
+            {
+                let drains = self.guide.drains();
+                let nearest = super::standing::drain_at(drains, window, placing, pointer);
+                let has_ground = found.has_ground(place);
+                self.guide.click_drain(place, nearest, has_ground);
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            if has_keys && context.input(|input| input.key_pressed(Key::Escape)) {
+                self.guide.put_brush_down();
+                context.request_repaint();
+            }
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
@@ -400,6 +424,7 @@ impl App {
         }
         if let Some(found) = self.standing_shown() {
             found.draw(&painter, window, placing, self.analysing.standing.chosen);
+            super::standing::draw_drains(&painter, window, placing, self.guide.drains());
         }
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);

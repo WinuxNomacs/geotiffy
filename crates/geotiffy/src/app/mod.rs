@@ -795,6 +795,7 @@ impl App {
         }
         if !self.panels_open[JOB] {
             self.guide.stop_correcting();
+            self.guide.settle_marks(&mut actions);
             self.editing.lend(None);
         }
         if !self.is_analysing() {
@@ -951,10 +952,10 @@ impl App {
                 layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
             self.analysing.opened(layer, file);
             self.guide.opened(layer, is_raster, file);
-            if let Some(replaced) = self.guide.take_replaced()
-                && self.map.layer(replaced).is_some()
-            {
-                self.remove_chosen(replaced);
+            while let Some(replaced) = self.guide.take_replaced() {
+                if self.map.layer(replaced).is_some() {
+                    self.remove_chosen(replaced);
+                }
             }
         }
     }
@@ -1047,11 +1048,11 @@ impl App {
                 let marks = self.guide.correcting();
                 let blocked = marks.and_then(|marks| self.why_not_to_edit(marks));
                 let on_map = self.guide.is_page().then(|| self.on_map());
-                let had_brush = self.editing.has_lent();
+                let took_map = self.editing.has_lent() || self.guide.sets_drains();
                 let tools = (&mut self.analysing, &mut self.editing);
                 let job = (blocked.as_deref(), on_map.as_ref());
                 (self.guide).show(ui, tools, job, around, actions);
-                if !had_brush && self.editing.has_lent() {
+                if !took_map && (self.editing.has_lent() || self.guide.sets_drains()) {
                     self.stop_drawing_but(Some(JOB));
                 }
                 return;
@@ -2030,6 +2031,10 @@ impl App {
             Action::SaveEditsAs(layer) => self.ask_where_to_save_edits(layer, context, frame),
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),
             Action::FindNotGround => self.find_not_ground(context),
+            Action::OpenMarks(file, look) => {
+                self.looks_waiting.insert(file.clone(), *look);
+                self.waiting.push_back(file);
+            }
             Action::SetVisible(layer, is_visible) => {
                 if let Some(layer) = self.map.layer_mut(layer) {
                     layer.is_visible = is_visible;
@@ -2760,9 +2765,8 @@ impl App {
     /// Where a raster layer lies on the map, and how large its pixels are there.
     /// What the job "Make a page to print" knows of the map. The marks of another job are on no page.
     fn on_map(&self) -> guide::OnMap {
-        let marks = self.guide.marks();
         let layers = self.map.layers().iter();
-        let layers = layers.filter(|layer| layer.is_visible && Some(layer.id()) != marks);
+        let layers = layers.filter(|layer| layer.is_visible && !self.guide.is_marks(layer.id()));
         let placed = layers.filter_map(|layer| {
             let id = layer.id();
             let raster = self.position(id).map(|position| position.extent);
