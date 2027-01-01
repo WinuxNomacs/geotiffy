@@ -76,6 +76,7 @@ geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal
 geotiffy tiles map.tif tiles.mbtiles|FOLDER [--levels 14-21] [--format png|jpeg|webp] [--quality 1-100] [--tile-size 256|512] [--style ...] [--theme NAME] [--layer NAME] [--crs EPSG] [--other-computers] [--overwrite] [--json]
 geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--page NUMBER] [--other-computers] [--overwrite]
 geotiffy pack map.geotiffy FOLDER|pack.zip [--report [--report-title TEXT] [--per-page 1|2|fit] [--under RASTER]] [--list] [--other-computers] [--overwrite] [--json]
+geotiffy marks PHOTO [--arrow A,D,A,D] [--circle A,D,A,D] [--text A,D,WORDS] [--blur A,D,A,D] [--colour red|yellow|white|black] [--remove NUMBER] [--clear] [--save FILE [--longest PIXELS] [--overwrite]] [--json]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
