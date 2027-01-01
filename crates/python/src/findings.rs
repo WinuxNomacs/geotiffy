@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Finding, FindingState, Findings, FindingsReport, LimitIs, MeasuredBy, PerPage, PhotoFacts,
-    Raster, SurveyFacts,
+    Finding, FindingState, Findings, FindingsReport, LimitIs, MarkColour, MarkKind, MeasuredBy,
+    PerPage, PhotoFacts, PhotoMark, Raster, SurveyFacts,
 };
 use pyo3::prelude::*;
 
@@ -267,6 +267,56 @@ pub fn photo_facts(py: Python, photo: PathBuf) -> PyResult<ToldPhoto> {
 #[pyfunction]
 pub fn keep_photo(py: Python, findings: PathBuf, photo: PathBuf) -> PyResult<String> {
     py.detach(|| geotiffy_core::keep_photo(&findings, &photo))
+        .map_err(failed)
+}
+
+/// A mark on a photo: its kind, its place, its other end or corner, its words and its colour.
+type ToldMark = (String, (f64, f64), Option<(f64, f64)>, String, String);
+
+/// The marks of a photo, from the file beside it.
+#[pyfunction]
+pub fn photo_marks(py: Python, photo: PathBuf) -> PyResult<Vec<ToldMark>> {
+    let marks = py
+        .detach(|| geotiffy_core::photo_marks(&photo))
+        .map_err(failed)?;
+    let told = marks.into_iter().map(|mark| {
+        let (kind, colour) = (mark.kind.name().to_owned(), mark.colour.name().to_owned());
+        (kind, mark.from, mark.to, mark.words, colour)
+    });
+    Ok(told.collect())
+}
+
+/// Keeps marks in the file beside a photo, in place of those it had.
+#[pyfunction]
+pub fn keep_marks(py: Python, photo: PathBuf, marks: Vec<ToldMark>) -> PyResult<()> {
+    let marks: Vec<PhotoMark> = (marks.into_iter())
+        .map(|(kind, from, to, words, colour)| {
+            let unknown =
+                |what: &str, name: &str| Error::new_err(format!("unknown {what}: {name}"));
+            Ok(PhotoMark {
+                kind: MarkKind::named(&kind).ok_or_else(|| unknown("kind of mark", &kind))?,
+                from,
+                to,
+                words,
+                colour: (MarkColour::named(&colour))
+                    .ok_or_else(|| unknown("colour of a mark", &colour))?,
+            })
+        })
+        .collect::<PyResult<_>>()?;
+    py.detach(|| geotiffy_core::keep_marks(&photo, &marks))
+        .map_err(failed)
+}
+
+/// Saves a photo with its marks on it as a picture of its own.
+#[pyfunction]
+pub fn save_marked(
+    py: Python,
+    photo: PathBuf,
+    result: PathBuf,
+    longest: usize,
+    overwrite: bool,
+) -> PyResult<()> {
+    py.detach(|| geotiffy_core::save_marked(&photo, &result, longest, overwrite))
         .map_err(failed)
 }
 

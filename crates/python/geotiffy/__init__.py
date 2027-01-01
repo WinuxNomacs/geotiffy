@@ -22,7 +22,16 @@ from ._crs import Crs
 from ._decorations import Caption, DecorationPlace, Decorations, MapGrid, NorthArrow, ScaleBar
 from ._editing import Edited, Editing, LossySave, UnsavedEdits, Where
 from ._engine import Error, engine_version, licences
-from ._findings import Finding, Findings, Photo, read_photo
+from ._findings import (
+    Finding,
+    Findings,
+    Photo,
+    PhotoMark,
+    read_photo,
+    read_photo_marks,
+    save_marked_photo,
+    write_photo_marks,
+)
 from ._flow import FlowField
 from ._heights import HeightModel, height_models
 from ._layouts import (
@@ -195,6 +204,7 @@ __all__ = [
     "PackedFile",
     "Page",
     "Photo",
+    "PhotoMark",
     "PictureItem",
     "Pixel",
     "Place",
@@ -263,7 +273,10 @@ __all__ = [
     "open_vector",
     "rasters",
     "read_photo",
+    "read_photo_marks",
+    "save_marked_photo",
     "sections",
     "stack",
     "write",
+    "write_photo_marks",
 ]

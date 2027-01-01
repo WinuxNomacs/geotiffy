@@ -157,8 +157,9 @@ mod _engine {
     use super::editing::{Editing, SavedCopy};
     #[pymodule_export]
     use super::findings::{
-        finding_passes, keep_photo, nearest_finding, photo_facts, photo_folder, read_findings,
-        write_findings, write_findings_csv, write_findings_report,
+        finding_passes, keep_marks, keep_photo, nearest_finding, photo_facts, photo_folder,
+        photo_marks, read_findings, save_marked, write_findings, write_findings_csv,
+        write_findings_report,
     };
     #[pymodule_export]
     use super::heights::{convert_raster_heights, convert_vector_heights, height_models};

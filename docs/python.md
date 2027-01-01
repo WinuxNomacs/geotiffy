@@ -778,7 +778,8 @@ grouped.save("survey.geotiffy")
 - `project.pack("site")` packs the project with everything it is made of into the folder `site`, and `project.pack("site.zip")` into one zip file, to hand
   to somebody else: the file of every layer with those that belong to it, the pictures of the layouts, and the findings with their photos. The project in
   the pack names them from its own folder, so it opens wherever the pack lies. Nothing is changed where it lies, and photos go as they are, with what
-  they say of their place, their time and the camera. `report=True` puts the report of the findings and their table beside the project, for who has no
+  they say of their place, their time and the camera. A photo with a blur is written anew, with the blur in its pixels, and says only its place, its direction and
+  its time. `report=True` puts the report of the findings and their table beside the project, for who has no
   Geotiffy, with `report_title`, `per_page` and `under` as for `findings.save_report`. The `Pack` that comes back has the `files`, each with its `name` in
   the pack, its `source` and its `size`, and `notes` of what is not in it, such as basemaps. `project.pack_list()` gives the same without writing
   anything. `overwrite=True` replaces a zip file; a folder that holds anything is never replaced.
@@ -926,6 +927,12 @@ if near is not None and near[1] < 15:
 - `Findings.keep_photo(file, photo)` copies a photo into the folder of the file of findings and returns the name of the copy, to put into the `photos` of a finding. The
   original stays as it is. A photo that the folder has already is not copied again, and one with the name of another picture there gets a number behind its name.
   `Findings.photo_folder(file)` names the folder.
+- `geotiffy.read_photo_marks(photo)` gives what is drawn on a photo, and `geotiffy.write_photo_marks(photo, marks)` keeps a list of `geotiffy.PhotoMark` in place
+  of what it had: `PhotoMark("arrow", (0.2, 0.8), (0.45, 0.6))` from its tail to its tip, `"circle"` for the circle or oval that fills the box between two corners,
+  `PhotoMark("text", (0.1, 0.1), words="Crack, 3 mm wide", colour="yellow")`, and `PhotoMark("blur", (0.6, 0.3), (0.9, 0.5))`, which hides that box as large squares
+  of one colour each, for good wherever the photo is shown. Places are fractions of the picture as it is seen upright, across from the left and down from the top.
+  The colours are "red", "yellow", "white" and "black". The photo is never changed: the marks are in a file beside it (`IMG_0042.jpg.marks`), and the report shows
+  the photo with them. `geotiffy.save_marked_photo(photo, "marked.jpg")` writes the photo with its marks as a picture of its own, which holds pixels and nothing else.
 - `findings.nearest(longitude, latitude)` gives the nearest finding and how far it is in metres, or `None` without findings or without a coordinate system.
 - `findings.save_report("report.html", file="findings.gpkg")` writes a report as one page for a browser, which prints to PDF from there: the counts, the survey,
   a map of where the findings are, a list, and then each finding with its photos. `file` is the file of findings, whose photos it shows (without it, it only names

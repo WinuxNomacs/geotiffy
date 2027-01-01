@@ -73,6 +73,51 @@ class Photo:
     """How the stored picture is turned to be seen upright: the orientation of EXIF, 1 for as it is."""
 
 
+@dataclass(frozen=True)
+class PhotoMark:
+    """Something drawn on a photo of a finding. Places are fractions of the picture as it is seen upright: across from
+    the left and down from the top, each from 0 to 1."""
+
+    kind: Literal["arrow", "circle", "text", "blur"]
+    """An arrow from `start`, its tail, to `end`, its tip; the circle or oval that fills the box between two corners;
+    text with its top left corner at `start`; or a blur, which hides the box between two corners for good wherever the
+    photo is shown."""
+    start: tuple[float, float]
+    end: tuple[float, float] | None = None
+    """The other end or corner. Text has none."""
+    words: str = ""
+    """What a text says, at most 200 characters."""
+    colour: Literal["red", "yellow", "white", "black"] = "red"
+    """A blur has none, and is read as "red"."""
+
+
+def read_photo_marks(photo: Path) -> list[PhotoMark]:
+    """The marks on a photo, in the order they were drawn. They are kept in a file beside it, whose name is that of the
+    photo with ".marks" behind it: a photo without that file has none."""
+    return [PhotoMark(*mark) for mark in _engine.photo_marks(to_path(photo))]  # type: ignore[arg-type]
+
+
+def write_photo_marks(photo: Path, marks: list[PhotoMark]) -> list[PhotoMark]:
+    """Keeps these marks for a photo, in place of those it had, and returns them as they are kept: inside the picture,
+    and text on one line. The photo itself is never changed. Without marks, the file beside it goes.
+
+    The report of findings shows the photo with them, and a pack to share writes a photo with a blur anew, with the blur
+    in its pixels.
+    """
+    told: list[tuple[str, tuple[float, float], tuple[float, float] | None, str, str]] = [
+        (mark.kind, mark.start, mark.end, mark.words, mark.colour) for mark in marks
+    ]
+    _engine.keep_marks(to_path(photo), told)
+    return read_photo_marks(photo)
+
+
+def save_marked_photo(photo: Path, path: Path, *, longest: int = 4096, overwrite: bool = False) -> None:
+    """Saves a photo with its marks on it as a picture of its own: a JPEG or, when the name ends in ".png", a PNG, no
+    longer than `longest` pixels, of which 4096 is the most. It holds pixels and nothing else: not where the photo was
+    taken, nor when or with what."""
+    _engine.save_marked(to_path(photo), to_path(path), longest, overwrite)
+
+
 def read_photo(photo: Path) -> Photo:
     """Reads what a photo says about itself. It is a JPEG or PNG picture: HEIC is not read."""
     return Photo(*_engine.photo_facts(to_path(photo)))
