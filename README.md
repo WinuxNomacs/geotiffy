@@ -279,6 +279,21 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   satellites, VARI, ExG and GLI for photos. It finds the bands that play its parts by what the file says about them, or asks, and keeps the
   answer in the style of the layer. The result gets colours that suit it.
 
+### Findings
+
+- "Findings" in the menu "View" is the list of what was found on a site, whatever found it: each finding with its place, how serious it is, what
+  to do about it and who does it. "New file of findings" asks where to keep them, a GeoPackage of points that every program for maps opens and that
+  `geotiffy findings` and Python read and change as well. It is written with every change, so nothing has to be saved.
+- "Add a finding", then a click on the map, puts one there as a numbered mark: orange to red by how serious it is, grey once it is "Fixed" and green
+  once it was "Checked again". A click on a mark or on its row shows the finding below the list, "Move it" gives it another place, and "Delete" asks twice.
+- "Measured:" takes a number and its unit, "On the survey" or "On site" says where it was measured, and "Limit:" what it may be at most or has to
+  be at least, with "Limit from:" for the rule or the document that says so. The panel then says whether it passes. Geotiffy knows no rules: which one holds
+  at a place is yours to say.
+- "Levels" holds the words for how serious, which are your own: a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". "The survey"
+  keeps its date, the equipment and the conditions with the findings.
+- In the job "Find standing water", "Add to findings" under "On site" puts the chosen pond into the list, with its depth, its note, and that it is
+  a place for ice when it is on a path.
+
 ### Correct it, and make new files
 
 - "Edit" under a layer changes the file itself: one pixel, all inside a drawn outline or the polygons of a layer or a file, or what

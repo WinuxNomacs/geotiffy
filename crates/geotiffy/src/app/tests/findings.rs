@@ -93,6 +93,28 @@ fn a_click_on_the_map_adds_a_finding_that_is_chosen_and_saved_at_once() {
 }
 
 #[test]
+fn a_finding_can_lie_beside_every_layer() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = start(&mut window, folder.path());
+    // The hills begin at 500 000 m east: this is west of them, and still on the map.
+    window.run_steps(30);
+    let beside = {
+        let app = app(&mut window);
+        let canvas = app.here.canvas;
+        let view = app.here.view.unwrap();
+        let west = view.to_window(canvas, (500_000.0, 4_982_000.0)).x;
+        egui::pos2((west + canvas.left()) / 2.0, canvas.center().y) - canvas.center()
+    };
+    assert!(beside.x < -20.0, "the hills fill the map: {beside:?}");
+    let place = add_at(&mut window, beside.x, beside.y);
+    assert!(place.0 < 500_000.0, "{place:?}");
+    let kept = Findings::open(&file).unwrap();
+    assert_eq!(kept.all()[0].place, place);
+    assert_eq!(chosen(&mut window), Some(0));
+}
+
+#[test]
 fn a_click_on_a_mark_chooses_its_finding_which_moves_with_another_click() {
     let (folder, path) = hills();
     let mut window = open(&[&path]);
@@ -139,6 +161,7 @@ fn what_is_typed_about_a_finding_is_in_its_file_and_what_is_no_day_or_number_is_
     add_at(&mut window, 60.0, 40.0);
 
     write_in(&mut window, "Title", "Crack in the wall");
+    choose(&mut window, "How serious:", "Urgent");
     write_in(&mut window, "Kind", "building");
     write_in(&mut window, "Who does it", "the mason");
     write_in(&mut window, "Measured", "3,5");
@@ -149,10 +172,6 @@ fn what_is_typed_about_a_finding_is_in_its_file_and_what_is_no_day_or_number_is_
     click(&mut window, "On site");
     click(&mut window, "Fixed");
     click(&mut window, "Starts a new page in the report");
-    click(&mut window, "How serious");
-    window.run_steps(4);
-    click(&mut window, "Urgent");
-    wait(&mut window, "the level", is_quiet);
     window.run_steps(4);
 
     let kept = Findings::open(&file).unwrap();
@@ -210,10 +229,7 @@ fn the_levels_take_the_words_of_the_user_and_one_in_use_stays() {
     let mut window = open(&[&path]);
     let file = start(&mut window, folder.path());
     add_at(&mut window, 60.0, 40.0);
-    click(&mut window, "How serious");
-    window.run_steps(4);
-    click(&mut window, "Urgent");
-    wait(&mut window, "the level", is_quiet);
+    choose(&mut window, "How serious:", "Urgent");
     let levels = |file: &Path| Findings::open(file).unwrap().levels().to_vec();
     assert_eq!(
         levels(&file),

@@ -9,6 +9,7 @@ use geotiffy_core::{
     convert_points,
 };
 
+use super::decorating::name_list;
 use super::keyboard::Following;
 use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
@@ -574,7 +575,7 @@ impl Listing {
                         }
                     });
                 let list = list.response.labelled_by(label.id);
-                name(&list, "How serious");
+                name_list(&list, "How serious:");
                 list.on_hover_text("The levels are your own words: see \"Levels\" below");
             });
             ui.horizontal_wrapped(|ui| {
@@ -602,7 +603,7 @@ impl Listing {
                 let field = ui.add(field).labelled_by(label.id);
                 name_field(&field, "Measured", &typing.measured);
                 let unit = egui::TextEdit::singleline(&mut finding.unit)
-                    .desired_width(36.0)
+                    .desired_width(48.0)
                     .hint_text("unit");
                 let unit = ui.add(unit);
                 name_field(&unit, "Unit", &finding.unit);
@@ -631,7 +632,7 @@ impl Listing {
                             ui.selectable_value(&mut finding.limit_is, is, is.name());
                         }
                     });
-                name(&side.response, "Side of the limit");
+                name_list(&side.response, "Side of the limit:");
                 side.response
                     .on_hover_text("On which side of the limit the measurement passes");
                 let field = egui::TextEdit::singleline(&mut typing.limit).desired_width(50.0);

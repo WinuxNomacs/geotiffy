@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) is built. Part 2, the panel "Findings", is next.
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 is next: the project remembers its file of findings, then photos.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2184,7 +2184,16 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    can be renamed but not dropped while findings have them, and the name of a photo, which is refused when it could lead out of its folder. `geotiffy findings` (`crates/geotiffy/src/findings.rs`, a test in
    `tests/command_line.rs`, `docs/command-line.md`), and in Python `geotiffy.Findings` and `geotiffy.Finding` (`crates/python/geotiffy/_findings.py`, `tests/test_findings.py`, `docs/python.md`). A file with columns
    of another program is read and listed, and changed only with `--drop-others`, since saving writes the whole file anew and does not keep them. Photos have no option on the command line yet: they come with part 3. Checked: Windows 2,143 tests and 290 of Python, the el9 container 2,139 and 303; ruff, mypy, clippy and fmt clean. The window is untouched, so `check-window` was not run.
-2. The panel "Findings", the marks on the map, and "Add to findings" for ponds.
+2. **Built on the branch `findings-2` (2027-01-01), RESULTS:** the panel "Findings" in the menu "View" (`crates/geotiffy/src/app/findings.rs`, tests in `app/tests/findings.rs` and two places in
+   `every_stop.rs`): "New file of findings" and "Open a file of findings", the list, "Add a finding" and then a click on the map, a numbered mark for each finding whose colour says how serious it
+   is (grey once fixed, green once checked again), a click on a mark or a row to choose, the fields of the chosen one, "Move it", "Show it", "Delete" which asks twice, "Levels" and "The survey". The
+   file is written with every change, once nobody types. A file in another coordinate system than the map has its marks where they were clicked. In the job "Find standing water", "Add to findings"
+   takes the place, the depth (that measured on site when there is one), the note and "On a path" of the chosen pond along. Found by a window test and repaired in the engine, with a test of its own:
+   a finding with a limit and no measurement, or with "on site" said before its number, could not be saved; how it was measured now goes with the measurement, and the side with the limit.
+   Each new test was seen to fail once, at the assertion its break aimed at (three rounds of breaks). No window test for the warning about columns of another program: the window tests have no way
+   to write such a file, and the engine's test covers reading it.
+   **Not in this part: a project does not remember its file of findings yet,** so it is opened again with "Open a file of findings" after a restart. That needs a new version of the project file
+   (`crates/core/src/project.rs`, now 12), and is the first step of part 3, before the photos, whose folder lies beside the same file.
 3. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
 4. The report with its pages, and the CSV.
 5. "Pack to share".

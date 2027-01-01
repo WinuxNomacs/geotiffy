@@ -35,13 +35,18 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   "Take what was seen on site" takes it back from that layer, by the place of each pond, also for another survey of the site. The new step "The report" writes one page to print or
   send: a map with the numbers of the ponds, a table for each group, the places for ice, and what nobody has seen from above. On the command line, `--report FILE.html` and
   `--checked FILE` of `geotiffy ponds`; in Python, `report=` and `checked=` of `raster.ponds`.
-
-## 0.2.0 - 2026-12-31
-
 - **A file of findings:** `geotiffy findings site.gpkg` keeps what was found on a site in one GeoPackage, a layer of points that every program for maps opens: each
   finding with its place, how serious it is, what is to be done about it, who does it, and a measurement against a limit that you name. The levels are your own words
   (`--levels`), and a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". `--add`, `--change` and `--remove` change it, and `--json` lists it for scripts.
-  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. The window, photos and the report follow.
+  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. Photos and the report follow.
+- **The panel "Findings"** (menu "View") keeps such a file in the window, and writes it with every change. "Add a finding" and a click on the map put one there,
+  as a numbered mark whose colour says how serious it is: grey once it is fixed, green once it was checked again. A click on a mark or on its row shows the finding,
+  to say what to do about it and who does it, and to type a measurement and its limit, which then says whether it passes. "Levels" takes your own words for how serious,
+  and "The survey" its date, equipment and conditions. In the job "Find standing water", "Add to findings" puts the chosen pond into the list, with its depth, measured
+  on site where it was, its note, and that it is a place for ice when it is on a path.
+
+## 0.2.0 - 2026-12-31
+
 - **Fixed: volumes and slopes of files in feet that do not name the unit of their heights.** Their heights counted as metres, so a volume on a grid
   of a US state plane came out 3.28 times too large. They count in feet now, the unit of the coordinate system, and the window, reports and
   commands say so. If the heights are in metres after all, name it: "Unit:" in the panel "Edit", or `geotiffy edit --unit m`.

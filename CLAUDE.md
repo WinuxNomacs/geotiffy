@@ -70,6 +70,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
   brings in as little as possible. The engine makes layers of what it reads in `features/mission.rs`. Not on crates.io yet: publishing needs the user's yes.
 - `crates/geotiffy/src/app/standing.rs`: the ponds of the job "Find standing water", and `guide/water.rs` and `guide/pond_tools.rs` what the user sets for them. The engine gives a
   picture of cells once (`pond_picture.rs`), so that another amount of rain needs no reading of the survey. What one question keeps for the next is behind one lock.
+- `crates/geotiffy/src/app/findings.rs`: the panel "Findings". The engine's `findings.rs` holds the file of findings and refuses what it cannot hold, so the
+  panel keeps what is typed in a copy and gives each change to the engine, which writes the whole file anew.
 - `crates/core/src/over_surface.rs`: brings the heights of features to what those of a surface count from. Whatever compares the two uses it, as `clearance.rs` does.
 - `crates/core/src/tiled.rs`: a folder of tiles as one raster, as a virtual raster of our own in a temporary folder. `Raster::open` takes a folder, and
   the commands open rasters through `sources.rs` in `crates/geotiffy`, which says what was left out.
