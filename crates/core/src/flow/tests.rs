@@ -4,6 +4,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
 use std::ops::ControlFlow;
 
+use super::rain::RainTree;
 use super::*;
 use crate::water::Outlet;
 
@@ -1371,4 +1372,348 @@ fn ponds_smaller_than_asked_are_only_counted() {
     // A cell is 2 large.
     assert_eq!(ponds(0.0, 2.5), (vec![1.0], 1));
     assert_eq!(ponds(2.0, 2.5), (vec![], 2));
+}
+
+/// How high, and in which order of cells.
+type Key = (f64, usize);
+
+/// Where the water of each cell runs over the ground as it is: `Err` with the cell itself when it stays there, and `Ok(None)` out of the
+/// layer.
+fn runs_to(heights: &[f64], width: usize, start: usize) -> Option<usize> {
+    let height = heights.len() / width;
+    let mut cell = start;
+    loop {
+        let own = heights[cell];
+        let mut steepest: Option<(f64, usize)> = None;
+        let mut level = None;
+        let mut beside = 0;
+        for (_, next) in neighbours(cell, width, height) {
+            if heights[next].is_nan() {
+                continue;
+            }
+            beside += 1;
+            let slope = (own - heights[next]) / step_length(cell, next, width);
+            if slope > 0.0 && steepest.is_none_or(|(most, _)| slope > most) {
+                steepest = Some((slope, next));
+            }
+            if slope == 0.0 && next < cell && level.is_none_or(|first| next < first) {
+                level = Some(next);
+            }
+        }
+        cell = match (steepest, level) {
+            (Some((_, next)), _) => next,
+            // Beside nothing, or beside the outside of the layer.
+            (None, _) if beside < 8 => return None,
+            (None, Some(next)) => next,
+            (None, None) => return Some(cell),
+        };
+    }
+}
+
+/// A body of water as plainly as it can be said: the lowest places it covers, and how much there is.
+#[derive(Debug, Clone)]
+struct PlainPool {
+    pits: Vec<usize>,
+    water: f64,
+    /// The full ones that became this one.
+    parts: Vec<PlainPool>,
+}
+
+impl PlainPool {
+    /// Those that stand for themselves: where no water came on top, the parts only touch.
+    fn apart(self) -> Vec<PlainPool> {
+        let below: f64 = self.parts.iter().map(|part| part.water).sum();
+        match !self.parts.is_empty() && self.water <= below + 1e-9 {
+            true => self.parts.into_iter().flat_map(PlainPool::apart).collect(),
+            false => vec![self],
+        }
+    }
+}
+
+/// Lets rain fall on a layer held in memory, and moves what is too much from one body of water to the next, one at a time. Gives
+/// what stands in each, by its lowest place, with its level, and what leaves the layer.
+fn rain_whole(
+    heights: &[f64],
+    width: usize,
+    runs_off: &dyn Fn(usize) -> f64,
+) -> (Vec<(usize, f64, f64)>, f64) {
+    let height = heights.len() / width;
+    let with_data = |cell: &usize| !heights[*cell].is_nan();
+    let ends: Vec<Option<usize>> = (0..heights.len())
+        .map(|cell| {
+            with_data(&cell)
+                .then(|| runs_to(heights, width, cell))
+                .flatten()
+        })
+        .collect();
+    let mut left = 0.0;
+    let mut pools: Vec<PlainPool> = Vec::new();
+    for cell in (0..heights.len()).filter(with_data) {
+        let water = runs_off(cell) * ACROSS * DOWN;
+        match ends[cell] {
+            None => left += water,
+            Some(pit) => match pools.iter_mut().find(|pool| pool.pits[0] == pit) {
+                Some(pool) => pool.water += water,
+                None => pools.push(PlainPool {
+                    pits: vec![pit],
+                    water,
+                    parts: Vec::new(),
+                }),
+            },
+        }
+    }
+    let holds = |pits: &[usize], level: f64| -> f64 {
+        (0..heights.len())
+            .filter(|&cell| ends[cell].is_some_and(|end| pits.contains(&end)))
+            .map(|cell| (level - heights[cell]).max(0.0) * ACROSS * DOWN)
+            .sum()
+    };
+    // The lowest way out of a body of water, and the lowest place that it leads to.
+    let way_out = |pits: &[usize]| -> (f64, Option<usize>) {
+        let mut lowest: Option<((Key, Key), Option<usize>)> = None;
+        for cell in (0..heights.len()).filter(with_data) {
+            if !ends[cell].is_some_and(|end| pits.contains(&end)) {
+                continue;
+            }
+            let own = (heights[cell], cell);
+            let mut note = |key: (Key, Key), to| {
+                if lowest.is_none_or(|(least, _)| key < least) {
+                    lowest = Some((key, to));
+                }
+            };
+            let mut beside = 0;
+            for (_, next) in neighbours(cell, width, height) {
+                if heights[next].is_nan() {
+                    continue;
+                }
+                beside += 1;
+                if ends[next].is_none_or(|end| !pits.contains(&end)) {
+                    let other = (heights[next], next);
+                    let is_higher = own > other;
+                    let (high, low) = if is_higher {
+                        (own, other)
+                    } else {
+                        (other, own)
+                    };
+                    note((high, (0.0, low.1)), ends[next]);
+                }
+            }
+            if beside < 8 {
+                note((own, (0.0, own.1)), None);
+            }
+        }
+        let (key, to) = lowest.unwrap();
+        (key.0.0, to)
+    };
+    loop {
+        let too_full = pools.iter().enumerate().find_map(|(index, pool)| {
+            let (level, to) = way_out(&pool.pits);
+            let most = holds(&pool.pits, level);
+            (pool.water > most + 1e-9).then_some((index, most, to))
+        });
+        let Some((index, most, to)) = too_full else {
+            break;
+        };
+        let Some(to) = to else {
+            left += pools[index].water - most;
+            pools[index].water = most;
+            continue;
+        };
+        let other = (pools.iter())
+            .position(|pool| pool.pits.contains(&to))
+            .unwrap();
+        let (level, back) = way_out(&pools[other].pits);
+        let other_holds = holds(&pools[other].pits, level);
+        let is_full = pools[other].water >= other_holds - 1e-9;
+        if is_full && back.is_some_and(|back| pools[index].pits.contains(&back)) {
+            let (mut one, mut two) = (pools[index].clone(), pools[other].clone());
+            // What is too much stands on top of both.
+            let water = one.water + two.water;
+            (one.water, two.water) = (most, other_holds);
+            pools[index] = PlainPool {
+                pits: [one.pits.as_slice(), &two.pits].concat(),
+                water,
+                parts: vec![one, two],
+            };
+            pools.remove(other);
+        } else {
+            pools[other].water += pools[index].water - most;
+            pools[index].water = most;
+        }
+    }
+    let mut found: Vec<(usize, f64, f64)> = (pools.into_iter())
+        .flat_map(PlainPool::apart)
+        .filter(|pool| pool.water > 1e-9)
+        .map(|pool| {
+            let (mut low, mut high) = (0.0, way_out(&pool.pits).0);
+            for _ in 0..100 {
+                let middle = (low + high) / 2.0;
+                match holds(&pool.pits, middle) < pool.water {
+                    true => low = middle,
+                    false => high = middle,
+                }
+            }
+            let place = |cell: &usize| (heights[*cell], *cell);
+            let lowest = pool
+                .pits
+                .iter()
+                .copied()
+                .min_by(|one, two| place(one).partial_cmp(&place(two)).unwrap());
+            (lowest.unwrap(), pool.water, high)
+        })
+        .collect();
+    found.sort_by_key(|pool| pool.0);
+    (found, left)
+}
+
+fn rain_tree(heights: &[f64], width: usize, tile: (usize, usize), kept: usize) -> RainTree {
+    let height = heights.len() / width;
+    RainTree::build(
+        Layout::new(width, height, tile),
+        &mut Memory::new(heights, width),
+        &measures(width, height),
+        1.0,
+        (&std::env::temp_dir(), kept),
+        usize::MAX,
+        &mut |_| ControlFlow::Continue(()),
+    )
+    .unwrap()
+}
+
+/// How far apart the steps of the heights can be at most, on ground from 0 to `highest`.
+fn check_rain(
+    heights: &[f64],
+    width: usize,
+    tree: &RainTree,
+    (rain, soaks): (f64, f64),
+    highest: f64,
+    expected: &(Vec<(usize, f64, f64)>, f64),
+) {
+    let fallen = tree.fall(rain, soaks);
+    let (pools, _) = tree.pools(&fallen);
+    let stands = tree.sums(&fallen.water);
+    let mut found: Vec<(usize, f64, f64)> = (pools.iter())
+        .map(|pool| {
+            let (x, y) = pool.deepest;
+            let depth = pool.level - heights[y * width + x];
+            assert!((depth - pool.depth).abs() < 1e-12);
+            (y * width + x, stands[pool.hollow as usize], pool.level)
+        })
+        .filter(|pool| pool.1 > 1e-9)
+        .collect();
+    found.sort_by_key(|pool| pool.0);
+    assert_eq!(
+        found.len(),
+        expected.0.len(),
+        "{rain}: {found:?} {expected:?}"
+    );
+    for (found, expected) in found.iter().zip(&expected.0) {
+        assert_eq!(found.0, expected.0, "{rain}");
+        assert!(
+            (found.1 - expected.1).abs() < 1e-6,
+            "{rain}: {found:?} {expected:?}"
+        );
+        let apart = (found.2 - expected.2).abs();
+        assert!(apart <= highest / 64.0, "{rain}: {found:?} {expected:?}");
+    }
+    assert!(
+        (fallen.left - expected.1).abs() < 1e-6,
+        "{rain}: {fallen:?} {expected:?}"
+    );
+    let stands: f64 = fallen.water.iter().sum();
+    let all = stands + fallen.soaked + fallen.left;
+    assert!(
+        (all - fallen.fell).abs() < 1e-9 * fallen.fell.max(1.0),
+        "{all}"
+    );
+}
+
+#[test]
+fn rain_runs_from_hollow_to_hollow_as_one_by_one_in_tiles_of_any_size() {
+    let (width, height) = (19, 14);
+    let is_soft = |(x, y): (usize, usize)| (x / 4 + y / 3) % 2 == 0;
+    let mut partly = 0;
+    for seed in 1..=12 {
+        let highest = [3, 9, 1000][seed as usize % 3];
+        let heights = rough(width, height, highest, seed % 2 == 0, seed);
+        let with_data = heights.iter().filter(|it| !it.is_nan()).count() as f64;
+        let rains = [0.0, 0.05, 0.2, 0.6, 3.0].map(|part| part * highest as f64);
+        let soaks = [0.0, 0.5, 1.0][seed as usize % 3];
+        let expected = rains.map(|rain| {
+            rain_whole(&heights, width, &|cell| {
+                let soft = is_soft((cell % width, cell / width));
+                rain * if soft { 1.0 - soaks } else { 1.0 }
+            })
+        });
+        partly += expected[2].0.len();
+        for (tile, kept) in [(100, 100), (8, 8), (5, 7), (3, 2), (1, 4), (1, 1), (6, 5)]
+            .into_iter()
+            .zip([
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                usize::MAX,
+                0,
+            ])
+        {
+            let mut tree = rain_tree(&heights, width, tile, kept);
+            tree.soften(&measures(width, height), &is_soft, &mut |_| {
+                ControlFlow::Continue(())
+            })
+            .unwrap();
+            for (rain, expected) in rains.into_iter().zip(&expected) {
+                check_rain(
+                    &heights,
+                    width,
+                    &tree,
+                    (rain, soaks),
+                    highest as f64,
+                    expected,
+                );
+                let fell = tree.fall(rain, soaks).fell;
+                assert!((fell - rain * with_data * ACROSS * DOWN).abs() < 1e-6);
+            }
+        }
+    }
+    assert!(partly > 60, "{partly}");
+}
+
+#[test]
+fn so_much_rain_that_all_is_full_gives_the_ponds_of_the_filled_heights() {
+    for seed in 1..=12 {
+        let highest = [3, 9, 1000][seed as usize % 3];
+        let heights = rough(23, 17, highest, seed % 2 == 0, seed);
+        for tile in [(100, 100), (5, 7), (3, 2)] {
+            let (field, _) = field_in(&heights, 23, tile, usize::MAX);
+            let mut source = Memory::new(&heights, 23);
+            let around = nothing_around(23, 17);
+            let go_on = &mut |_| ControlFlow::Continue(());
+            let ponds = (field.ponds_of(&mut source, 1.0, EVERY, &around, go_on)).unwrap();
+            let tree = rain_tree(&heights, 23, tile, usize::MAX);
+            let cells: Vec<(usize, usize)> = (ponds.list.iter())
+                .map(|pond| cell_of(pond.deepest, 23))
+                .map(|cell| (cell % 23, cell / 23))
+                .collect();
+            let numbers = tree.ponds(&cells).unwrap();
+            let fallen = tree.fall(1e9, 0.0);
+            let mut stands = vec![0.0; ponds.list.len() + 1];
+            for (&number, &water) in numbers.iter().zip(&fallen.water) {
+                stands[number as usize] += water;
+            }
+            let (pools, _) = tree.pools(&fallen);
+            assert!(
+                stands[0] < 1e-9,
+                "water stands beside the ponds: {stands:?}"
+            );
+            assert_eq!(pools.len(), ponds.list.len());
+            for pool in pools {
+                let pond = &ponds.list[numbers[pool.hollow as usize] as usize - 1];
+                assert_eq!(pool.level, pond.level);
+                assert!((pool.area - pond.area).abs() < 1e-6, "{pool:?} {pond:?}");
+                assert!((stands[pond.number as usize] - pond.volume).abs() < 1e-3);
+            }
+        }
+    }
 }

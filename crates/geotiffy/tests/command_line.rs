@@ -6337,6 +6337,91 @@ fn a_statistic_around_each_pixel_is_made_from_the_command_line() {
 }
 
 #[test]
+fn rain_fills_ponds_in_part_and_soaks_into_soft_ground() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide. All of it is a lawn.
+    let (site, picture, soft) = (at("site.tif"), at("picture.tif"), at("soft.tif"));
+    test_files::write_surface(Path::new(&site), (300, 160), 0.1, |column, row| {
+        match (40..80).contains(&column) && (60..100).contains(&row) {
+            true => 0.04 - 0.3,
+            false => column as f32 * 0.001,
+        }
+    });
+    let (west, north) = test_files::GROUND_CORNER;
+    let transform = [west, 0.1, 0.0, north, 0.0, -0.1];
+    test_files::write_rgba(Path::new(&picture), (300, 160), transform, 32631, |_, _| {
+        [90, 130, 60, 255]
+    });
+    let near = |value: &Value, wanted: f64| {
+        let value = value.as_f64().unwrap();
+        assert!((value / wanted - 1.0).abs() < 2e-3, "{value} for {wanted}");
+    };
+    let ponds = ["ponds", &site, "--as-is", "--json"];
+    let dry = run_json(&ponds);
+    assert_eq!(
+        (&dry["rain"], &dry["ponds"][0]["after_rain"]),
+        (&Value::Null, &Value::Null)
+    );
+    let wet = run_json(&[&ponds[..], &["--rain", "10"]].concat());
+    // The basin gets the rain of the strip east of it, with a pixel more on each side.
+    let gets = 26.1 * 4.2 * 0.01;
+    near(&wet["ponds"][0]["after_rain"]["volume"], gets);
+    near(&wet["ponds"][0]["after_rain"]["depth"], gets / 16.0);
+    near(&wet["rain"]["fell"], 30.0 * 16.0 * 0.01);
+    near(&wet["rain"]["left"], 4.8 - gets);
+    assert_eq!(wet["rain"]["soaked"], json!(0.0));
+    // The full pond is described as without rain.
+    assert_eq!(wet["ponds"][0]["volume"], dry["ponds"][0]["volume"]);
+
+    assert_eq!(run(&["soft-ground", &picture, &soft]).0, Some(0));
+    for told in [["--picture", &picture], ["--soft", &soft]] {
+        let half = run_json(&[&ponds[..], &["--rain", "10", "--soaks", "50"], &told].concat());
+        near(&half["rain"]["soaked"], 2.4);
+        near(&half["ponds"][0]["after_rain"]["volume"], gets / 2.0);
+    }
+
+    let result = at("water.gpkg");
+    let (code, text, errors) = run(&["ponds", &site, &result, "--as-is", "--rain", "10"]);
+    assert_eq!((code, errors.as_str()), (Some(0), ""));
+    assert!(text.contains("\nOf 4.8"), "{text}");
+    assert!(text.contains("0 of 1 are full."), "{text}");
+    assert!(text.contains(" % full: 0.069 deep on 16.0"), "{text}");
+    let drawn = run_json(&["info", &result, "--json"]);
+    assert_eq!(drawn["layers"][0]["features"], json!(1));
+    let (_, text, _) = run(&["ponds", &site, "--as-is", "--rain", "500"]);
+    assert!(text.contains("m³, full, at "), "{text}");
+    // Without rain there is nothing to draw.
+    let none = at("none.gpkg");
+    let (code, text, errors) = run(&["ponds", &site, &none, "--as-is", "--rain", "0"]);
+    assert_eq!(code, Some(0));
+    assert!(errors.contains("no file was written"), "{errors}");
+    assert!(text.contains("m³, dry, at "), "{text}");
+    assert!(!Path::new(&none).exists());
+
+    for (wrong, code, why) in [
+        (&["--rain", "-1"][..], 1, "0 or more"),
+        (
+            &["--rain", "1", "--soaks", "120", "--soft", &soft],
+            1,
+            "0 to 100 %",
+        ),
+        (&["--rain", "1", "--soaks", "50"], 2, "--picture"),
+        (&["--rain", "1", "--soft", &soft], 2, "--soaks"),
+        (&["--soaks", "50", "--soft", &soft], 2, "--rain"),
+    ] {
+        let (found, _, errors) = run(&[&ponds[..], wrong].concat());
+        assert_eq!(found, Some(code), "{wrong:?}: {errors}");
+        assert!(errors.contains(why), "{wrong:?}: {errors}");
+    }
+}
+
+#[test]
 fn ponds_are_listed_and_drawn_and_a_drain_empties_one() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

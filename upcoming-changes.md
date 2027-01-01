@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Part 1 is built (2026-12-31), and part 2 too. Part 3, rain, is next, and planned with the user first.
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is next, and is planned with the user first.
 
 **Decided by the user (2026-12-31)**
 
@@ -2011,12 +2011,20 @@ the ground of the map are used as they are.
    `python/tests/test_measuring.py`. On the trial at full detail, 2 cm: 6 s, 114 ponds, 78 of them mostly seen. The usual limits of 2 cm and 0.25 m2 stay: with 1 cm there are 17 more seen
    ones that hold 1% more water. The cause is that of the place where a pond runs over. On the paved path that is at the edge of the lawn, which rises too gently for a step, and not at the joint of the slabs measured with a tape, over which water would
    run later. A step has to rise 1.5 cm at once and level off behind: without that, noise made 35 steps where there are 13 now. No cause names a wall, since water never runs over one first.
-3. **Rain,** with soft ground.
+3. ~~Rain, with soft ground~~: done on 2026-12-31 (branch `standing-water-3`), with all suites passing on Windows and Linux. `geotiffy ponds --rain MM --soaks PERCENT --picture FILE`,
+   `geotiffy soft-ground`, and the same in Python. Code: `flow/rain.rs`, `rainfall.rs` and `soft_ground.rs` in the core, `ponds.rs` and `soft_ground.rs` in the program; tests: `flow/tests.rs`
+   (against a plain version that moves the water one body at a time, in tiles of any size), `core/tests/standing_water.rs`, `command_line.rs`, `python/tests/test_measuring.py`.
+   - **The tree over tiles is exact,** and nothing is worked on coarser. Each tile keeps only those passes between its waters that its own shortest tree needs, and the tree of the layer comes
+     from these. More than 10 million lowest places are refused; 116 million pixels of a forest have about 0.4 million.
+   - **Fast enough for a slider:** on the trial 0.3 s to prepare and 3 ms for each amount of rain, on the forest 4 s and 80 ms.
+   - **Small hollows hold water too.** On the trial they take up about 0.5 mm of 25 mm of rain, about what a real surface does.
+   - **For the slider "Rain:"** on the trial, 2 mm fill 49 of 114 ponds, 10 mm fill 100 and 25 mm 110. So what matters lies below about an inch.
+   - **Soft ground is what is green:** the index ExG, which Geotiffy had already, over cells of 25 cm, from 0.05 on. On the trial's picture, paving lies near 0 and grass from 0.1 to 0.4, and the walk, drives,
+     patio and roof came out right. Not known: dry grass, winter, bare soil. Trees count as soft. "Soaks into soft ground:" is a percentage, and only of the rain that falls there.
+   - **With the real picture of the trial,** two thirds of the ground count as soft. Of 25 mm of rain, all 114 ponds get some water; with half of it soaking in, still all, and with all of it soaking in, 87. In each case what fell is what
+     stands, soaked in and left. The command takes 8 to 12 s there, most of it to find the ground, the buildings and the ponds.
 4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
 5. **Confirming, the report,** the guide and the README.
-
-**To settle before part 3 is built** (part 2 needs each hollow full, and no tree)**:** the tree of hollows over tiles. The paper works on one raster in memory. Either the trees of tiles are joined at their edges, as the filling is, or a layer too large is worked
-on coarser and says so. Tried first on made-up ground, against a version in memory.
 
 **What can go wrong (each gets a test)**
 

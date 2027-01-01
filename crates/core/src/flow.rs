@@ -9,6 +9,7 @@ mod field;
 mod fill;
 mod layout;
 mod ponds;
+mod rain;
 mod store;
 mod streams;
 #[cfg(test)]
@@ -67,7 +68,8 @@ pub const MOST_STREAMS: usize = 1_000_000;
 pub const STREAM_COLUMNS: [&str; 3] = ["strahler", "drains", "length"];
 
 pub use ponds::{Holding, POND_COLUMNS, Pond, PondPlace};
-pub(crate) use ponds::{Least, NEAR_BUILDING, Ponds, ROOF, Surroundings, UNSEEN};
+pub(crate) use ponds::{Least, NEAR_BUILDING, Ponds, ROOF, Surroundings, UNSEEN, kind_of};
+pub(crate) use rain::{Pool, RainTree};
 
 pub(crate) use field::check_shapes;
 pub use field::{Downhill, FlowField, Hollow, MOST_SNAP, MaskGrid, Watershed};

@@ -403,6 +403,33 @@ impl Cells {
         engine::failure().map_or(Ok(()), Err)
     }
 
+    /// The mark of a cell without data.
+    pub(crate) const NO_MARK: u8 = 255;
+
+    /// Writes a mark for each of them as a GeoTIFF file, in the coordinate system of `source`.
+    pub(crate) fn write_marks(&self, marks: Vec<u8>, source: &Raster, path: &Path) -> Result<()> {
+        engine::forget_error();
+        let options = RasterCreationOptions::from_iter(["COMPRESS=DEFLATE", "TILED=YES"]);
+        let mut dataset = DriverManager::get_driver_by_name("GTiff")?
+            .create_with_band_type_with_options::<u8, _>(
+                path,
+                self.size.0,
+                self.size.1,
+                1,
+                &options,
+            )
+            .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
+        dataset.set_geo_transform(&self.transform)?;
+        if let Some(crs) = &source.info().crs {
+            dataset.set_spatial_ref(&crs.reference()?)?;
+        }
+        let mut band = dataset.rasterband(1)?;
+        band.set_no_data_value(Some(f64::from(Cells::NO_MARK)))?;
+        band.write((0, 0), self.size, &mut Buffer::new(self.size, marks))?;
+        dataset.close()?;
+        engine::failure().map_or(Ok(()), Err)
+    }
+
     /// The lowest height in metres in each, or not a number where no pixel has data.
     fn lowest(
         &self,

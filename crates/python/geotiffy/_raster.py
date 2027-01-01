@@ -67,8 +67,10 @@ from ._results import (
     MapTiles,
     Polygonized,
     Pond,
+    PondAfterRain,
     Ponds,
     Profile,
+    Rain,
     RouteClearance,
     Sample,
     SampleSummary,
@@ -725,6 +727,22 @@ class Raster:
         tell(
             _engine.not_ground(self._engine, to_path(path), *settings, bool(kinds), self._one(band), request, progress)
         )
+
+    def soft_ground(
+        self,
+        path: Path,
+        *,
+        green: float = 0.05,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> None:
+        """Makes a new GeoTIFF file that marks soft ground, such as lawns, in a picture in colour: 1 where it is green, 0 where it
+        is not, and no data where the picture shows nothing, on cells of about 25 cm. The crown of a tree is green too, and dry
+        grass and bare soil are not: correct the file where it is wrong, then give it to `Raster.ponds` as `soft`.
+
+        green: how green soft ground is at least, from the index ExG: paving lies near 0, and grass from about 0.1 on.
+        """
+        _engine.soft_ground(self._engine, to_path(path), float(green), bool(overwrite), progress)
 
     def bare_ground(
         self,
@@ -1383,6 +1401,10 @@ class Raster:
         crs: AnyCrs | None = None,
         least_depth: float = 0.02,
         least_area: float = 0.25,
+        rain: float | None = None,
+        soaks: float = 0.0,
+        picture: Raster | Path | None = None,
+        soft: Raster | Path | None = None,
         window: float = 18.0,
         slope: float = 15.0,
         threshold: float = 0.5,
@@ -1393,8 +1415,8 @@ class Raster:
         progress: Progress | None = None,
     ) -> Ponds:
         """Finds every place where water stands after rain on the surface of a drone survey, as if every hollow were full. Trees
-        are taken off first, and buildings stay, since water runs around them. It is a look at the shape of the ground: no rain,
-        no drains but those given, and no time.
+        are taken off first, and buildings stay, since water runs around them. It is a look at the shape of the ground: no
+        drains but those given, and no time. With `rain`, that much falls in place of filling every hollow.
 
             surface = geotiffy.open("dsm.tif")
             found = surface.ponds("ponds.gpkg", drains=[(500200, 4980300)])
@@ -1410,11 +1432,29 @@ class Raster:
         drains: places where water leaves, in the coordinates of the file or in those of `crs`. Each counts for the lowest place
             within 30 cm.
         least_depth, least_area: smaller ones are only counted, in metres and square metres.
+        rain: how much falls, in millimetres, all of it at once. Each pond says what stands in it then, and the file gets a
+            polygon around each body of water in place of the full ponds.
+        soaks: how much of the rain on soft ground soaks in, in percent. It is your own estimate, which depends on the soil and on
+            how wet it is. Where the ground is soft is said by one of the next two.
+        picture: a picture in colour, such as the orthophoto of the survey: soft ground is where it is green, as
+            `Raster.soft_ground` finds it. Roofs are never soft.
+        soft: a raster that has data other than 0 where the ground is soft, such as a corrected one of `Raster.soft_ground`.
         """
         if path is None and overwrite:
             raise ValueError("overwrite is for the file of ponds, and there is none")
         if as_is and kinds is not None:
             raise ValueError("kinds says what stands on the ground, and as_is that nothing does")
+        if picture is not None and soft is not None:
+            raise ValueError("picture and soft both say where the ground is soft")
+        if rain is None and (soaks or picture is not None or soft is not None):
+            raise ValueError("soaks, picture and soft are for rain, and there is none")
+        if soaks and picture is None and soft is None:
+            raise ValueError("soaks needs to know where the ground is soft: give a picture, or soft")
+        told = None
+        if picture is not None:
+            told = (to_source(picture), True)
+        elif soft is not None:
+            told = (to_source(soft), False)
         settings = (
             to_amount(window, "window"),
             to_amount(slope, "slope"),
@@ -1430,10 +1470,17 @@ class Raster:
             [(float(x), float(y)) for x, y in drains],
             definition(crs),
             (float(least_depth), float(least_area)),
+            None if rain is None else (float(rain), float(soaks)),
+            told,
             None if path is None else (to_path(path), bool(overwrite)),
             progress,
         )
-        return Ponds([Pond(**pond) for pond in found.pop("ponds")], **found)
+        ponds = []
+        for pond in found.pop("ponds"):
+            after = pond.pop("after_rain")
+            ponds.append(Pond(**pond, after_rain=None if after is None else PondAfterRain(**after)))
+        fallen = found.pop("rain")
+        return Ponds(ponds, **found, rain=None if fallen is None else Rain(**fallen))
 
     def viewshed(
         self,

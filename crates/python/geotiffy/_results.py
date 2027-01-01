@@ -471,6 +471,39 @@ class Pond:
     that was not seen."""
     rise: float | None
     """How much that rises, in metres: the edge at once, or the ground over the last half metre."""
+    after_rain: PondAfterRain | None = None
+    """What stands in it after the rain, when `ponds` was asked for some. All else here is as when it is full."""
+
+
+@dataclass(frozen=True)
+class PondAfterRain:
+    """What stands in a pond after some rain."""
+
+    volume: float
+    share: float
+    """How much of what the pond holds that is, from 0 to 1."""
+    depth: float
+    """At its deepest, in the unit of the heights. That can be another place than when the pond is full."""
+    area: float
+    """Under water, in one place or in several, until these become one."""
+
+
+@dataclass(frozen=True)
+class Rain:
+    """What became of some rain. What `fell` is the sum of `soaked`, `left`, `stands` and `elsewhere`, all of them volumes."""
+
+    millimetres: float
+    soaks: float
+    """How much of the rain on soft ground soaks in, in percent, as it was asked for."""
+    fell: float
+    """On all of the surface that has heights."""
+    soaked: float
+    left: float
+    """Over the edge, into a drain, or into ground without heights."""
+    stands: float
+    """In the ponds."""
+    elsewhere: float
+    """In the hollows that are smaller than asked."""
 
 
 @dataclass(frozen=True)
@@ -484,6 +517,8 @@ class Ponds:
     """That of the heights."""
     in_metres: bool
     """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
+    rain: Rain | None = None
+    """What became of the rain, when there was some."""
 
 
 @dataclass(frozen=True)

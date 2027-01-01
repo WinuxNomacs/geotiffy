@@ -578,6 +578,56 @@ def test_ponds_are_found_with_what_holds_them_and_a_drain_empties_one(tmp_path):
         raster.ponds(overwrite=True)
 
 
+def test_rain_fills_ponds_in_part_and_soaks_into_what_is_green(tmp_path):
+    """Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide, half of it lawn."""
+    ground = np.tile(np.arange(300, dtype="float32") * 0.001, (160, 1))
+    ground[60:100, 40:80] = 0.04 - 0.3
+    place = {"crs": 32631, "bounds": (WEST, NORTH - 16, WEST + 30, NORTH)}
+    geotiffy.write(tmp_path / "site.tif", ground, units="m", **place)
+    colours = np.full((3, 160, 300), 120, "uint8")
+    colours[1, 80:] = 200
+    geotiffy.write(tmp_path / "picture.tif", colours, **place)
+    raster = geotiffy.open(tmp_path / "site.tif")
+    assert raster.ponds(as_is=True).rain is None
+
+    found = raster.ponds(tmp_path / "water.gpkg", as_is=True, rain=10)
+    [basin] = found.ponds
+    rain, after = found.rain, basin.after_rain
+    # On the basin itself and the ground east of it, with a pixel more on each side, which falls into it too.
+    wanted = 26.1 * 4.2 * 0.01 * GROUND
+    assert after.volume == pytest.approx(wanted, rel=1e-3)
+    assert (after.area, after.depth) == (pytest.approx(basin.area), pytest.approx(wanted / basin.area, rel=1e-3))
+    assert after.share == pytest.approx(after.volume / basin.volume, rel=1e-4)
+    assert (rain.millimetres, rain.soaks, rain.soaked) == (10, 0, 0)
+    assert rain.fell == pytest.approx(30 * 16 * 0.01 * GROUND, rel=1e-4)
+    assert rain.stands + rain.left + rain.elsewhere == pytest.approx(rain.fell)
+    assert "1 feature" in repr(geotiffy.open_vector(tmp_path / "water.gpkg"))
+
+    half = raster.ponds(as_is=True, rain=10, soaks=50, picture=tmp_path / "picture.tif")
+    assert half.rain.soaked == pytest.approx(rain.fell / 4)
+    assert half.ponds[0].after_rain.volume == pytest.approx(wanted * 0.75, rel=1e-3)
+    geotiffy.open(tmp_path / "picture.tif").soft_ground(tmp_path / "soft.tif")
+    assert raster.ponds(as_is=True, rain=10, soaks=50, soft=tmp_path / "soft.tif") == half
+    with pytest.raises(geotiffy.Error, match="exists"):
+        geotiffy.open(tmp_path / "picture.tif").soft_ground(tmp_path / "soft.tif")
+    with pytest.raises(geotiffy.Error, match="colour"):
+        raster.soft_ground(tmp_path / "other.tif")
+
+    for wrong, why in [
+        ({"rain": -1}, "0 or more"),
+        ({"rain": 1, "soaks": 101, "soft": tmp_path / "soft.tif"}, "0 to 100 %"),
+    ]:
+        with pytest.raises(geotiffy.Error, match=why):
+            raster.ponds(**wrong)
+    for wrong, why in [
+        ({"soaks": 50}, "for rain"),
+        ({"rain": 1, "soaks": 50}, "where the ground is soft"),
+        ({"rain": 1, "picture": "a.tif", "soft": "b.tif"}, "both"),
+    ]:
+        with pytest.raises(ValueError, match=why):
+            raster.ponds(**wrong)
+
+
 def test_ponds_of_a_raster_in_degrees_are_measured_on_the_ground(tmp_path):
     # Pixels of about 10 cm at 45 degrees north, where a degree is 78 847 m to the east and 111 132 m to the north.
     across, down = 0.1 / 78_847, 0.1 / 111_132

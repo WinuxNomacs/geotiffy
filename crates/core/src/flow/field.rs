@@ -13,6 +13,7 @@ use gdal::vector::{Geometry, OGRFieldType, OGRwkbGeometryType};
 use super::drained::{Graph, Target, order, target};
 use super::fill::NONE;
 use super::layout::{AROUND, Layout, ring_index, ring_length};
+use super::rain::{MOST_PITS, Pool, RainTree};
 use super::store::{self, Store};
 use super::{
     FLOWS_OUT, Flow, Heights, MOST_STREAMS, Measures, NO_DIRECTION, Sink, Source, Spread, TILE,
@@ -62,6 +63,8 @@ pub struct FlowField {
     pub(super) transform: Affine,
     pub(super) crs: Option<Crs>,
     flow: Flow,
+    /// The cells where water leaves besides, such as drains.
+    holes: Vec<(usize, usize)>,
     /// The large hollows measured so far, the oldest first.
     known: Mutex<VecDeque<Known>>,
     /// From so many cells on, a hollow is kept.
@@ -377,14 +380,16 @@ impl Raster {
         );
         let folder = std::env::temp_dir();
         let most = (super::MOST_KEPT, MOST_KEPT);
-        FlowField::build(
+        let mut field = FlowField::build(
             layout,
             &mut source,
             measures,
             place,
             (&folder, most),
             on_progress,
-        )
+        )?;
+        field.holes = source.holes;
+        Ok(field)
     }
 }
 
@@ -645,8 +650,68 @@ impl FlowField {
                 in_metres: measures_in_metres,
                 ..flow
             },
+            holes: Vec::new(),
             known: Mutex::default(),
             large: LARGE,
+        })
+    }
+
+    /// The tree of the hollows of the heights in `band` of `raster`, which the flow was worked out from, to let rain fall on them.
+    /// `unit` takes them to metres.
+    pub(crate) fn rain_tree(
+        &self,
+        raster: &Raster,
+        band: usize,
+        unit: f64,
+        on_progress: OnProgress,
+    ) -> Result<RainTree> {
+        self.check(raster)?;
+        RainTree::build(
+            self.layout,
+            &mut self.drained_heights(raster, band)?,
+            &self.measures,
+            unit,
+            (&std::env::temp_dir(), MOST_KEPT),
+            MOST_PITS,
+            on_progress,
+        )
+    }
+
+    /// Says which cells, in columns and rows, are soft ground.
+    pub(crate) fn soften(
+        &self,
+        tree: &mut RainTree,
+        is_soft: &(dyn Fn((usize, usize)) -> bool + Sync),
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        tree.soften(&self.measures, is_soft, on_progress)
+    }
+
+    /// Those heights, with the places where water leaves as ground without data.
+    fn drained_heights<'a>(&self, raster: &'a Raster, band: usize) -> Result<Drained<'a>> {
+        Ok(Drained {
+            heights: Heights {
+                raster,
+                band,
+                about: raster.number_band(band)?,
+            },
+            holes: self.holes.clone(),
+        })
+    }
+
+    /// Writes the number of the pool that covers each cell, from 1 on, and 0 for none, in a GeoTIFF file. `within` is the pool of each
+    /// hollow of the tree, as [`RainTree::pools`] gives it.
+    pub(crate) fn write_pools(
+        &self,
+        (raster, band): (&Raster, usize),
+        (tree, pools, within): (&RainTree, &[Pool], &[Option<u32>]),
+        path: &Path,
+        on_progress: OnProgress,
+    ) -> Result<()> {
+        let mut heights = self.drained_heights(raster, band)?;
+        self.write_whole_numbers(path, on_progress, &mut |tile| {
+            let heights = heights.read(self.layout.window(tile))?;
+            tree.covered(tile, &heights, pools, within)
         })
     }
 
