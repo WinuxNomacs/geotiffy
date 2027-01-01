@@ -81,11 +81,23 @@ while($p.MainWindowTitle -ne 'Geotiffy' -and $clock.ElapsedMilliseconds -lt 1500
 $h=$p.MainWindowHandle; $w=$A::FromHandle($h)
 function Find($n){ $c=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); for($i=0;$i -lt 40;$i++){ $e=$w.FindFirst($T::Descendants,$c); if($e){return $e}; Start-Sleep -Milliseconds 100 }; throw "not found: $n" }
 function Press($n){ $e=Find $n; $toggle=$null; if($e.TryGetCurrentPattern([Windows.Automation.TogglePattern]::Pattern,[ref]$toggle)){$toggle.Toggle()}else{$e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()}; "pressed $n"; Start-Sleep -Milliseconds 700 }
+# Brings what is far down a panel into sight with the wheel. A turn of it moves a panel only a little here, and only after the
+# pointer has moved, so it takes many. Ends when the panel moves no further.
+function Scroll-To($n){ $still=0; $was=$null
+  for($i=0;$i -lt 200 -and $still -lt 6;$i++){ $r=(Find $n).Current.BoundingRectangle; $m=(Find 'Map').Current.BoundingRectangle
+    if($r.Y+$r.Height -lt $m.Y+$m.Height-10){ break }
+    if($r.Y -eq $was){ $still++ }else{ $still=0 }; $was=$r.Y
+    $at=[Shot]::Inside($h,[int]($r.X+60+$i%2),[int]($m.Y+$m.Height-120)); [Shot]::Wheel($h,$at.X,$at.Y,-1); Start-Sleep -Milliseconds 150 } }
+# Opens a section that folds, which takes a click.
+function Open-Section($n){ Scroll-To $n; ClickOn (Find $n); "opened $n" }
 function ClickOn($e){ $r=$e.Current.BoundingRectangle; $at=[Shot]::Inside($h,[int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2)); Click $at.X $at.Y }
 # Opens the list behind a label, and chooses from it.
 function Choose($list,$entry){ $type=New-Object Windows.Automation.PropertyCondition($A::ControlTypeProperty,[Windows.Automation.ControlType]::ComboBox)
   $name=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$list); $both=New-Object Windows.Automation.AndCondition($type,$name)
-  $e=$w.FindFirst($T::Descendants,$both); if(-not $e){throw "no list: $list"}; ClickOn $e
+  $e=$w.FindFirst($T::Descendants,$both); if(-not $e){throw "no list: $list"}
+  # One far down a panel is out of sight.
+  $scroll=$null; if($e.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){ $scroll.ScrollIntoView(); Start-Sleep -Milliseconds 500; $e=$w.FindFirst($T::Descendants,$both) }
+  ClickOn $e
   [Shot]::Save($h,"$Out\list-$($entry -replace '[\\/:*?"<>|]','-').png"); $e=Find $entry
   # A long list scrolls.
   $scroll=$null; if($e.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern,[ref]$scroll)){ $scroll.ScrollIntoView(); Start-Sleep -Milliseconds 300 }

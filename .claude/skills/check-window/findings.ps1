@@ -1,12 +1,15 @@
 # The panel "Findings" on the site of make_ponds.py: opens the panel, keeps the findings in a new file, adds two with clicks on the map,
 # says how serious the second is and gives it a measurement beyond its limit, chooses the first by its mark, and takes a pond of the job
-# "Find standing water" as a third. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
+# "Find standing water" as a third. It then saves the report, two findings on each page, and the table. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [string]$Photos, [int]$Wait=60)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 function Is-Shown($n){ $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); $null -ne $w.FindFirst($T::Descendants,$shown) }
 function Wait-For($n){ $since=Get-Date
   while(-not (Is-Shown $n)){ if(((Get-Date)-$since).TotalSeconds -gt $Wait){ throw "no $n" }; Start-Sleep -Milliseconds 100 }
   "$n after {0:n1} s" -f ((Get-Date)-$since).TotalSeconds }
+function Wait-File($file){ $since=Get-Date
+  while(-not (Test-Path $file)){ if(((Get-Date)-$since).TotalSeconds -gt $Wait){ throw "no $file" }; Start-Sleep -Milliseconds 200 }
+  Start-Sleep 1; "$(Split-Path $file -Leaf) after {0:n1} s" -f ((Get-Date)-$since).TotalSeconds }
 # A place on the map, as fractions of the part of the window between the panels.
 function At($across,$down){ $r=(Find 'Map').Current.BoundingRectangle; [Shot]::Inside($h,[int]($r.X+$r.Width*$across),[int]($r.Y+$r.Height*$down)) }
 try {
@@ -33,5 +36,16 @@ try {
     Press 'Add them'; Wait-For 'Added 2 photos, 1 of them as new findings.'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-photos.png")
     "copies: $((Get-ChildItem "$Out\findings-photos" | ForEach-Object Name) -join ', ')"
     Press 'Photo gate.jpg'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-large.png") }
+  # The report and the table, as the section "Report" says.
+  Open-Section 'Report'; Start-Sleep 1; Scroll-To 'Save as CSV'; Choose 'On each page:' 'Two findings'; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-report.png")
+  Remove-Item "$Out\site-report.html","$Out\site-list.csv" -ErrorAction SilentlyContinue
+  Press 'Save the report'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Save report', (Join-Path (Resolve-Path $Out) 'site-report'))){ throw 'no dialog to save the report with' }
+  Wait-File "$Out\site-report.html"
+  Press 'Save as CSV'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Save as CSV', (Join-Path (Resolve-Path $Out) 'site-list'))){ throw 'no dialog to save the table with' }
+  Wait-File "$Out\site-list.csv"; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-saved.png")
+  "pages that begin anew in the report: $(([regex]::Matches((Get-Content "$Out\site-report.html" -Raw), 'class="[^"]*new-page')).Count)"
+  "rows of the table: $((Get-Content "$Out\site-list.csv").Count)"
 } catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 & (Join-Path $PWD 'target\release\geotiffy.exe') findings "$Out\findings.gpkg"

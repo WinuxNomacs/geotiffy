@@ -292,6 +292,11 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   at a place is yours to say.
 - "Levels" holds the words for how serious, which are your own: a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". "The survey"
   keeps its date, the equipment and the conditions with the findings.
+- "Report" in the panel makes what you hand over. "Save the report" writes one page for a browser, which prints it or saves it as PDF: how many findings there
+  are and how serious, the survey, a map with their numbers over the topmost picture of the map, a list, and then each finding with what was measured, what to
+  do and its photos. "On each page:" says what a printed page holds, as many findings as fit, one or two, and "Starts a new page in the report" of a finding
+  begins one there. No finding is cut across two pages. The photos in the report are pictures alone, without the place and the camera that the files name.
+  "Save as CSV" writes the findings as a table for a spreadsheet.
 - "Add photos" under a finding takes JPEG or PNG pictures of it. Each is copied into a folder beside the file of findings (`site-photos` for `site.gpkg`), and
   the original stays as it is. The finding shows them small, a click shows one large, and "Take away" takes one from the finding. Where a photo was taken is
   on the map while its finding is chosen, with where the camera looked, when the photo says so. A phone that saves HEIC has to be set to JPEG ("Most Compatible" on an iPhone).
