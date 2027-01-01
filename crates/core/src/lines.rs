@@ -9,7 +9,7 @@ use gdal::spatial_ref::SpatialRef;
 use gdal::vector::{
     Feature, FieldDefn, Geometry, LayerAccess, LayerOptions, OGRFieldType, OGRwkbGeometryType,
 };
-use gdal::{Dataset, DatasetOptions, DriverManager, GdalOpenFlags};
+use gdal::{Dataset, DatasetOptions, DriverManager, GdalOpenFlags, Metadata};
 
 use crate::crs::{Conversion, Crs};
 use crate::engine;
@@ -205,8 +205,26 @@ impl LineFile {
         let (reference, conversion) = self.systems(crs)?;
         let written = self.written(file);
         let systems = (reference.as_ref(), conversion.as_ref());
-        let count = self.fill(&written, name, kind, systems, columns, fill_all)?;
+        let count = self.fill(&written, name, kind, systems, columns, &[], fill_all)?;
         self.read_back(file, &written, count, look)
+    }
+
+    /// Writes points with these columns to a GeoPackage, as [`LineFile::write_areas`] writes polygons, and `about` with
+    /// the layer: names with what they stand for, which the file keeps beside its features. A layer without any point is
+    /// a file all the same.
+    pub(crate) fn write_points(
+        file: &Path,
+        name: &str,
+        crs: Option<&Crs>,
+        columns: &[(&str, OGRFieldType::Type)],
+        about: &[(&str, &str)],
+        fill_all: impl FnOnce(Fill) -> Result<()>,
+    ) -> Result<usize> {
+        let package = LineFile::GeoPackage;
+        let (reference, conversion) = package.systems(crs)?;
+        let systems = (reference.as_ref(), conversion.as_ref());
+        let kind = OGRwkbGeometryType::wkbPoint;
+        package.fill(file, name, kind, systems, columns, about, fill_all)
     }
 
     /// The system of the file, and how to get there from `crs`.
@@ -261,6 +279,7 @@ impl LineFile {
         Ok(count)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn fill(
         self,
         file: &Path,
@@ -268,6 +287,7 @@ impl LineFile {
         kind: OGRwkbGeometryType::Type,
         (crs, conversion): (Option<&SpatialRef>, Option<&Conversion>),
         columns: &[(&str, OGRFieldType::Type)],
+        about: &[(&str, &str)],
         fill_all: impl FnOnce(Fill) -> Result<()>,
     ) -> Result<usize> {
         engine::forget_error();
@@ -275,12 +295,15 @@ impl LineFile {
             .create_with_band_type::<u8, _>(file, 0, 0, 0)
             .map_err(|error| engine::failure().unwrap_or_else(|| error.into()))?;
         let precise = ["RFC7946=YES", "COORDINATE_PRECISION=9"];
-        let layer = dataset.create_layer(LayerOptions {
+        let mut layer = dataset.create_layer(LayerOptions {
             name,
             srs: crs,
             ty: kind,
             options: (self == LineFile::GeoJson).then_some(&precise),
         })?;
+        for (name, value) in about {
+            layer.set_metadata_item(name, value, "")?;
+        }
         for (name, kind) in columns {
             FieldDefn::new(name, *kind)?.add_to_layer(&layer)?;
         }
