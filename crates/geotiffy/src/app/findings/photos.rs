@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use eframe::egui::{self, Color32, Painter, Pos2, Rect, RichText, Stroke, TextureHandle, Ui, vec2};
 use geotiffy_core::{
-    Crs, Finding, PhotoFacts, convert_points, keep_photo, photo_facts, photo_folder, photo_picture,
+    Crs, Finding, LONGEST_PHOTO_PICTURE, PhotoFacts, convert_points, keep_photo, marked_picture,
+    photo_facts, photo_folder, photo_marks, photo_picture, save_marked,
 };
 
 use super::super::decorating::name_list;
@@ -17,6 +18,7 @@ use super::super::layers::{Action, note, warning};
 use super::super::panels::name;
 use super::super::view::Placing;
 use super::Listing;
+use super::marking::{Marking, Read};
 
 /// A photo taken no farther than this from a finding, in metres, is offered to it. Phones are a few metres off.
 const NEAR: f64 = 15.0;
@@ -70,8 +72,9 @@ enum Small {
 
 struct Large {
     photo: PathBuf,
-    reading: Option<Job<Result<geotiffy_core::Picture, String>>>,
-    picture: Option<Result<TextureHandle, String>>,
+    reading: Option<Job<Result<Read, String>>>,
+    /// The photo with the tools that draw on it, or why it cannot be read.
+    picture: Option<Result<Marking, String>>,
 }
 
 /// Places of photos on the map, for these places in degrees and this coordinate system.
@@ -99,7 +102,7 @@ fn name_of(photo: &Path) -> String {
     name.to_string_lossy().into_owned()
 }
 
-fn texture(context: &egui::Context, picture: &geotiffy_core::Picture) -> TextureHandle {
+pub(super) fn texture(context: &egui::Context, picture: &geotiffy_core::Picture) -> TextureHandle {
     let size = [picture.width, picture.height];
     let image = egui::ColorImage::from_rgba_unmultiplied(size, &picture.rgba);
     context.load_texture("photo", image, egui::TextureOptions::LINEAR)
@@ -122,7 +125,11 @@ impl Photos {
     pub fn is_read(&self) -> bool {
         let small = self.small.values();
         small.into_iter().all(|it| !matches!(it, Small::Reading(_)))
-            && (self.large.as_ref()).is_none_or(|large| large.reading.is_none())
+            && (self.large.as_ref()).is_none_or(|large| {
+                let is_saving =
+                    matches!(&large.picture, Some(Ok(marking)) if marking.saving.is_some());
+                large.reading.is_none() && !is_saving
+            })
     }
 
     fn small(&mut self, context: &egui::Context, photo: &Path) -> &Small {
@@ -132,7 +139,10 @@ impl Photos {
         let small = self.small.entry(photo.to_owned()).or_insert_with(|| {
             let photo = photo.to_owned();
             Small::Reading(Job::start(context, move || {
-                let picture = photo_picture(&photo, SMALL).map_err(|error| error.to_string())?;
+                // With what is drawn on it. Marks that cannot be read are said where the photo is seen large.
+                let picture = marked_picture(&photo, SMALL)
+                    .or_else(|_| photo_picture(&photo, SMALL))
+                    .map_err(|error| error.to_string())?;
                 let facts = photo_facts(&photo).map_err(|error| error.to_string())?;
                 Ok((picture, facts))
             }))
@@ -154,41 +164,87 @@ impl Photos {
         self.large = Some(Large {
             photo: photo.to_owned(),
             reading: Some(Job::start(context, move || {
-                photo_picture(&file, LARGE).map_err(|error| error.to_string())
+                let picture = photo_picture(&file, LARGE).map_err(|error| error.to_string())?;
+                Ok((
+                    picture,
+                    photo_marks(&file).map_err(|error| error.to_string()),
+                ))
             })),
             picture: None,
         });
     }
 
-    /// The photo that is looked at, in a window of its own over the map.
-    fn show_large(&mut self, context: &egui::Context) {
+    /// Saves the photo that is looked at, with its marks, as a picture of its own. `ask` finds out where, in the thread
+    /// that does the work.
+    pub fn save_marked(
+        &mut self,
+        context: &egui::Context,
+        photo: PathBuf,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let Some(Large {
+            photo: looked_at,
+            picture: Some(Ok(marking)),
+            ..
+        }) = &mut self.large
+        else {
+            return;
+        };
+        if *looked_at != photo || marking.saving.is_some() {
+            return;
+        }
+        marking.saving = Some(Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            let (file, overwrite) = super::super::saving::photo_name(chosen);
+            match save_marked(&photo, &file, LONGEST_PHOTO_PICTURE, overwrite) {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(format!("{error}.")),
+            }
+        }));
+    }
+
+    /// The photo that is looked at, in a window of its own over the map, with the tools that draw on it.
+    fn show_large(&mut self, context: &egui::Context, actions: &mut Vec<Action>) {
         let Some(large) = &mut self.large else {
             return;
         };
         if let Some(result) = large.reading.as_ref().and_then(Job::result) {
             large.reading = None;
             large.picture = Some(match result {
-                Some(Ok(picture)) => Ok(texture(context, &picture)),
+                Some(Ok(read)) => Ok(Marking::new(context, read)),
                 Some(Err(problem)) => Err(problem),
                 None => Err("It could not be read.".to_owned()),
             });
         }
         let mut is_open = true;
         let screen = context.content_rect().size();
-        egui::Window::new(name_of(&large.photo))
+        let title = name_of(&large.photo);
+        // The heading is ours: the bar that egui gives a window is a stop for Tab without a name.
+        egui::Window::new("Photo of a finding")
             .id(egui::Id::unique("photo of a finding"))
-            .open(&mut is_open)
-            .collapsible(false)
+            .title_bar(false)
             .default_size(screen * 0.6)
             .max_size(screen * 0.9)
-            .show(context, |ui| match &large.picture {
-                None => note(ui, "Reading the photo…"),
-                Some(Err(problem)) => warning(ui, problem),
-                Some(Ok(picture)) => {
-                    let room = ui.available_size().max(vec2(160.0, 120.0));
-                    let size = picture.resolution_vec2();
-                    let fits = (room.x / size.x).min(room.y / size.y).min(1.0);
-                    ui.image((picture.id(), size * fits));
+            .show(context, |ui| {
+                ui.horizontal(|ui| {
+                    ui.strong(&title);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let close = ui.button("Close");
+                        name(&close, "Close the photo");
+                        is_open = !close.clicked();
+                    });
+                });
+                match &mut large.picture {
+                    None => note(ui, "Reading the photo…"),
+                    Some(Err(problem)) => warning(ui, problem),
+                    Some(Ok(marking)) => {
+                        // The small picture shows the marks too: it is read anew.
+                        if marking.show(ui, &large.photo, actions) {
+                            self.small.remove(&large.photo);
+                        }
+                    }
                 }
             });
         if !is_open {
@@ -234,6 +290,16 @@ impl Listing {
     fn photo_file(&self, name: &str) -> Option<PathBuf> {
         let kept = self.kept.as_ref()?;
         Some(photo_folder(&kept.file).join(name))
+    }
+
+    /// Saves the photo that is looked at large, with its marks, as a picture of its own.
+    pub fn save_marked_photo(
+        &mut self,
+        context: &egui::Context,
+        photo: PathBuf,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        self.photos.save_marked(context, photo, ask);
     }
 
     /// Asks for photos, in a thread of its own: for the chosen finding, or of a visit, to be offered by their places.
@@ -642,7 +708,7 @@ impl Listing {
         if let Some(photo) = removed {
             self.remove_photo(index, &photo);
         }
-        self.photos.show_large(&context);
+        self.photos.show_large(&context, actions);
     }
 
     /// Where the photos of the chosen finding were taken, or those of a visit that are offered, in the coordinates of the map,

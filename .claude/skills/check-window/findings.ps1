@@ -1,6 +1,6 @@
 # The panel "Findings" on the site of make_ponds.py: opens the panel, keeps the findings in a new file, adds two with clicks on the map,
 # says how serious the second is and gives it a measurement beyond its limit, chooses the first by its mark, and takes a pond of the job
-# "Find standing water" as a third. It then saves the report, two findings on each page, and the table, and packs the map to share into a new folder. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
+# "Find standing water" as a third. It then saves the report, two findings on each page, and the table, and packs the map to share into a new folder. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places, and draws an arrow and a blur on one of them. Captures each step, and lists the file with the command at the end. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [string]$Photos, [int]$Wait=60)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 function Is-Shown($n){ $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); $null -ne $w.FindFirst($T::Descendants,$shown) }
@@ -11,6 +11,7 @@ function Wait-File($file){ $since=Get-Date
   while(-not (Test-Path $file)){ if(((Get-Date)-$since).TotalSeconds -gt $Wait){ throw "no $file" }; Start-Sleep -Milliseconds 200 }
   Start-Sleep 1; "$(Split-Path $file -Leaf) after {0:n1} s" -f ((Get-Date)-$since).TotalSeconds }
 # A place on the map, as fractions of the part of the window between the panels.
+function On-Photo($across,$down){ $r=(Find 'Photo to draw on').Current.BoundingRectangle; [Shot]::Inside($h,[int]($r.X+$r.Width*$across),[int]($r.Y+$r.Height*$down)) }
 function At($across,$down){ $r=(Find 'Map').Current.BoundingRectangle; [Shot]::Inside($h,[int]($r.X+$r.Width*$across),[int]($r.Y+$r.Height*$down)) }
 try {
   Start-Sleep -Seconds 3
@@ -35,7 +36,13 @@ try {
     Wait-For '2 photos'; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-offer.png")
     Press 'Add them'; Wait-For 'Added 2 photos, 1 of them as new findings.'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-photos.png")
     "copies: $((Get-ChildItem "$Out\findings-photos" | ForEach-Object Name) -join ', ')"
-    Press 'Photo gate.jpg'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-large.png") }
+    Press 'Photo gate.jpg'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-large.png")
+    # Drawn on the large photo: an arrow, and a blur over its top right, which are kept beside the copy of the photo.
+    Press 'Arrow'; $from=On-Photo 0.2 0.8; $to=On-Photo 0.5 0.5; [Shot]::Drag($h,$from.X,$from.Y,$to.X,$to.Y); Start-Sleep 1
+    Press 'Blur'; $from=On-Photo 0.55 0.1; $to=On-Photo 0.9 0.4; [Shot]::Drag($h,$from.X,$from.Y,$to.X,$to.Y); Start-Sleep 1
+    Wait-For 'Mark 2: blur'; [Shot]::Save($h,"$Out\findings-marked.png")
+    "marks beside the photo: $(Test-Path "$Out\findings-photos\gate.jpg.marks")"
+    Press 'Close the photo'; Start-Sleep 1 }
   # The report and the table, as the section "Report" says.
   Open-Section 'Report'; Start-Sleep 1; Scroll-To 'Save as CSV'; Choose 'On each page:' 'Two findings'; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-report.png")
   Remove-Item "$Out\site-report.html","$Out\site-list.csv" -ErrorAction SilentlyContinue
@@ -57,4 +64,6 @@ try {
 } catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 & (Join-Path $PWD 'target\release\geotiffy.exe') findings "$Out\findings.gpkg"
 # The project of the pack names its files from its own folder: what a pack of it would hold are the files of the pack.
+if(Test-Path "$Out\findings-photos\gate.jpg.marks"){ & (Join-Path $PWD 'target\release\geotiffy.exe') marks "$Out\findings-photos\gate.jpg"
+  "the photo in the pack is another file than the copy here: $((Get-FileHash "$Out\To share\findings\findings-photos\gate.jpg").Hash -ne (Get-FileHash "$Out\findings-photos\gate.jpg").Hash)" }
 if(Test-Path "$Out\To share\To share.geotiffy"){ & (Join-Path $PWD 'target\release\geotiffy.exe') pack "$Out\To share\To share.geotiffy" --list }

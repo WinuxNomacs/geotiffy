@@ -226,3 +226,79 @@ def test_findings_are_written_as_a_report_to_print_and_as_a_table_for_a_spreadsh
     with pytest.raises(geotiffy.Error, match="exists"):
         findings.save_csv(tmp_path / "list.csv")
     findings.save_csv(tmp_path / "list.csv", overwrite=True)
+
+
+def test_marks_are_drawn_on_a_photo_beside_it_and_a_blurred_photo_leaves_in_a_pack_with_the_blur_in_it(tmp_path):
+    import zipfile
+
+    from conftest import write_photo
+
+    photo = tmp_path / "IMG_1.jpg"
+    write_photo(photo, place=(3.0, 0.0), direction=135, taken="2026:08:26 10:11:12")
+    before = photo.read_bytes()
+    assert geotiffy.read_photo_marks(photo) == []
+    arrow = geotiffy.PhotoMark("arrow", (0.2, 0.8), (0.45, 0.6))
+    note = geotiffy.PhotoMark("text", (0.0, 0.55), words=" A step ", colour="yellow")
+    blur = geotiffy.PhotoMark("blur", (0.5, -1.0), (2.0, 0.5), colour="black")
+    kept = geotiffy.write_photo_marks(photo, [arrow, note, blur])
+    # As they are kept: inside the picture, text without spaces around it, and a blur without a colour of its own.
+    assert kept == [
+        arrow,
+        dataclasses.replace(note, words="A step"),
+        geotiffy.PhotoMark("blur", (0.5, 0.0), (1.0, 0.5)),
+    ]
+    assert geotiffy.read_photo_marks(photo) == kept
+    assert (tmp_path / "IMG_1.jpg.marks").is_file()
+    assert photo.read_bytes() == before
+
+    for marks, reason in [
+        ([geotiffy.PhotoMark("text", (0.5, 0.5))], "a text on a photo needs words$"),
+        ([geotiffy.PhotoMark("circle", (0.5, 0.5))], "a circle on a photo needs two places$"),
+        ([geotiffy.PhotoMark("star", (0.5, 0.5))], "unknown kind of mark: star$"),
+        ([dataclasses.replace(arrow, colour="green")], "unknown colour of a mark: green$"),
+    ]:
+        with pytest.raises(geotiffy.Error, match=reason):
+            geotiffy.write_photo_marks(photo, marks)
+    assert geotiffy.read_photo_marks(photo) == kept
+
+    marked = tmp_path / "marked.png"
+    geotiffy.save_marked_photo(photo, marked)
+    assert geotiffy.read_photo(marked).place is None
+    with geotiffy.open(marked) as picture:
+        pixels = picture.read(None)
+    # The top right quarter is one square of one colour, and the yellow words are below it.
+    assert (pixels[:3, :12, 16:] == pixels[:3, :1, 16:17]).all()
+    assert (pixels[1, 12:] - pixels[2, 12:] > 100).any()
+    assert not (pixels[1, :12] - pixels[2, :12] > 100).any()
+    with pytest.raises(geotiffy.Error, match=r"it exists already$"):
+        geotiffy.save_marked_photo(photo, marked)
+    geotiffy.save_marked_photo(photo, marked, longest=16, overwrite=True)
+    assert geotiffy.read_photo(marked).size == (16, 12)
+
+    # In a pack, the photo with the blur is another file than the one here, which says where it was taken and no more.
+    file = tmp_path / "site.gpkg"
+    findings = geotiffy.Findings(crs=32631)
+    finding = geotiffy.Finding(500000, 0, "A step")
+    finding.photos.append(geotiffy.Findings.keep_photo(file, photo))
+    findings.findings.append(finding)
+    findings.save(file)
+    copy = tmp_path / "site-photos" / "IMG_1.jpg"
+    assert geotiffy.read_photo_marks(copy) == [], "marks are those of one copy of a photo"
+    geotiffy.write_photo_marks(copy, kept)
+    project = geotiffy.Project([], findings=file)
+    assert project.pack_list().notes == [
+        "1 photo goes with what is hidden in its pixels, and says only its place, its direction and its time"
+    ]
+    project.pack(tmp_path / "out.zip")
+    with zipfile.ZipFile(tmp_path / "out.zip") as archive:
+        assert archive.testzip() is None
+        sent = archive.read("out/findings/site-photos/IMG_1.jpg")
+        beside = json.loads(archive.read("out/findings/site-photos/IMG_1.jpg.marks"))
+    assert sent != copy.read_bytes()
+    assert [mark["kind"] for mark in beside["marks"]] == ["arrow", "text"]
+    (tmp_path / "sent.jpg").write_bytes(sent)
+    said = geotiffy.read_photo(tmp_path / "sent.jpg")
+    assert said.place == pytest.approx((3.0, 0.0), abs=1e-6)
+    assert (said.direction, said.taken) == (135.0, "2026-08-26 10:11:12")
+    with geotiffy.open(tmp_path / "sent.jpg") as picture:
+        assert np.ptp(picture.read(None)[:, :12, 16:], axis=(1, 2)).max() <= 2

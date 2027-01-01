@@ -17,7 +17,8 @@ use crate::findings_report::{FindingsReport, PerPage};
 use crate::job::OnProgress;
 use crate::layout::ItemContent;
 use crate::new_file::{NewFile, NewFolder, free_space, whole_name};
-use crate::photos::photo_folder;
+use crate::photo_marks::{Hidden, MARKS_SUFFIX, MarkKind, hidden, marks_file, photo_marks};
+use crate::photos::{LONGEST_PHOTO_PICTURE, photo_folder};
 use crate::project::{LayerContent, PROJECT_ENDING, Project};
 use crate::raster::Raster;
 use crate::tiled::TiledRaster;
@@ -77,6 +78,8 @@ pub struct Packing {
     folders: Vec<String>,
     findings: Option<PathBuf>,
     photos: usize,
+    /// Which of the files are photos with something hidden, written anew with that in their pixels.
+    hidden: HashSet<usize>,
     notes: Vec<String>,
 }
 
@@ -228,6 +231,7 @@ impl Project {
             folders: Vec::new(),
             findings: None,
             photos: 0,
+            hidden: HashSet::new(),
             notes: Vec::new(),
         };
         let (mut taken, mut folders) = (Taken::default(), Folders::default());
@@ -416,15 +420,38 @@ impl Packing {
                 continue;
             }
             let from = photos.join(photo);
-            match size_of(&from) {
-                Ok(bytes) => {
-                    self.put(&from, format!("{FINDINGS}/{folder}/{photo}"), bytes);
-                    self.photos += 1;
-                }
-                Err(_) => gone += 1,
+            let Ok(bytes) = size_of(&from) else {
+                gone += 1;
+                continue;
+            };
+            // Marks that cannot be read may hide something: such a photo does not leave.
+            let marks = photo_marks(&from).map_err(cannot)?;
+            let hides = marks.iter().any(|mark| mark.kind == MarkKind::Blur);
+            if hides {
+                self.hidden.insert(self.files.len());
+            }
+            self.put(&from, format!("{FINDINGS}/{folder}/{photo}"), bytes);
+            self.photos += 1;
+            // What is drawn goes along as it is. With something hidden, only what stays changeable does, written anew.
+            let kept = marks_file(&from);
+            if let (false, Ok(bytes)) = (hides, size_of(&kept)) {
+                self.put(
+                    &kept,
+                    format!("{FINDINGS}/{folder}/{photo}{MARKS_SUFFIX}"),
+                    bytes,
+                );
             }
         }
-        match self.photos {
+        match self.hidden.len() {
+            0 => {}
+            1 => self.notes.push(
+                "1 photo goes with what is hidden in its pixels, and says only its place, its direction and its time".into(),
+            ),
+            count => self.notes.push(format!(
+                "{count} photos go with what is hidden in their pixels, and say only their place, their direction and their time"
+            )),
+        }
+        match self.photos - self.hidden.len() {
             0 => {}
             1 => self.notes.push(
                 "1 photo goes as it is, with what it says of its place, its time and the camera".into(),
@@ -573,7 +600,9 @@ impl Packing {
             made.push((&report_names.0, html));
             made.push((&report_names.1, csv));
         }
-        let all = self.bytes() + made.iter().map(|(_, text)| text.len() as u64).sum::<u64>();
+        // Counted again as photos with something hidden are written anew: how large they get is known only then.
+        let (mut all, mut anew) = (0_u64, 0_usize);
+        all += self.bytes() + made.iter().map(|(_, text)| text.len() as u64).sum::<u64>();
         if let Some(free) = Packing::free_space(&result)
             && free < all
         {
@@ -614,10 +643,33 @@ impl Packing {
             for (inside, text) in &made {
                 add(inside, text)?;
             }
-            for file in &self.files {
+            for (at, file) in self.files.iter().enumerate() {
+                let inside = format!("{name}/{}", file.name);
+                if self.hidden.contains(&at) {
+                    let photo = hidden_photo(&file.from)?;
+                    let now = Some(SystemTime::now());
+                    let mut quiet = |_| Ok(());
+                    for (inside, bytes) in [
+                        (inside.clone(), Some(&photo.photo)),
+                        (format!("{inside}{MARKS_SUFFIX}"), photo.marks.as_ref()),
+                    ] {
+                        let Some(bytes) = bytes else { continue };
+                        zip.add(
+                            &inside,
+                            now,
+                            bytes.len() as u64,
+                            &mut &bytes[..],
+                            &mut quiet,
+                        )?;
+                        all += bytes.len() as u64;
+                        anew += 1;
+                    }
+                    (all, anew) = (all - file.bytes, anew - 1);
+                    on_bytes(file.bytes)?;
+                    continue;
+                }
                 let mut from = File::open(&file.from).map_err(cannot_read(&file.from))?;
                 let changed = from.metadata().and_then(|about| about.modified()).ok();
-                let inside = format!("{name}/{}", file.name);
                 zip.add(&inside, changed, file.bytes, &mut from, &mut on_bytes)
                     .map_err(|error| named(error, &file.from))?;
             }
@@ -628,10 +680,27 @@ impl Packing {
             for folder in &self.folders {
                 fs::create_dir_all(within(new.path(), folder)).map_err(told)?;
             }
-            for file in &self.files {
+            for (at, file) in self.files.iter().enumerate() {
                 let to = within(new.path(), &file.name);
                 if let Some(folder) = to.parent() {
                     fs::create_dir_all(folder).map_err(told)?;
+                }
+                if self.hidden.contains(&at) {
+                    let photo = hidden_photo(&file.from)?;
+                    let mut marks = to.clone().into_os_string();
+                    marks.push(MARKS_SUFFIX);
+                    for (to, bytes) in [
+                        (to, Some(&photo.photo)),
+                        (PathBuf::from(marks), photo.marks.as_ref()),
+                    ] {
+                        let Some(bytes) = bytes else { continue };
+                        fs::write(to, bytes).map_err(told)?;
+                        all += bytes.len() as u64;
+                        anew += 1;
+                    }
+                    (all, anew) = (all - file.bytes, anew - 1);
+                    on_bytes(file.bytes)?;
+                    continue;
                 }
                 copy(&file.from, &to, file.bytes, &mut on_bytes)
                     .map_err(|error| named(error, &file.from))?;
@@ -645,12 +714,23 @@ impl Packing {
         }
         Ok(Packed {
             project: project_name,
-            files: self.files.len() + made.len() + 1,
+            files: self.files.len() + anew + made.len() + 1,
             report: reported.is_some().then_some(report_names.clone()),
             is_zip,
             bytes: all,
         })
     }
+}
+
+/// A photo with something hidden as it goes into a pack.
+fn hidden_photo(photo: &Path) -> Result<Hidden> {
+    let written = hidden(photo, LONGEST_PHOTO_PICTURE).map_err(|error| named(error, photo))?;
+    written.ok_or_else(|| {
+        Error::new(format!(
+            "the marks of {} changed while it was packed: pack again",
+            photo.display()
+        ))
+    })
 }
 
 fn told(error: std::io::Error) -> Error {

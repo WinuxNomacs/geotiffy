@@ -73,6 +73,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 - `crates/geotiffy/src/app/findings.rs`: the panel "Findings". The engine's `findings.rs` holds the file of findings and refuses what it cannot hold, so the
   panel keeps what is typed in a copy and gives each change to the engine, which writes the whole file anew. Photos are in `findings/photos.rs`, read and copied in
   threads of their own. The engine's `photos.rs` reads what a photo says about itself from GDAL's EXIF, and keeps copies in the folder beside the file.
+  What is drawn on a photo is the engine's `photo_marks.rs`: kept in a file beside the photo, and put onto pixels there and nowhere else, so that the window
+  (`findings/marking.rs`), the report and a saved copy show the same. Whatever sends a photo out of the computer draws its blurs first, as the pack does.
   The report and the CSV are the engine's `findings_report.rs`. What a printed page holds is CSS in `report.rs`, which no test prints: after a change to it, print
   a report with a browser (headless Edge or Chrome, `--print-to-pdf`) and look at the pages.
 - `crates/core/src/pack.rs`: "Pack to share", a map with all its files in a folder or a zip. Which files belong to a layer is said there, by GDAL's list and by name,

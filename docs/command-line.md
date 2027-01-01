@@ -76,6 +76,7 @@ geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal
 geotiffy tiles map.tif tiles.mbtiles|FOLDER [--levels 14-21] [--format png|jpeg|webp] [--quality 1-100] [--tile-size 256|512] [--style ...] [--theme NAME] [--layer NAME] [--crs EPSG] [--other-computers] [--overwrite] [--json]
 geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--page NUMBER] [--other-computers] [--overwrite]
 geotiffy pack map.geotiffy FOLDER|pack.zip [--report [--report-title TEXT] [--per-page 1|2|fit] [--under RASTER]] [--list] [--other-computers] [--overwrite] [--json]
+geotiffy marks PHOTO [--arrow A,D,A,D] [--circle A,D,A,D] [--text A,D,WORDS] [--blur A,D,A,D] [--colour red|yellow|white|black] [--remove NUMBER] [--clear] [--save FILE [--longest PIXELS] [--overwrite]] [--json]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
@@ -2250,7 +2251,9 @@ The pack holds:
   tiles that are one raster.
 - `pictures/`: the pictures of its layouts.
 - `findings/`: the file of findings of the project, and in the folder beside it the photos that its findings name. **Photos go as they are, with what they say of their
-  place, their time and the camera**; the report below holds their pixels alone.
+  place, their time and the camera**; the report below holds their pixels alone. What is drawn on a photo ([`marks`](#marks)) goes along in the file beside it.
+  **A photo with something hidden is written anew** with that in its pixels, at most 4096 pixels long, and says only its place, its direction and its time: what was
+  hidden never leaves the computer. Marks that cannot be read are an error, since they may hide something.
 
 Not in the pack, and said in a note: basemaps, which are drawn from the internet where the pack is opened too (a service that was added on this computer only once it is
 added there), and files that a layer names in other folders, as a virtual raster does. A layer whose file is gone is an error, and nothing is written.
@@ -2266,6 +2269,35 @@ for all of it, or nothing is written. Stopped with Ctrl+C, it leaves nothing beh
 
 In JSON: `result`, `zip` (`true` or `false`), `project`, `report` and `csv` (the names in the pack, or `null`), `count` (the files in the pack, with the project), `bytes`,
 `notes`, and `files`, each with its `name` in the pack, `from` where it was read, and its `bytes`. With `--list`, only `files`, `bytes` and `notes`.
+
+## marks
+
+Lists, draws and takes away the marks on a photo of a [finding](#findings): arrows, circles, text, and boxes that hide what nobody else is to see.
+
+```
+geotiffy marks site-photos/crack.jpg
+geotiffy marks site-photos/crack.jpg --arrow 0.2,0.8,0.45,0.6 --text "0.1,0.1,Crack, 3 mm wide" --colour yellow
+geotiffy marks site-photos/crack.jpg --blur 0.6,0.3,0.9,0.5
+geotiffy marks site-photos/crack.jpg --save crack-marked.jpg --longest 2000
+```
+
+The photo is never changed: its marks are kept in a file beside it, whose name is that of the photo with `.marks` behind it, and are put onto its pixels wherever it is
+shown, as in the report of the findings. Places are fractions of the picture as it is seen upright: across from the left and down from the top, each from 0 to 1. What
+reaches beyond the picture ends at its edge. A photo has at most 200 marks.
+
+- `--arrow ACROSS,DOWN,ACROSS,DOWN`: from its tail to its tip.
+- `--circle ACROSS,DOWN,ACROSS,DOWN`: the circle or oval that fills the box between two corners.
+- `--text ACROSS,DOWN,WORDS`: text with its top left corner at the place, at most 200 characters. Long text goes on in lines below.
+- `--blur ACROSS,DOWN,ACROSS,DOWN`: hides the box between two corners as large squares, each of the mean colour of what it covers, so that what was there cannot be
+  worked out from what is left. At most three squares lie across the shorter side of the box. It is drawn under the other marks.
+- `--colour red|yellow|white|black` for the arrows, circles and text that this adds. Without it, red.
+- `--remove NUMBER` takes a mark away, by its number in the list, and `--clear` all of them, before any that this adds. Each can be given several times, as the marks can.
+- `--save FILE` writes the photo with its marks as a picture of its own: a JPEG or, when the name ends in `.png`, a PNG, no longer than `--longest` pixels (4096 without
+  it, which is the most). It holds pixels and nothing else: not where the photo was taken, nor when or with what. `--overwrite` replaces a file that is there, never
+  the photo itself.
+
+It prints the marks as they are kept, numbered. In JSON: `photo`, `saved` (the file, or `null`), and `marks`, each with its `kind` (`arrow`, `circle`, `text` or `blur`),
+`from` and `to` (two numbers each; `to` is `null` for text), `words` (for text, else `null`) and `colour` (`null` for a blur).
 
 ## Projects
 

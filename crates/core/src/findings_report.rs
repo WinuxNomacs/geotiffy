@@ -14,7 +14,8 @@ use crate::findings::{Finding, FindingState, Findings, LimitIs, MeasuredBy, plai
 use crate::made_by::today;
 use crate::map_picture::{Drawn, draw_map};
 use crate::new_file::NewFile;
-use crate::photos::{photo_facts, photo_folder, photo_picture};
+use crate::photo_marks::{marked_picture, on_white};
+use crate::photos::{photo_facts, photo_folder};
 use crate::picture::{Picture, lossy};
 use crate::placed::{Area, PlacedRaster};
 use crate::raster::Raster;
@@ -505,15 +506,10 @@ fn photo(findings: &Path, name: &str, tallest: u16) -> Result<Photo> {
         return Err(Error::new("it is not in the folder of photos any more"));
     }
     let taken = photo_facts(&file)?.taken;
-    let picture = photo_picture(&file, PHOTO_SIDE)?;
+    // With what was drawn on it, and without what was hidden.
+    let picture = marked_picture(&file, PHOTO_SIDE)?;
     // JPEG has no opacity: what is see-through in a PNG is white.
-    let colours: Vec<u8> = (picture.rgba.as_chunks::<4>().0.iter())
-        .flat_map(|[red, green, blue, opacity]| {
-            let opacity = u32::from(*opacity);
-            [red, green, blue]
-                .map(|it| ((u32::from(*it) * opacity + 255 * (255 - opacity)) / 255) as u8)
-        })
-        .collect();
+    let colours = on_white(&picture);
     let size = (picture.width, picture.height);
     let jpeg = lossy("JPEG", &colours, 3, size, PHOTO_QUALITY)?;
     let caption = match taken.is_empty() {

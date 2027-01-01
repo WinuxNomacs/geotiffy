@@ -38,14 +38,29 @@ pub(crate) fn lossy(
     driver: &str,
     colours: &[u8],
     channels: usize,
+    size: (usize, usize),
+    quality: u8,
+) -> Result<Vec<u8>> {
+    lossy_with(driver, colours, channels, size, quality, &[])
+}
+
+/// As [`lossy`], with what the file says about itself, as GDAL names it: for a JPEG, `EXIF_GPSLatitude` and the like.
+pub(crate) fn lossy_with(
+    driver: &str,
+    colours: &[u8],
+    channels: usize,
     (width, height): (usize, usize),
     quality: u8,
+    said: &[(String, String)],
 ) -> Result<Vec<u8>> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     engine::start();
     engine::forget_error();
     let memory = gdal::DriverManager::get_driver_by_name("MEM")?;
-    let dataset = memory.create_with_band_type::<u8, _>("", width, height, channels)?;
+    let mut dataset = memory.create_with_band_type::<u8, _>("", width, height, channels)?;
+    for (name, value) in said {
+        gdal::Metadata::set_metadata_item(&mut dataset, name, value, "")?;
+    }
     for band in 0..channels {
         let values: Vec<u8> = (colours.iter().skip(band).step_by(channels))
             .copied()

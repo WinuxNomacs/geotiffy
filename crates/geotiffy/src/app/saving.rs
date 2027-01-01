@@ -80,6 +80,11 @@ pub fn png_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["png"], ".png")
 }
 
+/// The same for a copy of a photo, a JPEG unless it is named as a PNG.
+pub fn photo_name(chosen: PathBuf) -> (PathBuf, bool) {
+    with_ending(chosen, &["jpg", "jpeg", "png"], ".jpg")
+}
+
 /// The same for a printed page, a PDF unless it is named as a PNG.
 pub fn page_name(chosen: PathBuf) -> (PathBuf, bool) {
     with_ending(chosen, &["pdf", "png"], ".pdf")

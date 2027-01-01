@@ -112,6 +112,8 @@ pub enum Action {
     /// Asks where to write the report of the findings, and their table.
     SaveFindingsReport,
     SaveFindingsTable,
+    /// Asks where to save a photo of a finding with its marks, as a picture of its own.
+    SaveMarkedPhoto(PathBuf),
     /// Moves the map so that a place of it is in sight, as near as it is now.
     GoTo((f64, f64)),
     /// Adds marks that a job has written for the user to correct.

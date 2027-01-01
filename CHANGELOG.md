@@ -60,6 +60,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   and says what does not, such as basemaps, which are drawn from the internet. "With the report" puts the report of the findings and their table beside the project,
   for who has no Geotiffy. Nothing is changed where it lies. **Photos go as they are, with what they say of their place, their time and the camera.** On the command
   line, `geotiffy pack`; in Python, `project.pack` and `project.pack_list`.
+- **Drawing on photos, and hiding parts of them:** the large photo of a finding has the tools "Arrow", "Circle", "Text" and "Blur". A blur hides a face, a number
+  plate or a sign as large squares that cannot be undone from the result. The photo itself is never changed: the marks are kept in a file beside it
+  (`crack.jpg.marks`), the report shows the photo with them, and "Save a copy" writes it as a picture that holds pixels alone. In a pack to share, a photo with a
+  blur is written anew with the blur in its pixels, and says only its place, its direction and its time. On the command line, `geotiffy marks`; in Python,
+  `read_photo_marks`, `write_photo_marks` and `save_marked_photo`.
 
 ## 0.2.0 - 2026-12-31
 

@@ -17,6 +17,7 @@ mod info;
 mod interpolate;
 mod interrupt;
 mod lineup;
+mod marks;
 mod not_ground;
 mod on_pixels;
 mod open_files;
@@ -239,6 +240,9 @@ enum Command {
     /// Pack a project with everything it is made of into one folder, or one zip file, to hand to somebody else: the files of
     /// its layers, the findings and their photos
     Pack(pack::Arguments),
+    /// List, draw and take away the marks on a photo of a finding: arrows, circles, text, and boxes that hide what nobody
+    /// else is to see. The photo itself is never changed
+    Marks(marks::Arguments),
     /// Open a file or a project in the window
     View { file: PathBuf },
     /// Print the licences of Geotiffy and of everything built into it
@@ -329,6 +333,7 @@ fn main() -> ExitCode {
         Some(Command::Tiles(arguments)) => tiles::run(&arguments),
         Some(Command::Print(arguments)) => print::run(&arguments),
         Some(Command::Pack(arguments)) => pack::run(&arguments),
+        Some(Command::Marks(arguments)) => marks::run(&arguments),
         Some(Command::View { file }) => view(file),
         Some(Command::Licences) => output::print(geotiffy_core::LICENCES),
         None => match arguments.file {

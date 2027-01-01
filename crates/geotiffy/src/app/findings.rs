@@ -18,7 +18,10 @@ use super::panels::{name, name_field};
 use super::saving::Reporting;
 use super::view::Placing;
 
+mod marking;
 mod photos;
+
+pub use marking::marked_name;
 
 /// A click this near to a mark, in points of the window, chooses its finding.
 const REACH: f32 = 11.0;

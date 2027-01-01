@@ -52,6 +52,7 @@ __all__ = [
     "index_formula",
     "interpolate",
     "join",
+    "keep_marks",
     "keep_photo",
     "kept_vector_style",
     "licences",
@@ -69,6 +70,7 @@ __all__ = [
     "pair_shapes",
     "photo_facts",
     "photo_folder",
+    "photo_marks",
     "place_vector",
     "polygons",
     "ponds",
@@ -79,6 +81,7 @@ __all__ = [
     "read_findings",
     "reclassify",
     "sample",
+    "save_marked",
     "save_project",
     "save_project_picture",
     "save_project_tiles",
@@ -804,6 +807,13 @@ def photo_facts(
 ) -> tuple[tuple[float, float] | None, float | None, float | None, str, str, tuple[int, int], int]: ...
 def keep_photo(findings: str, photo: str) -> str: ...
 def photo_folder(findings: str) -> str: ...
+def photo_marks(
+    photo: str,
+) -> list[tuple[str, tuple[float, float], tuple[float, float] | None, str, str]]: ...
+def keep_marks(
+    photo: str, marks: list[tuple[str, tuple[float, float], tuple[float, float] | None, str, str]]
+) -> None: ...
+def save_marked(photo: str, result: str, longest: int, overwrite: bool) -> None: ...
 def nearest_finding(
     crs: str | None, places: list[tuple[float, float]], to: tuple[float, float]
 ) -> tuple[int, float] | None: ...
