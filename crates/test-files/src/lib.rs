@@ -498,6 +498,33 @@ pub fn write_pixel<T: GdalType + Copy>(path: &Path, bands: usize, value: T) {
     dataset.close().unwrap();
 }
 
+/// Writes a photo as a camera does: a JPEG of one colour that says these things about itself, each by its name in EXIF
+/// as GDAL spells it, such as `EXIF_GPSLatitude` with `(10) (30) (0)`. `xmp` is what a drone writes beside them, if anything.
+pub fn write_photo(path: &Path, size: (usize, usize), exif: &[(&str, &str)], xmp: Option<&str>) {
+    let memory = DriverManager::get_driver_by_name("MEM").unwrap();
+    let mut dataset = memory
+        .create_with_band_type::<u8, _>("", size.0, size.1, 3)
+        .unwrap();
+    for number in 1..=3 {
+        let values = vec![(60 * number) as u8; size.0 * size.1];
+        let mut band = dataset.rasterband(number).unwrap();
+        band.write((0, 0), size, &mut Buffer::new(size, values))
+            .unwrap();
+    }
+    for (name, value) in exif {
+        dataset.set_metadata_item(name, value, "").unwrap();
+    }
+    if let Some(xmp) = xmp {
+        dataset.set_metadata_item("", xmp, "xml:XMP").ok();
+    }
+    let driver = DriverManager::get_driver_by_name("JPEG").unwrap();
+    dataset
+        .create_copy(&driver, path, &Default::default())
+        .unwrap()
+        .close()
+        .unwrap();
+}
+
 /// The bytes of a PNG picture with no place of its own, as a KMZ holds one: red, green and blue, each pixel as `colour`
 /// says.
 pub fn png(width: usize, height: usize, colour: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {

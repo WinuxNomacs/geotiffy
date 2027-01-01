@@ -47,6 +47,7 @@ mod missions;
 mod other_formats;
 mod overlay_and_location;
 mod overviews;
+mod photos;
 mod pixels;
 mod point_tables;
 mod polygon_layers;
