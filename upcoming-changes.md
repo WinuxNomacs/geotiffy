@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is drafted below.
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is planned below, with the user's two decisions, and not begun.
 
 **Decided by the user (2026-12-31)**
 
@@ -2031,8 +2031,7 @@ the ground of the map are used as they are.
 What the user does, in the panel "Job", under "Find standing water":
 
 1. **"The surface":** chosen as in the other jobs, and the only one with heights is taken at once. The button "Find standing water" starts the work, with its progress and "Stop".
-2. **"Trees and buildings"** (when it is asked for is decision 1): what was found is shown on the map in two colours. A brush paints "Building", "Tree" or "Ground", with undo. This is the brush of "Clean to bare ground".
-3. **"Where water stands":** the result, and where the user stays.
+2. **"Where water stands":** the result, and where the user stays.
    - **On the map:** the water in blues by its depth, on one scale for all ponds, so that the dark ones are the deep ones. The largest have their number and depth, the others when they are chosen. Hatched where
      the ground was not seen.
    - **In 3D:** the same water, each pond flat at its own level.
@@ -2045,6 +2044,7 @@ What the user does, in the panel "Job", under "Find standing water":
      how much land drains to it, and how much of it was not seen.
    - **"Hide smaller than:"** depth and area, from 2 cm and 0.25 m2. It says how many are hidden.
    - **"Water can leave here":** then a click on the map sets a drain, and another one on it takes it away. The ponds are found again, which takes about 1 s on the trial.
+   - **"Correct trees and buildings":** shows what was found on the map in two colours. A brush paints "Building", "Tree" or "Ground", with undo, as in "Clean to bare ground". "Find the ponds again" then does so.
    - **"Save the ponds as a layer":** polygons with their columns, full or after the rain that is set.
 
 How it is built:
@@ -2061,7 +2061,10 @@ Measured on the trial (8 million pixels): 4.4 s for all of it, 0.9 s for what a 
 In steps, each tested and committed: (a) the picture and the pond at a place in the core; (b) the job with the surface, the ponds on the map, the list and the clicks; (c) the two sliders with soft ground; (d) drains and correcting; (e) 3D, saving, the keyboard and a look at
 the real window. Confirming, the report and the guide are part 5.
 
-Open, for the user: (1) whether the job stops to have trees and buildings checked before it shows water; (2) how ponds are listed that nobody saw from above.
+Decided by the user (2026-12-31):
+
+- **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
+- **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
 **What can go wrong (each gets a test)**
 
