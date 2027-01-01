@@ -9201,6 +9201,132 @@ fn findings_take_photos_which_are_copied_beside_the_file_and_can_say_the_place()
 }
 
 #[test]
+fn findings_are_written_as_a_report_for_a_browser_and_as_a_table_for_a_spreadsheet() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let site = at("site.gpkg");
+    test_files::write_hills(
+        Path::new(&at("hills.tif")),
+        32631,
+        (500_000.0, 4_983_000.0),
+        (10.0, -10.0),
+    );
+    test_files::write_photo(Path::new(&at("door.jpg")), (32, 24), &[], None);
+    assert_eq!(
+        run(&["findings", &site, "--new", "--crs", "32631"]).0,
+        Some(0)
+    );
+    for (title, place) in [("Step <1>", "500100,4982900"), ("Crack", "500400,4982700")] {
+        let added = run(&[
+            "findings",
+            &site,
+            "--add",
+            "--title",
+            title,
+            "--at",
+            place,
+            "--photo",
+            &at("door.jpg"),
+        ]);
+        assert_eq!(added.0, Some(0), "{}", added.2);
+    }
+
+    // Both at once, and nothing is listed then.
+    let written = run(&[
+        "findings",
+        &site,
+        "--report",
+        &at("report.html"),
+        "--csv",
+        &at("site.csv"),
+        "--under",
+        &at("hills.tif"),
+        "--report-title",
+        "The site",
+        "--per-page",
+        "1",
+    ]);
+    assert_eq!(
+        (written.0, written.1.as_str()),
+        (Some(0), ""),
+        "{}",
+        written.2
+    );
+    assert!(
+        written.2.contains("Wrote")
+            && written.2.contains("report.html")
+            && written.2.contains("site.csv")
+    );
+    assert!(!written.2.contains("Changed"), "{}", written.2);
+    let html = fs::read_to_string(at("report.html")).unwrap();
+    assert!(html.contains("<h1>The site</h1>") && html.contains("<h3>1. Step &lt;1&gt;</h3>"));
+    assert!(html.contains("2 findings: 2 open, 0 fixed, 0 checked again, of site.gpkg."));
+    // A page for each finding, with its photo, and a map.
+    assert_eq!(
+        html.matches("<section class=\"together new-page\">")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("<figure class=\"photo tall-110\">").count(), 2);
+    assert!(html.contains("<svg "));
+    let csv = fs::read_to_string(at("site.csv")).unwrap();
+    assert_eq!(csv.matches("\r\n").count(), 3);
+    assert!(csv.contains("\r\n2,Crack,,,open,"), "{csv}");
+
+    // A file that is there stays, unless --overwrite says otherwise, and the findings are never replaced.
+    let again = run(&["findings", &site, "--report", &at("report.html")]);
+    assert_eq!(again.0, Some(1));
+    assert!(again.2.contains("exists"), "{}", again.2);
+    let again = run(&[
+        "findings",
+        &site,
+        "--report",
+        &at("report.html"),
+        "--overwrite",
+        "--json",
+    ]);
+    assert_eq!(again.0, Some(0), "{}", again.2);
+    let json: serde_json::Value = serde_json::from_str(&again.1).unwrap();
+    assert_eq!(json["report"], at("report.html"));
+    assert_eq!(json["csv"], serde_json::Value::Null);
+    // As many as fit, unless asked otherwise: only the first finding begins a page.
+    let html = fs::read_to_string(at("report.html")).unwrap();
+    assert_eq!(
+        html.matches("<section class=\"together new-page\">")
+            .count(),
+        1
+    );
+    assert!(html.contains("<h1>Findings</h1>"));
+    let over = run(&["findings", &site, "--csv", &site, "--overwrite"]);
+    assert_eq!(over.0, Some(1));
+    assert!(over.2.contains("its name must end in .csv"), "{}", over.2);
+
+    // What goes with a report asks for one, and --overwrite for something to overwrite.
+    for (arguments, says) in [
+        (vec!["--per-page", "2"], "--report"),
+        (
+            vec!["--report", "r.html", "--per-page", "3"],
+            "a printed page holds 1, 2 or fit",
+        ),
+        (
+            vec!["--overwrite"],
+            "--overwrite is for --new, --report and --csv",
+        ),
+    ] {
+        let mut all = vec!["findings", site.as_str()];
+        all.extend(arguments);
+        let refused = run(&all);
+        assert_eq!(refused.0, Some(2), "{all:?}");
+        assert!(refused.2.contains(says), "{}", refused.2);
+    }
+}
+
+#[test]
 fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();

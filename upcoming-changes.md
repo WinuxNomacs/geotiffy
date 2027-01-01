@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 is next: the report with its pages, and the CSV, after the user has confirmed how the pages are set. After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5 is next: "Pack to share". After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1966,7 +1966,7 @@ The review before the release branch (skill `package-release`) covers these as w
 - **Two checks of "One ground" that were not done** (merged 2026-12-31, `0369e18`; the user, 2027-01-01):
   1. The real window on Linux (WSL): an orthophoto over its surface model in 3D, and "Fill with water" from it. Only the automated tests ran there; `check-window/ground.ps1` does this on Windows.
   2. The Python test of the ground in `crates/python/tests/test_maps.py` was never seen to fail: break the code that it covers on purpose, see it fail at its own assertion, then restore it.
-- The window of "Findings" in WSL and on macOS, which parts 2 and 3 tried on Windows only, and a real photo of a phone.
+- The window of "Findings" in WSL and on macOS, which parts 2 to 4 tried on Windows only, and a real photo of a phone. The report printed from a browser other than Edge.
 - The upgrade from 0.2.0, with a project and settings written by it.
 
 ### Geotiffy for AI agents (asked 2027-01-01)
@@ -2259,7 +2259,19 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    mypy clean. Each new test was seen failing at the assertion its break aims at. The real window on Windows (`findings.ps1 -Photos`, with the photos of `make_photos.py`): both photos offered with
    their distances, marks with wedges on the map, "Added 2 photos, 1 of them as new findings.", the copies beside the file, and the photo large; exit code 0x0. Not tried: WSL and macOS, and a real phone's photo.
    Not built here, and for the later parts: photos in the report and the pack lose their hidden place (parts 4 and 5); drawing and blurring (part 6).
-4. The report with its pages, and the CSV.
+4. **Done (2027-01-01):** the report with its pages, and the CSV. The pages follow my reading of the user's answer, told three times and not corrected; the user
+   said "continue" (2027-01-01): the summary, the map and the list come first, then "On each page:" one finding, two, or as many as fit; a finding can begin a page; none is cut in two.
+   The engine (`crates/core/src/findings_report.rs`, tests in `tests/findings_report.rs`; `report.rs` has photos, new pages, blocks kept together and two columns), the command
+   (`--report`, `--report-title`, `--per-page`, `--under`, `--csv`; test in `crates/geotiffy/tests/command_line.rs`), Python (`findings.save_report`, `findings.save_csv`; test in
+   `crates/python/tests/test_findings.py`), and the panel: the section "Report" with "Title:", "On each page:", "Save the report" and "Save as CSV" (`app/findings.rs`; tests in
+   `app/tests/findings.rs` and `every_stop.rs`). Photos go in as pixels alone (no place, no camera), and a CSV cell that looks like a formula is text. The map of the window's report has
+   the topmost raster that the map shows under the findings.
+   Checked: every new test seen failing once at the line its break aims at (the walk with Tab was not broken on purpose). Windows: 2,182 Rust tests passed, 5 skipped; Python 293 passed, 14 skipped;
+   clippy, fmt, ruff and mypy clean. In the el9 container: 2,178 Rust tests passed, 5 skipped; Python 306 passed, 1 skipped.
+   Seen printed to PDF by headless Edge, on Letter paper with made-up findings and photos: 8 pages for one on a page (3 of summary, map and list, then 5), 6 for two, 6 for as many as fit; nothing cut.
+   The real window on Windows (`findings.ps1 -Photos`): the section opened, "Two findings" chosen, report and table saved through their dialogs; that report printed to 4 pages, two findings on each.
+   Not tried: WSL and macOS; a real phone's photo; a browser other than Edge. Not built: the project does not keep the title and "On each page:", which start anew with the program.
+   Seen on the way, not changed: the first page of the printed report is half empty when the map does not fit under the counts; the numbers on the map sit close to their dots.
 5. "Pack to share".
 6. Drawing on photos and blurring by hand.
 7. Documents, and the real window (`check-window`).

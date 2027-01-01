@@ -25,6 +25,7 @@ mod editing_shapes;
 mod exporting;
 mod features;
 mod findings;
+mod findings_report;
 mod finishing;
 mod flow;
 mod formats;

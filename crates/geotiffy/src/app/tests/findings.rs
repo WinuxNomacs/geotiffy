@@ -3,6 +3,8 @@
 use super::*;
 use geotiffy_core::{Crs, FindingState, Findings, MeasuredBy};
 
+use crate::app::saving::Reporting;
+
 fn hills() -> (TempDir, PathBuf) {
     file(|path| test_files::write_hills(path, 32631, (500_000.0, 4_983_000.0), (10.0, -10.0)))
 }
@@ -469,4 +471,89 @@ fn a_project_comes_back_with_its_file_of_findings_and_says_when_that_is_gone() {
     gone.get_by_label_contains("The file of findings of the project is not there");
     assert_eq!(app(&mut gone).findings.file(), None);
     assert!(!file.exists());
+}
+
+#[test]
+fn the_report_and_the_table_of_findings_are_saved_as_the_panel_says() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = start(&mut window, folder.path());
+    click(&mut window, "Report");
+    window.run_steps(4);
+    // Nothing to report yet.
+    for button in ["Save the report", "Save as CSV"] {
+        assert!(
+            (window.get_by_label(button).accesskit_node()).is_disabled(),
+            "{button}"
+        );
+    }
+    add_at(&mut window, 60.0, 40.0);
+    write_in(&mut window, "Title", "Crack in the wall");
+    add_at(&mut window, 20.0, 10.0);
+    write_in(&mut window, "Title", "=loose, and \"open\"");
+    window.run_steps(4);
+    for button in ["Save the report", "Save as CSV"] {
+        assert!(
+            !(window.get_by_label(button).accesskit_node()).is_disabled(),
+            "{button}"
+        );
+    }
+
+    // As many as fit, under the title that the engine gives, with the hills under the map.
+    let context = window.ctx.clone();
+    let write = |window: &mut Window, name: &str, with_picture: bool| {
+        let under = app(window).picture_under_findings();
+        assert!(under.is_some());
+        let report = app(window)
+            .findings
+            .reported(under.filter(|_| with_picture))
+            .unwrap();
+        assert_eq!(Reporting::name(&*report), "site-report.html");
+        let chosen = folder.path().join(name);
+        app(window).write_report(report, &context, move || Ok(Some(chosen)));
+        wait(window, "the report", is_quiet);
+        fs::read_to_string(folder.path().join(name).with_extension("html")).unwrap()
+    };
+    let breaks = |html: &str| html.matches("new-page").count() - html.matches(".new-page").count();
+    let fit = write(&mut window, "fit", true);
+    assert!(fit.contains("<title>Findings</title>") && fit.contains("2 findings: 2 open"));
+    assert!(
+        fit.contains("1. Crack in the wall") && fit.contains("2. =loose, and &quot;open&quot;")
+    );
+    assert_eq!(breaks(&fit), 1);
+    assert_ne!(write(&mut window, "bare", false), fit);
+
+    write_in(&mut window, "Title of the report", "The yard");
+    // The section is below the finding, out of sight.
+    window
+        .get_by_role_and_label(egui::Role::ComboBox, "On each page:")
+        .scroll_to_me();
+    window.run_steps(4);
+    choose(&mut window, "On each page:", "One finding");
+    let one = write(&mut window, "one", true);
+    assert!(one.contains("<title>The yard</title>"));
+    assert_eq!(breaks(&one), 2);
+
+    let (findings, source) = {
+        let app = app(&mut window);
+        (app.findings.findings().unwrap().clone(), file.clone())
+    };
+    let chosen = folder.path().join("list");
+    app(&mut window).write_findings_table(findings, source, &context, move || Ok(Some(chosen)));
+    wait(&mut window, "the table", is_quiet);
+    let written = folder.path().join("list.csv");
+    let table = fs::read_to_string(&written).unwrap();
+    let rows: Vec<&str> = table.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert!(rows[0].starts_with("number,title,kind,"), "{}", rows[0]);
+    assert!(rows[1].starts_with("1,Crack in the wall,"), "{}", rows[1]);
+    assert!(
+        rows[2].starts_with("2,\"'=loose, and \"\"open\"\"\","),
+        "{}",
+        rows[2]
+    );
+    assert!(
+        app(&mut window)
+            .messages
+            .contains(&format!("Saved {}.", written.display()))
+    );
 }

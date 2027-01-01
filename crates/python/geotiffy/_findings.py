@@ -6,6 +6,7 @@ from typing import Literal
 from . import _engine
 from ._basics import Path, to_path
 from ._crs import AnyCrs, Crs, to_crs
+from ._raster import Raster
 
 USUAL_LEVELS = ("Watch", "Repair", "Urgent", "Safety hazard")
 
@@ -158,10 +159,40 @@ class Findings:
 
         Afterwards they are as the file keeps them: texts without spaces around them, and levels as the list spells them.
         """
+        definition, levels, survey, told = self._whole()
+        self._take(_engine.write_findings(to_path(path), definition, levels, survey, told, overwrite))
+
+    def save_report(
+        self,
+        path: Path,
+        file: Path | None = None,
+        under: Raster | Path | None = None,
+        per_page: Literal[1, 2, "fit"] = "fit",
+        title: str = "",
+        overwrite: bool = False,
+    ) -> None:
+        """Writes a report of them as one page for a browser (.html), which prints to PDF from there.
+
+        It starts with their counts, the survey, a map of where they are and a list, and goes on with each finding. `file`
+        is the file of findings, whose photos it shows: without it, it names them only. `under` is a raster for the map, or
+        the path of one. `per_page` says what a printed page holds: one finding, two, or as many as "fit". A finding whose
+        `new_page` is set starts a page whatever it says, and no finding is cut across two pages.
+        """
+        raster = under.path if isinstance(under, Raster) else None if under is None else to_path(under)
+        findings = None if file is None else to_path(file)
+        _engine.write_findings_report(self._whole(), to_path(path), findings, raster, str(per_page), title, overwrite)
+
+    def save_csv(self, path: Path, overwrite: bool = False) -> None:
+        """Writes them as a table of text for a spreadsheet (.csv), a row for each, with its place in degrees as well.
+
+        A text that a spreadsheet would take for a formula gets an apostrophe in front.
+        """
+        _engine.write_findings_csv(self._whole(), to_path(path), overwrite)
+
+    def _whole(self) -> tuple[str | None, list[str], tuple[str, str, str], list[_engine._ToldFinding]]:
         definition = None if self.crs is None else self.crs.to_json()
         survey = (self.surveyed, self.equipment, self.conditions)
-        told = [_told(finding) for finding in self.findings]
-        self._take(_engine.write_findings(to_path(path), definition, list(self.levels), survey, told, overwrite))
+        return definition, list(self.levels), survey, [_told(finding) for finding in self.findings]
 
     @staticmethod
     def photo_folder(path: Path) -> str:

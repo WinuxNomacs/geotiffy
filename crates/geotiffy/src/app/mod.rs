@@ -1978,6 +1978,30 @@ impl App {
                 let ask = move || open_dialog::ask(dialog, "Add photos", &folders);
                 self.findings.ask_for_photos(context, by_place, ask);
             }
+            Action::SaveFindingsReport => {
+                let under = self.picture_under_findings();
+                if let Some(reported) = self.findings.reported(under) {
+                    self.act(Action::SaveReport(reported), context, frame);
+                }
+            }
+            Action::SaveFindingsTable => {
+                let Some((findings, file)) = (self.findings.findings().cloned())
+                    .zip(self.findings.file().map(Path::to_owned))
+                else {
+                    return;
+                };
+                let name = file.file_stem().unwrap_or_default().to_string_lossy();
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&format!("{name}.csv")))
+                    .add_filter("CSV tables", &["csv"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.write_findings_table(findings, file, context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save as CSV", &folders)
+                });
+            }
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::AboutFile(layer) => self.open_about_file(layer),
             Action::MoveRow(row, to) => {
@@ -2769,6 +2793,39 @@ impl App {
             match reported.write(&file, measures, overwrite) {
                 Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
                 Err(error) => Err(format!("The report cannot be written: {error}")),
+            }
+        });
+        self.saving_files.push(Saving { job, is_writing });
+    }
+
+    /// The topmost raster that the map shows, which lies under the findings on the map of their report.
+    fn picture_under_findings(&self) -> Option<LayerFile> {
+        let rasters = candidates(&self.map, &self.shown, self.ground.layer());
+        let mut shown = rasters
+            .into_iter()
+            .filter(|it| it.is_visible && it.is_placed);
+        shown.next().map(|it| it.source.file)
+    }
+
+    /// Writes the findings as a table of text. `ask` finds out where, in the thread that does the work.
+    fn write_findings_table(
+        &mut self,
+        findings: geotiffy_core::Findings,
+        source: PathBuf,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let is_writing = Arc::new(AtomicBool::new(false));
+        let writing = is_writing.clone();
+        let job = Job::start(context, move || {
+            let Some(chosen) = ask()? else {
+                return Ok(None);
+            };
+            writing.store(true, Ordering::Relaxed);
+            let (file, overwrite) = saving::csv_name(chosen);
+            match findings.save_csv(&file, &[&source], overwrite) {
+                Ok(()) => Ok(Some(format!("Saved {}.", file.display()))),
+                Err(error) => Err(error.to_string()),
             }
         });
         self.saving_files.push(Saving { job, is_writing });

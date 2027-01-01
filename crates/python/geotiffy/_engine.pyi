@@ -95,6 +95,8 @@ __all__ = [
     "volumes",
     "water",
     "write_findings",
+    "write_findings_csv",
+    "write_findings_report",
     "zones",
 ]
 
@@ -772,6 +774,20 @@ def write_findings(
     all: list[_ToldFinding],
     overwrite: bool,
 ) -> _ToldFindings: ...
+def write_findings_report(
+    whole: tuple[str | None, list[str], tuple[str, str, str], list[_ToldFinding]],
+    result: str,
+    file: str | None,
+    under: str | None,
+    per_page: str,
+    title: str,
+    overwrite: bool,
+) -> None: ...
+def write_findings_csv(
+    whole: tuple[str | None, list[str], tuple[str, str, str], list[_ToldFinding]],
+    result: str,
+    overwrite: bool,
+) -> None: ...
 def finding_passes(measured: float, limit: float, side: str) -> bool: ...
 def photo_facts(
     photo: str,

@@ -38,6 +38,7 @@ mod feature_colours;
 mod features;
 mod features_3d;
 mod findings;
+mod findings_report;
 mod finish;
 mod fitted;
 mod flow;
@@ -188,6 +189,7 @@ pub use findings::{
     FINDING_COLUMNS, FINDINGS_LAYER, Finding, FindingState, Findings, LimitIs,
     MOST_FINDING_LETTERS, MOST_FINDING_LEVELS, MeasuredBy, SurveyFacts, USUAL_LEVELS,
 };
+pub use findings_report::{FindingsReport, PerPage};
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use fitted::FARTHEST_FIT;
 pub use flow::{
@@ -270,7 +272,7 @@ pub use raster::{BandInfo, MAX_PIXELS_PER_READ, Placement, Raster, RasterInfo, W
 pub use ready_page::{ReadyPage, round_scale};
 pub use reclassify::{MOST_ROWS, Reclassification, Row};
 pub use relief::{Light, Shade};
-pub use report::{Block, Chart, ChartLine, Dot, Figure, Report, ReportTable};
+pub use report::{Block, Chart, ChartLine, Dot, Figure, Photo, Report, ReportTable};
 pub use ruler::{Bearing, Measure, POINTS_PER_METRE, Ruler, crosses_itself};
 pub use saving::{SavedCopy, Saving};
 pub use scene::{

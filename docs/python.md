@@ -920,6 +920,11 @@ if near is not None and near[1] < 15:
   original stays as it is. A photo that the folder has already is not copied again, and one with the name of another picture there gets a number behind its name.
   `Findings.photo_folder(file)` names the folder.
 - `findings.nearest(longitude, latitude)` gives the nearest finding and how far it is in metres, or `None` without findings or without a coordinate system.
+- `findings.save_report("report.html", file="findings.gpkg")` writes a report as one page for a browser, which prints to PDF from there: the counts, the survey,
+  a map of where the findings are, a list, and then each finding with its photos. `file` is the file of findings, whose photos it shows (without it, it only names
+  them), `under` a raster or its path to lie under the map, and `title` the heading. `per_page` says what a printed page holds: `1` finding, `2`, or as many as
+  `"fit"`, which is usual. A finding whose `new_page` is set starts a page whatever it says, and no finding is cut across two pages.
+- `findings.save_csv("findings.csv")` writes a table of text for a spreadsheet, a row for each finding, with its place in degrees as well.
 
 - `findings.findings` is a list of `geotiffy.Finding`, to change as you like. A finding has `x` and `y` in the coordinates of the file, a `title`, and then `kind` (in your own
   words), `level`, `state` ("open", "fixed" or "checked again"), `to_do`, `who`, `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_is` ("at most" or

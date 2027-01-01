@@ -2,17 +2,20 @@
 //! in a file of their own, which is written anew with every change, so that nothing has to be saved by hand.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, RichText, Stroke, Ui};
 use geotiffy_core::{
-    Crs, Finding, FindingState, Findings, LimitIs, MOST_FINDING_LEVELS, MeasuredBy, SurveyFacts,
-    convert_points,
+    Crs, Finding, FindingState, Findings, FindingsReport, LimitIs, MOST_FINDING_LEVELS, MeasuredBy,
+    Measures, PerPage, SurveyFacts, convert_points,
 };
 
 use super::decorating::name_list;
+use super::files::LayerFile;
 use super::keyboard::Following;
 use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
+use super::saving::Reporting;
 use super::view::Placing;
 
 mod photos;
@@ -29,6 +32,46 @@ struct Kept {
     findings: Findings,
     /// Changed since the file was written.
     is_changed: bool,
+}
+
+/// The findings as they were when their report was asked for, and what it is made with.
+struct Reported {
+    findings: Findings,
+    file: PathBuf,
+    /// The picture under the map of the report.
+    under: Option<LayerFile>,
+    per_page: PerPage,
+    title: String,
+    name: String,
+}
+
+impl Reporting for Reported {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn write(&self, file: &Path, _: Measures, overwrite: bool) -> Result<(), String> {
+        // Without its picture the map shows the findings on white, which is better than no report.
+        let under = self.under.as_ref().and_then(|it| it.open().ok());
+        let report = self.findings.report(&FindingsReport {
+            title: &self.title,
+            file: Some(&self.file),
+            under: under.as_ref().map(|(_, raster)| raster),
+            per_page: self.per_page,
+        });
+        let report = report.map_err(|error| error.to_string())?;
+        let under = self.under.as_ref().map(LayerFile::path);
+        let sources: Vec<&Path> = Some(self.file.as_path()).into_iter().chain(under).collect();
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
+}
+
+fn per_page_title(per_page: PerPage) -> &'static str {
+    match per_page {
+        PerPage::AsFit => "As many as fit",
+        PerPage::One => "One finding",
+        PerPage::Two => "Two findings",
+    }
 }
 
 /// The finding that is chosen, as it is typed: the engine keeps texts without the spaces around them, which cannot be typed then.
@@ -70,6 +113,9 @@ pub struct Listing {
     /// Where the findings are on the map, for this coordinate system of it and this version.
     on_map: Option<OnMap>,
     photos: photos::Photos,
+    /// Of the report, as they are typed and chosen.
+    report_title: String,
+    per_page: PerPage,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,28 +147,9 @@ fn state_title(state: FindingState) -> &'static str {
 }
 
 /// The colour of a mark: the more serious, the redder, and what is done with is grey or green.
-fn colour(finding: &Finding, levels: &[String]) -> Color32 {
-    match finding.state {
-        FindingState::Fixed => Color32::from_rgb(110, 110, 110),
-        FindingState::CheckedAgain => Color32::from_rgb(40, 130, 75),
-        FindingState::Open => {
-            let level = finding.level.as_ref();
-            let Some(index) = level.and_then(|level| levels.iter().position(|it| it == level))
-            else {
-                return Color32::from_rgb(70, 100, 150);
-            };
-            let share = match levels.len() {
-                0 | 1 => 1.0,
-                count => index as f32 / (count - 1) as f32,
-            };
-            let between = |from: f32, to: f32| (from + (to - from) * share) as u8;
-            Color32::from_rgb(
-                between(215.0, 190.0),
-                between(150.0, 30.0),
-                between(20.0, 40.0),
-            )
-        }
-    }
+fn colour(finding: &Finding, findings: &Findings) -> Color32 {
+    let [red, green, blue] = findings.colour(finding);
+    Color32::from_rgb(red, green, blue)
 }
 
 impl Listing {
@@ -132,6 +159,20 @@ impl Listing {
 
     pub fn findings(&self) -> Option<&Findings> {
         self.kept.as_ref().map(|kept| &kept.findings)
+    }
+
+    /// What writes the report of the findings as they are now. `under` is the picture for its map.
+    pub fn reported(&self, under: Option<LayerFile>) -> Option<Arc<dyn Reporting>> {
+        let kept = self.kept.as_ref()?;
+        let name = kept.file.file_stem().unwrap_or_default().to_string_lossy();
+        Some(Arc::new(Reported {
+            findings: kept.findings.clone(),
+            file: kept.file.clone(),
+            under,
+            per_page: self.per_page,
+            title: self.report_title.clone(),
+            name: format!("{name}-report.html"),
+        }))
     }
 
     /// Whether the next click on the map is for it.
@@ -363,7 +404,6 @@ impl Listing {
         let Some(findings) = self.findings() else {
             return;
         };
-        let levels = findings.levels();
         let draw = |index: usize| {
             let (Some(finding), Some(place)) = (findings.all().get(index), places[index]) else {
                 return;
@@ -380,7 +420,7 @@ impl Listing {
                 painter.circle_stroke(at, RADIUS + 2.0, Stroke::new(2.0, Color32::WHITE));
             }
             let ring = Stroke::new(1.5, Color32::WHITE);
-            painter.circle(at, RADIUS, colour(finding, levels), ring);
+            painter.circle(at, RADIUS, colour(finding, findings), ring);
             let size = if index + 1 >= 100 { 8.5 } else { 11.0 };
             painter.text(
                 at,
@@ -494,8 +534,63 @@ impl Listing {
             );
         }
         ui.separator();
+        self.show_report(ui, count, actions);
         self.show_levels(ui);
         self.show_survey(ui);
+    }
+
+    /// What the report is to be like, and the buttons that save it and the table.
+    fn show_report(&mut self, ui: &mut Ui, count: usize, actions: &mut Vec<Action>) {
+        egui::CollapsingHeader::new("Report")
+            .id_salt("report of findings")
+            .show(ui, |ui| {
+                note(
+                    ui,
+                    "A page for a browser, which prints it or saves it as PDF: the counts, a map with the topmost picture under \
+                     the findings, a list, and each finding with its photos. No finding is cut across two printed pages.",
+                );
+                ui.horizontal(|ui| {
+                    ui.label("Title:");
+                    let field = egui::TextEdit::singleline(&mut self.report_title)
+                        .hint_text("Findings")
+                        .char_limit(200)
+                        .desired_width(160.0);
+                    let field = ui.add(field);
+                    name_field(&field, "Title of the report", &self.report_title);
+                });
+                ui.horizontal(|ui| {
+                    ui.label("On each page:");
+                    let list = egui::ComboBox::from_id_salt("findings on each page")
+                        .selected_text(per_page_title(self.per_page))
+                        .show_ui(ui, |ui| {
+                            for per_page in [PerPage::AsFit, PerPage::One, PerPage::Two] {
+                                let title = per_page_title(per_page);
+                                ui.selectable_value(&mut self.per_page, per_page, title);
+                            }
+                        });
+                    name_list(&list.response, "On each page:");
+                    list.response.on_hover_text(
+                        "Of the printed report. A finding that says \"Starts a new page in the report\" does so anyway",
+                    );
+                });
+                ui.horizontal_wrapped(|ui| {
+                    let none = "There are no findings yet";
+                    let report = ui
+                        .add_enabled(count > 0, egui::Button::new("Save the report"))
+                        .on_hover_text("Asks where, and writes a page for a browser (.html)")
+                        .on_disabled_hover_text(none);
+                    if report.clicked() {
+                        actions.push(Action::SaveFindingsReport);
+                    }
+                    let table = ui
+                        .add_enabled(count > 0, egui::Button::new("Save as CSV"))
+                        .on_hover_text("Asks where, and writes a table for a spreadsheet, a row for each finding")
+                        .on_disabled_hover_text(none);
+                    if table.clicked() {
+                        actions.push(Action::SaveFindingsTable);
+                    }
+                });
+            });
     }
 
     fn choose(&mut self, index: usize, map: Option<&Crs>, actions: &mut Vec<Action>) {
@@ -531,7 +626,7 @@ impl Listing {
                                 egui::vec2(10.0, height),
                                 egui::Sense::hover(),
                             );
-                            let fill = colour(finding, findings.levels());
+                            let fill = colour(finding, findings);
                             ui.painter().circle_filled(dot.center(), 4.5, fill);
                             let mut about = state_title(finding.state).to_owned();
                             if let Some(level) = &finding.level {

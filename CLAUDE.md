@@ -73,6 +73,8 @@ After a change to the app, use the `check-window` skill: the tests draw without 
 - `crates/geotiffy/src/app/findings.rs`: the panel "Findings". The engine's `findings.rs` holds the file of findings and refuses what it cannot hold, so the
   panel keeps what is typed in a copy and gives each change to the engine, which writes the whole file anew. Photos are in `findings/photos.rs`, read and copied in
   threads of their own. The engine's `photos.rs` reads what a photo says about itself from GDAL's EXIF, and keeps copies in the folder beside the file.
+  The report and the CSV are the engine's `findings_report.rs`. What a printed page holds is CSS in `report.rs`, which no test prints: after a change to it, print
+  a report with a browser (headless Edge or Chrome, `--print-to-pdf`) and look at the pages.
 - `crates/core/src/over_surface.rs`: brings the heights of features to what those of a surface count from. Whatever compares the two uses it, as `clearance.rs` does.
 - `crates/core/src/tiled.rs`: a folder of tiles as one raster, as a virtual raster of our own in a temporary folder. `Raster::open` takes a folder, and
   the commands open rasters through `sources.rs` in `crates/geotiffy`, which says what was left out.

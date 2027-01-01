@@ -38,7 +38,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **A file of findings:** `geotiffy findings site.gpkg` keeps what was found on a site in one GeoPackage, a layer of points that every program for maps opens: each
   finding with its place, how serious it is, what is to be done about it, who does it, and a measurement against a limit that you name. The levels are your own words
   (`--levels`), and a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". `--add`, `--change` and `--remove` change it, and `--json` lists it for scripts.
-  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. The report follows.
+  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same.
 - **The panel "Findings"** (menu "View") keeps such a file in the window, and writes it with every change. "Add a finding" and a click on the map put one there,
   as a numbered mark whose colour says how serious it is: grey once it is fixed, green once it was checked again. A click on a mark or on its row shows the finding,
   to say what to do about it and who does it, and to type a measurement and its limit, which then says whether it passes. "Levels" takes your own words for how serious,
@@ -50,6 +50,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   makes a new finding there, after you have seen where each goes. Where the photos of the chosen finding were taken is on the map, with where the camera looked.
   On the command line, `geotiffy findings --photo`, `--remove-photo` and `--at-photo`, which puts a finding where a photo was taken. In Python, `geotiffy.read_photo`,
   `Findings.keep_photo` and `findings.nearest`. HEIC pictures are not read: save them as JPEG first.
+- **The report of findings:** "Save the report" in the section "Report" of the panel writes one page for a browser, which prints it or saves it as PDF: the counts by
+  how serious, the survey, a map with the numbers of the findings, a list, and each finding with its measurement, what to do and its photos. You say what a printed page
+  holds: "On each page:" takes as many findings as fit, one or two, a finding can start a page of its own, and none is cut across two pages. The photos go in as pictures
+  alone, without the place and the camera that their files name. "Save as CSV" writes a table for a spreadsheet, in which a text that looks like a formula stays text.
+  On the command line, `--report`, `--report-title`, `--per-page`, `--under` and `--csv` of `geotiffy findings`; in Python, `findings.save_report` and `findings.save_csv`.
 
 ## 0.2.0 - 2026-12-31
 
