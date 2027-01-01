@@ -101,28 +101,9 @@ fn state_title(state: FindingState) -> &'static str {
 }
 
 /// The colour of a mark: the more serious, the redder, and what is done with is grey or green.
-fn colour(finding: &Finding, levels: &[String]) -> Color32 {
-    match finding.state {
-        FindingState::Fixed => Color32::from_rgb(110, 110, 110),
-        FindingState::CheckedAgain => Color32::from_rgb(40, 130, 75),
-        FindingState::Open => {
-            let level = finding.level.as_ref();
-            let Some(index) = level.and_then(|level| levels.iter().position(|it| it == level))
-            else {
-                return Color32::from_rgb(70, 100, 150);
-            };
-            let share = match levels.len() {
-                0 | 1 => 1.0,
-                count => index as f32 / (count - 1) as f32,
-            };
-            let between = |from: f32, to: f32| (from + (to - from) * share) as u8;
-            Color32::from_rgb(
-                between(215.0, 190.0),
-                between(150.0, 30.0),
-                between(20.0, 40.0),
-            )
-        }
-    }
+fn colour(finding: &Finding, findings: &Findings) -> Color32 {
+    let [red, green, blue] = findings.colour(finding);
+    Color32::from_rgb(red, green, blue)
 }
 
 impl Listing {
@@ -363,7 +344,6 @@ impl Listing {
         let Some(findings) = self.findings() else {
             return;
         };
-        let levels = findings.levels();
         let draw = |index: usize| {
             let (Some(finding), Some(place)) = (findings.all().get(index), places[index]) else {
                 return;
@@ -380,7 +360,7 @@ impl Listing {
                 painter.circle_stroke(at, RADIUS + 2.0, Stroke::new(2.0, Color32::WHITE));
             }
             let ring = Stroke::new(1.5, Color32::WHITE);
-            painter.circle(at, RADIUS, colour(finding, levels), ring);
+            painter.circle(at, RADIUS, colour(finding, findings), ring);
             let size = if index + 1 >= 100 { 8.5 } else { 11.0 };
             painter.text(
                 at,
@@ -531,7 +511,7 @@ impl Listing {
                                 egui::vec2(10.0, height),
                                 egui::Sense::hover(),
                             );
-                            let fill = colour(finding, findings.levels());
+                            let fill = colour(finding, findings);
                             ui.painter().circle_filled(dot.center(), 4.5, fill);
                             let mut about = state_title(finding.state).to_owned();
                             if let Some(level) = &finding.level {

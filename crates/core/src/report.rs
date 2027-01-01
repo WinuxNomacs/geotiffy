@@ -24,6 +24,25 @@ pub enum Block {
     Table(ReportTable),
     Figure(Figure),
     Chart(Chart),
+    /// A smaller heading, for one of many things of a kind.
+    Subheading(String),
+    /// A photo, with what it shows.
+    Photo(Photo),
+    /// What follows begins a new page when the report is printed.
+    NewPage,
+    /// Blocks that stay on one page when the report is printed, as long as they fit on one.
+    Together(Vec<Block>),
+}
+
+/// A photo as a JPEG file, which holds nothing but its pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Photo {
+    pub jpeg: Vec<u8>,
+    pub width: usize,
+    pub height: usize,
+    pub caption: String,
+    /// On paper it is at most this high, in millimetres, so that a known number of them fits a page.
+    pub tallest: u16,
 }
 
 /// Rows of text beneath titles. Cells that are numbers line up on the right.
@@ -90,15 +109,7 @@ impl Report {
         let _ = writeln!(html, "<title>{title}</title>");
         html += STYLE;
         let _ = writeln!(html, "</head>\n<body>\n<h1>{title}</h1>");
-        for block in &self.blocks {
-            match block {
-                Block::Heading(text) => _ = writeln!(html, "<h2>{}</h2>", escaped(text)),
-                Block::Text(text) => _ = writeln!(html, "<p>{}</p>", escaped(text)),
-                Block::Table(table) => table_html(&mut html, table),
-                Block::Figure(figure) => figure_html(&mut html, figure)?,
-                Block::Chart(chart) => chart_html(&mut html, chart),
-            }
-        }
+        blocks_html(&mut html, &self.blocks)?;
         html += "</body>\n</html>\n";
         Ok(html)
     }
@@ -125,6 +136,48 @@ impl Report {
     }
 }
 
+fn blocks_html(html: &mut String, blocks: &[Block]) -> Result<()> {
+    for block in blocks {
+        match block {
+            Block::Heading(text) => _ = writeln!(html, "<h2>{}</h2>", escaped(text)),
+            Block::Subheading(text) => _ = writeln!(html, "<h3>{}</h3>", escaped(text)),
+            Block::Text(text) => _ = writeln!(html, "<p>{}</p>", escaped(text)),
+            Block::Table(table) => table_html(html, table),
+            Block::Figure(figure) => figure_html(html, figure)?,
+            Block::Chart(chart) => chart_html(html, chart),
+            Block::Photo(photo) => photo_html(html, photo),
+            Block::NewPage => *html += "<hr class=\"new-page\">\n",
+            Block::Together(blocks) => {
+                *html += "<section class=\"together\">\n";
+                blocks_html(html, blocks)?;
+                *html += "</section>\n";
+            }
+        }
+    }
+    Ok(())
+}
+
+fn photo_html(html: &mut String, photo: &Photo) {
+    let caption = escaped(&photo.caption);
+    // The height on paper is a class, since the file allows no style but its own.
+    let _ = writeln!(
+        html,
+        "<figure class=\"photo tall-{}\">\n<img width=\"{}\" height=\"{}\" alt=\"{caption}\" src=\"data:image/jpeg;base64,{}\">\n<figcaption>{caption}</figcaption>\n</figure>",
+        tall_class(photo.tallest),
+        photo.width,
+        photo.height,
+        base64(&photo.jpeg)
+    );
+}
+
+/// The heights on paper that the style knows, in millimetres: the nearest one that is not higher, or the lowest.
+const TALLEST: [u16; 4] = [45, 70, 110, 170];
+
+fn tall_class(tallest: u16) -> u16 {
+    let fitting = TALLEST.into_iter().rev().find(|it| *it <= tallest);
+    fitting.unwrap_or(TALLEST[0])
+}
+
 const STYLE: &str = "<style>
 body { font-family: system-ui, sans-serif; color: #1d1d1f; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.45; }
 h1 { font-size: 1.6rem; } h2 { font-size: 1.25rem; margin-top: 2.2rem; border-top: 1px solid #ddd; padding-top: 1rem; }
@@ -133,7 +186,15 @@ th, td { padding: 0.3rem 0.7rem; border-bottom: 1px solid #e3e3e3; text-align: l
 th { font-weight: 600; border-bottom: 2px solid #bbb; } td.number { text-align: right; }
 figure { margin: 1rem 0; } figcaption { color: #555; font-size: 0.9rem; }
 svg text { font-family: system-ui, sans-serif; font-size: 12px; fill: #444; }
-@media print { h2 { break-before: auto; } figure, table { break-inside: avoid; } }
+h3 { font-size: 1.1rem; margin-top: 1.6rem; } p { white-space: pre-line; }
+figure.photo { display: inline-block; vertical-align: top; margin: 0.5rem 1rem 0.5rem 0; max-width: 100%; }
+figure.photo img { max-width: 100%; height: auto; max-height: 32rem; width: auto; display: block; }
+hr.new-page { border: 0; border-top: 1px dashed #bbb; margin: 2.5rem 0; }
+@page { margin: 15mm; }
+@media print { body { margin: 0; padding: 0; max-width: none; } h2 { break-before: auto; } h2, h3 { break-after: avoid; }
+figure, table, tr, section.together { break-inside: avoid; } svg { max-width: 100%; height: auto; }
+hr.new-page { break-before: page; visibility: hidden; margin: 0; }
+figure.tall-45 img { max-height: 45mm; } figure.tall-70 img { max-height: 70mm; } figure.tall-110 img { max-height: 110mm; } figure.tall-170 img { max-height: 170mm; } }
 </style>
 ";
 
@@ -415,6 +476,17 @@ mod tests {
             ("foobar", "Zm9vYmFy"),
         ] {
             assert_eq!(base64(bytes.as_bytes()), letters);
+        }
+    }
+
+    #[test]
+    fn a_photo_is_as_high_on_paper_as_the_style_knows() {
+        assert_eq!(
+            [30, 45, 69, 70, 120, 400].map(tall_class),
+            [45, 45, 45, 70, 110, 170]
+        );
+        for tallest in TALLEST {
+            assert!(STYLE.contains(&format!("figure.tall-{tallest} img")));
         }
     }
 
