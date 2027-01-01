@@ -12,6 +12,7 @@ use gdal::vector::{Geometry, OGRFieldType, OGRwkbGeometryType};
 
 use super::drained::{Graph, Target, order, target};
 use super::fill::NONE;
+use super::in_turn;
 use super::layout::{AROUND, Layout, ring_index, ring_length};
 use super::rain::{MOST_PITS, Pool, RainTree};
 use super::store::{self, Store};
@@ -713,6 +714,63 @@ impl FlowField {
             let heights = heights.read(self.layout.window(tile))?;
             tree.covered(tile, &heights, pools, within)
         })
+    }
+
+    /// The lowest hollow that the water of some cells runs to, as [`RainTree::lowest`], and their heights, row by row. The columns and the
+    /// rows of the cells go up.
+    pub(crate) fn pick(
+        &self,
+        (raster, band): (&Raster, usize),
+        tree: &RainTree,
+        (columns, rows): (&[usize], &[usize]),
+        on_progress: OnProgress,
+    ) -> Result<(Vec<u32>, Vec<f64>)> {
+        let mut heights = self.drained_heights(raster, band)?;
+        let count = columns.len() * rows.len();
+        let (mut hollows, mut picked) = (vec![0; count], vec![f64::NAN; count]);
+        let within = |cells: &[usize], from: usize, length: usize| {
+            cells.partition_point(|&it| it < from)..cells.partition_point(|&it| it < from + length)
+        };
+        // Of each tile with cells, which of them lie in it.
+        let parts: Vec<_> = (0..self.layout.count())
+            .map(|tile| {
+                let window = self.layout.window(tile);
+                let across = within(columns, window.x, window.width);
+                (tile, window, across, within(rows, window.y, window.height))
+            })
+            .filter(|(_, _, across, down)| !across.is_empty() && !down.is_empty())
+            .collect();
+        in_turn(
+            parts.len(),
+            |part| heights.read(parts[part].1),
+            |part, heights| {
+                let (tile, window, across, down) = &parts[part];
+                let cells: Vec<usize> = (rows[down.clone()].iter())
+                    .flat_map(|y| {
+                        let first = (y - window.y) * window.width;
+                        (columns[across.clone()].iter()).map(move |x| first + x - window.x)
+                    })
+                    .collect();
+                let heights: Vec<f64> = cells.iter().map(|&cell| heights[cell]).collect();
+                Ok((tree.lowest(*tile, &cells)?, heights))
+            },
+            |part, (found, heights)| {
+                let (_, _, across, down) = &parts[part];
+                let wide = across.len();
+                for (index, row) in down.clone().enumerate() {
+                    let (from, to) = (index * wide, row * columns.len() + across.start);
+                    hollows[to..to + wide].copy_from_slice(&found[from..from + wide]);
+                    picked[to..to + wide].copy_from_slice(&heights[from..from + wide]);
+                }
+                report(on_progress, part + 1, parts.len())
+            },
+        )?;
+        Ok((hollows, picked))
+    }
+
+    /// Of its cells, as GDAL gives one.
+    pub(crate) fn transform(&self) -> [f64; 6] {
+        self.transform.0
     }
 
     /// What was found on the way, as [`Raster::flow`] finds it.

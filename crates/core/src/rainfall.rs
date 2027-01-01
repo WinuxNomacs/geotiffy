@@ -48,9 +48,9 @@ pub enum Soft<'a> {
 
 /// Where the water of every place of a survey runs to, so that any amount of rain is answered at once.
 pub struct Runoff {
-    tree: RainTree,
+    pub(crate) tree: RainTree,
     /// The pond that each hollow of the tree is a part of, as its number, or 0.
-    ponds: Vec<u32>,
+    pub(crate) ponds: Vec<u32>,
     /// How much each pond holds, by its number.
     holds: Vec<f64>,
     /// From area times height, in the unit of the heights, to volumes.
@@ -74,10 +74,10 @@ pub struct AfterRain {
     pub elsewhere: f64,
     /// As many as there are ponds, in the same order.
     pub ponds: Vec<RainedPond>,
-    pools: Vec<Pool>,
+    pub(crate) pools: Vec<Pool>,
     /// The number of the pond that each pool lies in, and its volume.
     of_pools: Vec<(u32, f64)>,
-    within: Vec<Option<u32>>,
+    pub(crate) within: Vec<Option<u32>>,
 }
 
 /// What stands in a pond after some rain.
