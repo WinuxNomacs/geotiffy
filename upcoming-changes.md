@@ -58,7 +58,8 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
-   with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", to be planned with the user.
+   with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
+   with the user's decisions (2027-01-01). Part 1 is next, on the branch `findings-1`.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2141,6 +2142,54 @@ or in another system of coordinates; a note with HTML in it (escaped in the repo
 - One list for water, thermal and property. It comes out as a report, a CSV with marked-up photos, a packed project, or the web page.
 - **Privacy:** photos that leave the computer lose their hidden place and other personal data, and Geotiffy offers to blur homes, cars and signs. How to blur is not worked out.
 - A limit names its source, and Geotiffy does not say which rules apply to a place: that depends on the place.
+
+### Plan of "Findings" (2027-01-01)
+
+One list of what was found on a site, whatever found it (water now, thermal and property later), with a report and a way to hand it all over. Nothing is built yet.
+
+**Decided by the user (2027-01-01)**
+
+- **How serious a finding is, in the user's own words.** The file of findings keeps the list of levels, which the user types once. It starts with "Watch", "Repair", "Urgent" and "Safety hazard".
+- **The report is an HTML page made to print,** and who makes it says what is on each page, so that the browser does not break pages where it likes when it saves a PDF. Read by Claude as: the
+  summary and the map have a page of their own, a choice "On each page:" of one finding, two, or as many as fit, and a tick "Starts a new page" on each finding. Nothing is ever cut across two pages.
+  A PDF written by Geotiffy itself is not part of this phase.
+- **A photo that is added is copied** into a folder beside the file of findings. The original stays as it is.
+- **Drawing on photos (arrow, circle, text) and blurring by hand** (a rectangle over homes, cars and signs) are the last part before the documents. The original is never changed. Blurring found by itself is left for later.
+
+**Design**
+
+- **The file of findings** is a GeoPackage with one point for each finding, a layer like any other, as the ponds are. Columns: `title`, `kind`, `level`, `state` ("open", "fixed", "checked again"), `to_do`, `who`,
+  `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_from` (the source of the limit, typed), `passes` (worked out), `found` (the date), `note`, `new_page`. One place can hold several findings.
+  The levels, and the date, equipment and conditions of the survey, are kept once in the file. Photos are listed in a table of their own, each with its finding, its file in the folder beside, its place and direction if
+  it has them, and what was drawn on it.
+- **In the window:** a panel "Findings" on the left, beside "Layers" and "Results": the list, "Add a finding" and then a click on the map, and the fields of the chosen one below. Each finding is a numbered mark on the map.
+  In the job "Find standing water", step "Where water stands", under "On site", "Add to findings" takes the place, depth, note and "On a path" of the pond along.
+- **Photos:** "Add photos" on a finding. A photo that holds its place is shown on the map with its direction, and offered to the nearest finding.
+- **The report:** "Save the report" in the panel: a summary by level and state, a map with the numbers, then each finding with its photos, the measurement against its limit, what to do and who. A CSV as well.
+- **"Pack to share",** beside "Save project as": the project, every file of its layers, the findings and their photos in one folder or zip that opens on another computer.
+- A limit is typed with its source, and Geotiffy never says which rule applies to a place. Photos that leave the computer (report, CSV, pack) lose their hidden place and other personal data.
+
+**Checked in the code (2027-01-01)**
+
+- A photo of a phone opens as a picture without a place (`geotiffy info` on a made-up JPEG with a place in its EXIF: "CRS none", and nothing of the place). Reading it is new.
+- Reports are HTML only (`report.rs`), with rules for printing that only keep figures and tables whole. Projects know files of another computer (`other_computers`), and nothing packs them.
+- `image` and `zune-jpeg`, `flate2` and `pdf-writer` are in the lock file already; no crate for zip or for EXIF is.
+- **Not checked:** that GDAL as we build it gives the EXIF of a JPEG (tried in part 3; else a small reader of our own, or a crate, vetted first). iPhones save HEIC unless set to "Most Compatible" (from memory). Geotiffy does
+  not read HEIC, and the library that does brings patent questions: left out, and the window says so when such a file is added.
+
+**Parts**
+
+1. The file of findings in the engine (`findings.rs`): making, reading, adding, changing, the levels; `geotiffy findings` on the command line, and Python.
+2. The panel "Findings", the marks on the map, and "Add to findings" for ponds.
+3. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
+4. The report with its pages, and the CSV.
+5. "Pack to share".
+6. Drawing on photos and blurring by hand.
+7. Documents, and the real window (`check-window`).
+
+What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a measurement in inches against a limit in
+millimetres; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
+a pack whose layers lie on two drives, or whose files have the same name; a pack over an existing folder.
 
 ### Create a map from photos
 
