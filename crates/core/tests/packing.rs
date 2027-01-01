@@ -470,7 +470,13 @@ fn findings_go_with_their_photos_as_they_are_and_a_report_when_asked() {
         per_page: PerPage::One,
         under: Some(&hills),
     };
-    let packed = (packing.save(&pack, Some(&report), false, &mut go_on)).unwrap();
+    let mut heard = Vec::new();
+    let mut hear = |done: f64| {
+        heard.push(done);
+        ControlFlow::Continue(())
+    };
+    let packed = (packing.save(&pack, Some(&report), false, &mut hear)).unwrap();
+    assert_eq!(heard.last(), Some(&1.0), "{heard:?}");
     let names = (
         "site-report.html".to_owned(),
         "site-findings.csv".to_owned(),

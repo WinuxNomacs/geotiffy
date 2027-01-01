@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pathlib
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -70,6 +71,36 @@ class MapTiles:
     @property
     def count(self) -> int:
         return sum(self.levels.values())
+
+
+@dataclass(frozen=True)
+class PackedFile:
+    """A file of a pack."""
+
+    name: str
+    """Its name in the pack, with forward slashes: "files/hills.tif"."""
+    source: pathlib.Path
+    """Where it was read."""
+    size: int
+    """Its bytes."""
+
+
+@dataclass(frozen=True)
+class Pack:
+    """What `Project.pack` wrote, or what `Project.pack_list` says it would."""
+
+    files: list[PackedFile]
+    """The files of the layers, of the layouts and of the findings, as they are in the pack."""
+    notes: list[str]
+    """What is not in the pack, such as basemaps, and what the photos of findings say of themselves."""
+    size: int
+    """The bytes of all that the pack holds."""
+    project: str | None = None
+    """The name of the project in the pack. `None` when nothing was written."""
+    report: str | None = None
+    """The name of the report of the findings in the pack, when one was asked for."""
+    csv: str | None = None
+    """The name of the table of the findings in the pack, when the report was asked for."""
 
 
 @dataclass(frozen=True)

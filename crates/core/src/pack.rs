@@ -583,10 +583,11 @@ impl Packing {
                 bytes_text(free)
             )));
         }
-        let mut done = 0_u64;
+        // What is made here is written in a moment, and is not counted.
+        let (mut done, copied) = (0_u64, self.bytes());
         let mut on_bytes = |count: u64| {
             done += count;
-            match on_progress(done as f64 / all.max(1) as f64) {
+            match on_progress(done as f64 / copied.max(1) as f64) {
                 std::ops::ControlFlow::Continue(()) => Ok(()),
                 std::ops::ControlFlow::Break(()) => Err(Error::cancelled()),
             }
