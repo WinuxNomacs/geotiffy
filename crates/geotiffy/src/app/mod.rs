@@ -1995,6 +1995,19 @@ impl App {
                     self.act(Action::SaveReport(reported), context, frame);
                 }
             }
+            Action::SaveMarkedPhoto(photo) => {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(saving::possible_name(&findings::marked_name(&photo)))
+                    .add_filter("JPEG pictures", &["jpg", "jpeg"])
+                    .add_filter("PNG pictures", &["png"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.findings.save_marked_photo(context, photo, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save a copy with the marks", &folders)
+                });
+            }
             Action::SaveFindingsTable => {
                 let Some((findings, file)) = (self.findings.findings().cloned())
                     .zip(self.findings.file().map(Path::to_owned))
