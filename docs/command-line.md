@@ -523,8 +523,9 @@ holds, and what holds it there. Trees and all else that stands on the ground are
 but those given, and no time. With `--rain`, so much rain falls in place of filling each hollow.
 
 - The second file, if given, gets a polygon around each pond, with the columns `number`, `place`, `depth`, `level`, `area`, `volume`, `drains`, `unseen`,
-  `held_by` and `rise`, which mean what they do in JSON below: GeoJSON, a Shapefile or a GeoPackage, by the ending. It is not written when there is no
-  pond, which a note on stderr says. `--overwrite` replaces it if it exists.
+  `held_by` and `rise`, which mean what they do in JSON below: GeoJSON, a Shapefile or a GeoPackage, by the ending. After them come `state`, `measured`, `on_path` and
+  `note`, which say what was seen on site and are empty without `--checked`. It is not written when there is no
+  pond, which a note on stderr says. `--overwrite` replaces it, and the file of `--report`, if they exist: it is refused when neither is given.
 - `--kinds FILE`: what stands on the ground, such as a corrected file of [not-ground](#not-ground) with `--kinds`: 2 for buildings, and 1 for trees and all else.
   Without it, that is worked out, with `--window`, `--slope`, `--threshold`, `--scalar` and `--cell` as there.
 - `--as-is`: the heights are those of the ground already, and nothing is taken off.
@@ -540,6 +541,14 @@ but those given, and no time. With `--rain`, so much rain falls in place of fill
   - `--soft FILE`: a raster with data other than 0 where the ground is soft, such as a corrected file of soft-ground.
 
   A roof is never soft.
+- `--checked FILE`: a layer of ponds that says what was seen on site, such as the one that the job "Find standing water" saves, or a result of this command filled in
+  by hand. Its columns are `state` (`confirmed`, `not there`, or empty; capitals do not count, and another word is an error), `measured` (how deep the water was, in the unit
+  of the heights), `on_path` (1 where people walk, so that ice is a danger) and `note`. Each pond gets what the layer says at its place, not by its number: numbers change
+  with a drain or another survey. A place that lies in no pond is counted, which a note on stderr says. `--checked-layer NAME` names the layer of a file with several.
+- `--report FILE`: writes a report into one HTML file that loads nothing from elsewhere: a map of the ponds with their numbers, what was set, a table for each group with
+  what was seen on site, the places for ice (the ponds on a path), what nobody has seen from above, and what was looked for on site and is not there, which is left out
+  of the sums. The map lies over `--picture`, which may then come without `--soaks`, and else over the surface in grey. `--units us` has it show inches, feet and gallons.
+  It names no folder.
 - `--band`: the band of the heights, counted from 1, which is the default.
 
 With `--rain`, the file gets a polygon around each body of water that stands then, and one column more: `share`, how full its pond is, from 0 to 1. `depth`, `level`, `area` and
@@ -563,7 +572,9 @@ In JSON, `ponds` holds for each, the one that holds the most first:
 - `after_rain`: with `--rain`, what stands in it then, and `null` without: `volume`, `share`, how much of what it holds that is, from 0 to 1, `depth` at its deepest and `area`
   under water. All else says what the pond is when it is full.
 
-`smaller` counts those left out, and `unit` is that of the heights. `rain` is `null` without `--rain`, and otherwise holds `millimetres`, `soaks_percent` and what became of the
+- `seen`: with `--checked`, what the layer says at this pond, and `null` where it says nothing: `state` (`confirmed`, `not there` or `null`), `measured`, `on_path` and `note`.
+
+`not_found`, which is there with `--checked` only, counts the places of the layer that lie in no pond. `smaller` counts those left out, and `unit` is that of the heights. `rain` is `null` without `--rain`, and otherwise holds `millimetres`, `soaks_percent` and what became of the
 rain, as volumes: `fell`, on all of the survey that has heights, is the sum of `soaked`, `left` (over the edge of the survey, into a drain, or into ground without heights), `stands`
 (in the ponds) and `elsewhere` (in the smaller hollows).
 

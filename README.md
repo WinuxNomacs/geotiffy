@@ -85,6 +85,9 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
   or ground that rises, and where it runs over. "Rain:" lets an amount fall in place of filling every low spot, and "Soaks into soft ground:"
   keeps a part of it where the picture of the site is green. Hatched water lies where nobody has seen the ground, under trees or at the edge.
   "Water can leave here" sets a drain with a click, and "Correct trees and buildings" shows what was taken for one, to correct with a brush.
+  After a visit, "On site" says for each pond whether it was "Confirmed" or "Not there", how deep the water was, whether it is on a path, where ice
+  would be a danger, and a note. "Save the ponds as a layer" keeps that with the ponds, and "Take what was seen on site" takes it back from the layer.
+  The step "The report" writes one page to print or send, with a map, a table for each group and the places for ice.
   It is a look at the shape of the ground, and no study of its drainage.
 - "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
   count. Areas, such as the parts of a site, get numbers of their own.
@@ -459,6 +462,7 @@ geotiffy not-ground dsm.tif mask.tif                   # marks them with 1, to c
 geotiffy ground dsm.tif water.tif --keep-buildings     # takes off trees and cars only, for following water around buildings
 geotiffy ponds dsm.tif ponds.gpkg       # every place where water stands after rain: how deep, how large, and what holds it there
 geotiffy ponds dsm.tif water.gpkg --rain 25 --soaks 50 --picture ortho.tif   # the same after 25 mm of rain, half of which soaks into what is green
+geotiffy ponds dsm.tif --report ponds.html --checked seen.gpkg --picture ortho.tif   # a report with a map, and what was seen on site at each pond
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
