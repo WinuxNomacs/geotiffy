@@ -623,3 +623,251 @@ fn the_3d_view_shows_the_water_of_the_ponds_and_loses_it_with_the_job() {
     window.run_steps(4);
     assert!(water(&mut window).is_none());
 }
+
+/// What was seen on site at a pond, by its place in the list.
+fn seen(window: &mut Window, index: usize) -> Option<geotiffy_core::PondCheck> {
+    let found = found(window);
+    app(window).analysing.standing.seen_at(&found)[index].cloned()
+}
+
+/// Takes away what is typed in a field.
+fn empty(window: &mut Window, label: &str) {
+    window
+        .get_by_role_and_label(egui::Role::TextInput, label)
+        .focus();
+    window.step();
+    window.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    window.step();
+    window.key_press(Key::Backspace);
+    window.run_steps(2);
+    wait(window, "the empty field", is_quiet);
+}
+
+fn choose_pond(window: &mut Window, index: usize) {
+    click(window, &format!("Pond {}", index + 1));
+    wait(window, "the pond", is_quiet);
+    assert_eq!(chosen(window), Some(index));
+}
+
+#[test]
+fn what_is_seen_on_site_is_said_for_the_chosen_pond_and_shown_in_the_list() {
+    use geotiffy_core::PondState;
+    let (_folder, mut window) = ponds_of_site();
+    let [large, small, at_edge] =
+        [LARGE, SMALL, AT_EDGE].map(|(x, y, ..)| pond(&mut window, (x, y)));
+    assert!(window.query_by_label("On site").is_none());
+    choose_pond(&mut window, small);
+    window.get_by_label("On site");
+    assert_eq!(seen(&mut window, small), None);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Depth measured", "5");
+    click(&mut window, "On a path");
+    write_in(&mut window, "Note", "by the door");
+    wait(&mut window, "the check", is_quiet);
+    let check = seen(&mut window, small).unwrap();
+    assert_eq!((check.state, check.on_path), (PondState::Confirmed, true));
+    assert_eq!(check.note, "by the door");
+    // Typed in centimetres, and kept in the metres of the survey.
+    assert!((check.measured.unwrap() - 0.05).abs() < 1e-9, "{check:?}");
+    assert_eq!(check.place, found(&mut window).places[small]);
+    window.get_by_label("5.0 cm*");
+    window.get_by_label("* measured on site");
+    window.get_by_label("confirmed, path");
+    window.get_by_label("On the ground (3, 1 confirmed)");
+    // In inches it is the same depth.
+    choose_units(&mut window, "United States");
+    window.get_by_label("2.0 in*");
+    choose_units(&mut window, "Metric");
+    // Words are no depth, and what was there stays.
+    write_in(&mut window, "Depth measured", "deep");
+    window.get_by_label("Type a depth of 0 or more.");
+    assert!((seen(&mut window, small).unwrap().measured.unwrap() - 0.05).abs() < 1e-9);
+    empty(&mut window, "Depth measured");
+    assert_eq!(seen(&mut window, small).unwrap().measured, None);
+    assert!(window.query_by_label("* measured on site").is_none());
+
+    // Through the list as it stands: the one at the edge comes after it.
+    click(&mut window, "Next");
+    wait(&mut window, "the next", is_quiet);
+    assert_eq!(chosen(&mut window), Some(at_edge));
+    click(&mut window, "Previous");
+    click(&mut window, "Previous");
+    wait(&mut window, "the one before", is_quiet);
+    assert_eq!(chosen(&mut window), Some(large));
+    // Taking all back leaves no check.
+    choose_pond(&mut window, small);
+    click(&mut window, "Not checked");
+    click(&mut window, "On a path");
+    empty(&mut window, "Note");
+    assert_eq!(seen(&mut window, small), None);
+    assert!(app(&mut window).analysing.standing.checked().is_empty());
+}
+
+#[test]
+fn a_pond_that_is_not_there_fades_and_leaves_the_sums() {
+    let (_folder, mut window) = ponds_of_site();
+    let [large, small, at_edge] =
+        [LARGE, SMALL, AT_EDGE].map(|(x, y, ..)| pond(&mut window, (x, y)));
+    let before = found(&mut window);
+    let all: f64 = before.ponds.iter().map(|pond| pond.volume).sum();
+    let blue = |found: &crate::app::standing::Found| {
+        let place = found.ponds[large].deepest;
+        found.colour_at(place).unwrap()
+    };
+    assert!(blue(&before).a() > 150, "{:?}", blue(&before));
+    choose_pond(&mut window, large);
+    click(&mut window, "Not there");
+    wait(&mut window, "the ponds without it", |app| {
+        is_quiet(app) && (app.analysing.standing.found()).is_some_and(|found| found.is_gone(large))
+    });
+    let found = found(&mut window);
+    assert!(!found.is_gone(small));
+    // Nearly see-through, last in its group, and not counted.
+    assert!(blue(&found).a() < 60, "{:?}", blue(&found));
+    assert_eq!(found.group(PondPlace::Ground), [small, at_edge, large]);
+    window.get_by_label("not there");
+    window.get_by_label("1 more was looked for on site and is not there.");
+    let left = all - found.ponds[large].volume;
+    let text = crate::app::standing::water_text(Measures::Metric, left, true);
+    window.get_by_label(&format!("3 places hold water: {text} when full"));
+    // Nor has it water in 3D.
+    assert!(found.surface.triangles.len() < before.surface.triangles.len());
+    // After rain, what would stand there is told apart.
+    type_rain(&mut window, "20");
+    window.get_by_label("Where no pond is");
+    // It comes back.
+    click(&mut window, "Confirmed");
+    wait(&mut window, "the ponds with it", |app| {
+        is_quiet(app) && (app.analysing.standing.found()).is_some_and(|found| !found.is_gone(large))
+    });
+    assert!(window.query_by_label("Where no pond is").is_none());
+}
+
+#[test]
+fn checks_are_saved_with_the_ponds_and_taken_back_from_the_layer_at_their_places() {
+    use geotiffy_core::PondState;
+    let (folder, mut window) = ponds_of_site();
+    let [large, small] = [LARGE, SMALL].map(|(x, y, ..)| pond(&mut window, (x, y)));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Note", "by the door");
+    choose_pond(&mut window, large);
+    click(&mut window, "Not there");
+    wait(&mut window, "the ponds", is_quiet);
+    assert!(
+        window
+            .query_by_label("Take what was seen on site")
+            .is_none()
+    );
+    let saved = folder.path().join("seen.gpkg");
+    save_ponds(&mut window, &saved);
+    drop(window);
+
+    // Another day: the survey and the layer.
+    let site = folder.path().join("site.tif");
+    write_site(&site);
+    let mut window = open(&[&site, &saved]);
+    find(&mut window);
+    let [large, small] = [LARGE, SMALL].map(|(x, y, ..)| pond(&mut window, (x, y)));
+    assert_eq!(seen(&mut window, small), None);
+    click(&mut window, "Take what was seen on site");
+    wait(&mut window, "the checks", |app| {
+        is_quiet(app) && !app.analysing.standing.is_taking()
+    });
+    window.run_steps(4);
+    wait(&mut window, "the ponds", is_quiet);
+    window.get_by_label("Taken for 2 ponds.");
+    let check = seen(&mut window, small).unwrap();
+    assert_eq!(
+        (check.state, check.note.as_str()),
+        (PondState::Confirmed, "by the door")
+    );
+    assert_eq!(check.place, found(&mut window).places[small]);
+    assert_eq!(seen(&mut window, large).unwrap().state, PondState::NotThere);
+    assert!(found(&mut window).is_gone(large));
+    // Taken twice, they are no more.
+    click(&mut window, "Take what was seen on site");
+    wait(&mut window, "the checks", |app| {
+        is_quiet(app) && !app.analysing.standing.is_taking()
+    });
+    assert_eq!(app(&mut window).analysing.standing.checked().len(), 2);
+
+    // A drain takes the small pond away: its check is shown as left over, and goes only when asked.
+    click(&mut window, "Water can leave here");
+    click_site(&mut window, (SMALL.0, SMALL.1));
+    assert_eq!(found(&mut window).ponds.len(), 3);
+    window.get_by_label("1 pond that was looked at is no longer found:");
+    window.get_by_label("Confirmed: by the door");
+    assert_eq!(app(&mut window).analysing.standing.checked().len(), 2);
+    // Without the drain it is the check of its pond again.
+    click_site(&mut window, (SMALL.0, SMALL.1));
+    assert!(window.query_by_label_contains("no longer found").is_none());
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    assert_eq!(seen(&mut window, small).unwrap().note, "by the door");
+    click_site(&mut window, (SMALL.0, SMALL.1));
+    window.key_press(Key::Escape);
+    window.run_steps(2);
+    click(&mut window, "Forget them");
+    assert_eq!(app(&mut window).analysing.standing.checked().len(), 1);
+    assert!(window.query_by_label_contains("no longer found").is_none());
+}
+
+#[test]
+fn the_report_is_a_step_of_its_own_and_tells_the_ponds_as_they_are_shown() {
+    let (folder, path) = file(write_site);
+    let mut window = open(&[&path]);
+    find(&mut window);
+    // The ponds stay open when they are found, since there is more to say about them.
+    assert_eq!(open_step(&window), 2);
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Note", "by the door");
+    click(&mut window, "Go on to the report");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("4 ponds, 1 confirmed");
+    window.get_by_label_contains("Its map shows the surface in grey.");
+    window.get_by_label("Save the report");
+    let report = {
+        let found = found(&mut window);
+        app(&mut window).analysing.standing.report(&found)
+    };
+    assert_eq!(saving::Reporting::name(&*report), "map-standing-water.html");
+    let html = super::guide::save_report(&mut window, report, &folder.path().join("grey.html"));
+    assert!(html.contains("Standing water: map.tif"), "{html}");
+    assert!(html.contains("by the door") && html.contains("Every low spot"));
+    // Back at the ponds, with rain and a picture of the site: the report follows both.
+    click(&mut window, "Step 2: Where water stands");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 2);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    super::ground::open_more(&mut window, &picture);
+    type_rain(&mut window, "10");
+    assert_eq!(open_step(&window), 2);
+    click(&mut window, "Step 3: The report");
+    window.run_steps(2);
+    window.get_by_label("Its map lies over picture.");
+    let found = found(&mut window);
+    let report = app(&mut window).analysing.standing.report(&found);
+    let over = super::guide::save_report(&mut window, report, &folder.path().join("rain.html"));
+    assert!(over.contains("by the door") && over.contains("10 mm"));
+    assert!(!over.contains("Every low spot"));
+    // The same without the picture has another map.
+    let standing = &mut app(&mut window).analysing.standing;
+    standing.over = None;
+    let report = standing.report(&found);
+    let grey = super::guide::save_report(&mut window, report, &folder.path().join("no.html"));
+    assert!(
+        map_of(&over) != map_of(&grey),
+        "the picture changes nothing"
+    );
+}
+
+/// The picture inside a report.
+fn map_of(html: &str) -> &str {
+    let from = html.find("data:image/png;base64,").unwrap();
+    let length = html[from..].find('"').unwrap();
+    &html[from..from + length]
+}

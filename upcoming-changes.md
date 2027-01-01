@@ -58,7 +58,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
    `core/tests/projects.rs`, `python/tests/test_maps.py`; `check-window/ground.ps1`.
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
-   with the user's three decisions, and comes first. Nothing of it is built.
+   with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", to be planned with the user.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2066,7 +2066,7 @@ Decided by the user (2026-12-31):
 - **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
 - **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
-**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; not started)**
+**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; done and merged 2027-01-01)**
 
 What the user does, in the panel "Job", under "Find standing water":
 
@@ -2097,6 +2097,23 @@ How it is built:
 
 In steps, each tested and committed: (a) the records and their matching by place in the core, with the columns; (b) "On site" in the job, the list and the map; (c) the report in the core, the command and Python;
 (d) the step "The report" in the window; (e) the documents, and a look at the real window. Before (e), the picture and the slider are timed on the trial files, which part 4 left open.
+
+Progress (2027-01-01, on `standing-water-5`):
+
+- (a) done: `pond_checks.rs` in the core (`PondCheck`, `read_pond_checks`, the columns), `RainSurface::ponds_at`, and `write_checked` beside `write`. Tests in `core/tests/standing_water.rs`.
+- (b) done: "On site" below the list in `guide/water.rs`, the checks in `app/standing.rs` (each stays at its place, and the worker says which pond it belongs to now), fading on the map and out of the water in 3D,
+  and the sums. Tests in `app/tests/standing.rs` and `every_stop.rs`. Three things differ from the draft: the list now stands above the chosen pond, so that it does not move when one is chosen;
+  "Previous" and "Next" go through the list in place of the keys Up and Down; and the checks of a layer are taken with the button "Take what was seen on site", shown when a layer on the map
+  has the column `state`, not by themselves.
+- (c) done: `pond_report.rs` in the core (`RainSurface::pond_report`), `geotiffy ponds --report FILE.html --checked FILE [--checked-layer NAME] --units`, and `report=`, `checked=`, `checked_layer=` and `units=` in Python,
+  with `seen` for each pond and `not_found`. `--picture` may now come without `--soaks` when there is a report, whose map shows it. Tests in `core/tests/standing_water.rs`, `command_line.rs` and `python/tests/test_measuring.py`.
+- (d) done: the step "The report" in `guide/water.rs`, with `Standing::report` in `app/standing.rs`. The ponds stay open when they are found, and "Go on to the report" or a click on step 3 goes on.
+  The map of the report lies over the picture of the site that is on the map ("Map over:" chooses among several), else over the surface in grey. Its file is named after the survey. The draft's field for a
+  title is left out: the title is "Standing water:" with the name of the survey, as on the command line. Tests in `app/tests/standing.rs` and `every_stop.rs`.
+- (e) done: README, CHANGELOG, `docs/command-line.md` and `docs/python.md`; `ponds.ps1` of the skill `check-window` says what was seen on site and saves the report. In the real window on Windows
+  the confirmed pond has its white outline and its triangle, the one that is not there fades and leaves the sums, and the report is written. Timed there on the trial survey (2549 by 3155 pixels of 2 cm):
+  the ponds after 6.2 s, another amount of rain after 0.1 s, the report after 1.0 s.
+- Checked: on Windows 2,134 tests passed and 286 of Python, with ruff, mypy, clippy and fmt clean; in the el9 container 2,130 and 299 of Python.
 
 Decided by the user (2027-01-01):
 

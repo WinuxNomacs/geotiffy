@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use geotiffy_core::{
     AboveSurface, AccuracyReport, Base, ChangeReport, ClearanceProblem, CutAndFill, Features,
     Filling, FlowFiles, GREEN, GroundFilter, HeightsFrom, HeightsProblem, Hint, Measures,
-    ModelFolder, Outlet, Outlines, PlacedRaster, Profile, ProfileValues, Rain, RainSurface, Range,
-    Rim, Ruler, Sections, Seeing, Shift, Sighting, SmallPonds, Soft, Standing, StandingWater,
-    StockpileReport, SurveyedPoints, Values, Web, ZoneName, Zones, layer_of_routes,
+    ModelFolder, Outlet, Outlines, PlacedRaster, PondCheck, PondReport, Profile, ProfileValues,
+    Rain, RainSurface, Range, Rim, Ruler, Sections, Seeing, Shift, Sighting, SmallPonds, Soft,
+    Standing, StandingWater, StockpileReport, SurveyedPoints, Values, Web, ZoneName, Zones,
+    layer_of_routes, read_pond_checks,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1042,6 +1043,16 @@ pub struct FoundPond {
     held_by: Option<&'static str>,
     rise: Option<f64>,
     after_rain: Option<FoundAfterRain>,
+    seen: Option<FoundSeen>,
+}
+
+/// What was seen on site at a pond.
+#[derive(IntoPyObject)]
+pub struct FoundSeen {
+    state: Option<&'static str>,
+    measured: Option<f64>,
+    on_path: bool,
+    note: String,
 }
 
 /// What stands in a pond after some rain.
@@ -1072,12 +1083,15 @@ pub struct FoundPonds {
     unit: Option<String>,
     in_metres: bool,
     rain: Option<FoundRain>,
+    not_found: usize,
 }
 
 /// Finds every place where water stands. `kinds` says what stands on the ground. Without it, that is found with `filter`: the window,
 /// the slope in percent, the threshold, the scalar and the cell. Nothing stands there when it is `None` too. `small` is the least depth
 /// and the least area, and `result` the file for the polygons and whether it may replace one. `rain` is how much falls, in millimetres, and how
 /// much of it soaks into soft ground, in percent: where `soft` has marks, or a picture is green when its second part says so.
+/// `checked` is a file of ponds that says what was seen on site, and its layer, and `report` the HTML file of the report, which shows
+/// that picture under its map.
 #[pyfunction]
 #[allow(clippy::too_many_arguments)]
 pub fn ponds(
@@ -1092,9 +1106,12 @@ pub fn ponds(
     rain: Option<(f64, f64)>,
     soft: Option<(Named, bool)>,
     result: Option<(PathBuf, bool)>,
+    checked: Option<(PathBuf, Option<String>)>,
+    report: Option<ReportAsked>,
     progress: Progress,
 ) -> PyResult<FoundPonds> {
     let crs = read(crs)?;
+    let report = report.map(asked_report).transpose()?;
     let kinds = kinds.map(|kinds| kinds.source(py)).transpose()?;
     let soft = soft
         .map(|(soft, is_picture)| PyResult::Ok((soft.source(py)?, is_picture)))
@@ -1113,10 +1130,11 @@ pub fn ponds(
         let soft = (soft.as_ref())
             .map(|(soft, is_picture)| PyResult::Ok((soft.open().map_err(failed)?, *is_picture)))
             .transpose()?;
-        let sources: Vec<&std::path::Path> = (marks.iter())
+        let mut sources: Vec<&std::path::Path> = (marks.iter())
             .chain(soft.as_ref().map(|(soft, _)| soft))
             .map(|marks| marks.info().path.as_path())
             .collect();
+        sources.extend(checked.as_ref().map(|(file, _)| file.as_path()));
         let rain = rain.map(|(depth, soaks)| Rain {
             depth: depth / 1000.0,
             soaks: soaks / 100.0,
@@ -1143,43 +1161,96 @@ pub fn ponds(
             depth: small.0,
             area: small.1,
         };
-        let (water, after) = job::run(progress, |on_progress| {
+        let needs_runoff = rain.is_some() || report.is_some() || checked.is_some();
+        let drained = drains.len();
+        let (water, after, checks, lost) = job::run(progress, |on_progress| {
+            let checked = match &checked {
+                Some((file, layer)) => {
+                    let layer = Features::open_layer(file, layer.as_deref(), &mut |done| {
+                        on_progress(done * 0.05)
+                    })?;
+                    Some(read_pond_checks(&layer, open.raster.info().crs.as_ref())?)
+                }
+                None => None,
+            };
             let surface = RainSurface::new(&open.raster, band, standing, &mut |done| {
-                on_progress(done * 0.6)
+                on_progress(0.05 + done * 0.55)
             })?;
             let water = surface
                 .standing_water(&drains, small, &mut |done| on_progress(0.6 + done * 0.2))?;
-            let after = match rain {
-                None => None,
-                Some(rain) => {
-                    let mut runoff =
-                        surface.runoff(&water, &mut |done| on_progress(0.8 + done * 0.05))?;
-                    if let Some((soft, is_picture)) = &soft {
+            let mut runoff = match needs_runoff {
+                true => Some(surface.runoff(&water, &mut |done| on_progress(0.8 + done * 0.05))?),
+                false => None,
+            };
+            let after = match (rain, &mut runoff) {
+                (Some(rain), Some(runoff)) => {
+                    if let Some((soft, is_picture)) = (soft.as_ref()).filter(|_| rain.soaks > 0.0) {
                         let soft = match is_picture {
                             true => Soft::Green(soft, GREEN),
                             false => Soft::Marked(soft),
                         };
-                        surface.soften(&water, &mut runoff, soft, &mut |done| {
+                        surface.soften(&water, runoff, soft, &mut |done| {
                             on_progress(0.85 + done * 0.05)
                         })?;
                     }
-                    let after = runoff.after(rain)?;
-                    Some((runoff, after))
+                    Some(runoff.after(rain)?)
                 }
+                _ => None,
             };
-            if let Some((path, overwrite)) = &result
-                && !water.ponds().is_empty()
-            {
-                let on_progress = &mut |done: f64| on_progress(0.9 + done * 0.1);
-                match &after {
-                    None => water.write(path, &sources, *overwrite, on_progress)?,
-                    Some((runoff, after)) => {
-                        let of = (&surface, &water, after);
-                        runoff.write(of, path, &sources, *overwrite, on_progress)?;
+            // Each pond has what the first polygon at its place says.
+            let mut checks: Vec<Option<PondCheck>> = vec![None; water.ponds().len()];
+            let mut lost = 0;
+            if let (Some(checked), Some(runoff)) = (checked, &runoff) {
+                let places: Vec<(f64, f64)> = checked.iter().map(|check| check.place).collect();
+                let ponds = surface.ponds_at(&water, runoff, &places)?;
+                for (check, pond) in checked.into_iter().zip(ponds) {
+                    match pond {
+                        Some(pond) if checks[pond].is_none() => checks[pond] = Some(check),
+                        Some(_) => {}
+                        None => lost += 1,
                     }
                 }
             }
-            Ok((water, after.map(|(_, after)| after)))
+            if let Some((path, overwrite)) = &result
+                && !water.ponds().is_empty()
+            {
+                let on_progress = &mut |done: f64| on_progress(0.9 + done * 0.05);
+                match (&runoff, &after) {
+                    (Some(runoff), Some(after)) => {
+                        let of = (&surface, &water, after);
+                        runoff.write_checked(
+                            of,
+                            path,
+                            &sources,
+                            *overwrite,
+                            &checks,
+                            on_progress,
+                        )?;
+                    }
+                    _ => water.write_checked(path, &sources, *overwrite, &checks, on_progress)?,
+                }
+            }
+            if let (Some((file, overwrite, units)), Some(runoff)) = (&report, &runoff) {
+                let asked = PondReport {
+                    after: after.as_ref(),
+                    checks: &checks,
+                    lost,
+                    drains: drained,
+                    picture: soft
+                        .as_ref()
+                        .filter(|(_, is_picture)| *is_picture)
+                        .map(|(it, _)| it),
+                    units: *units,
+                };
+                let made = surface.pond_report(&water, runoff, &asked, &mut |done| {
+                    on_progress(0.95 + done * 0.05)
+                })?;
+                let mut all = vec![survey.as_path()];
+                all.extend(&sources);
+                all.extend(result.as_ref().map(|(path, _)| path.as_path()));
+                made.save(file, &all, *overwrite)?;
+            }
+            Ok((water, after, checks, lost))
         })?;
         let ponds = water
             .ponds()
@@ -1207,6 +1278,12 @@ pub fn ponds(
                         area: pond.area,
                     }
                 }),
+                seen: checks[index].as_ref().map(|check| FoundSeen {
+                    state: check.state.name(),
+                    measured: check.measured,
+                    on_path: check.on_path,
+                    note: check.note.clone(),
+                }),
             });
         Ok(FoundPonds {
             ponds: ponds.collect(),
@@ -1222,6 +1299,7 @@ pub fn ponds(
                 stands: after.stands,
                 elsewhere: after.elsewhere,
             }),
+            not_found: lost,
         })
     })?
 }

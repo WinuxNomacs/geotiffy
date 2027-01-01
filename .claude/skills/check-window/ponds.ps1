@@ -1,5 +1,6 @@
 # Does the job "Find standing water" on the site of make_ponds.py: finds the ponds, lets less rain fall, shows a pond, sets a drain in the
-# hollow in the middle of the map, shows what was taken for a building, looks at the water in 3D and saves the ponds as a layer.
+# hollow in the middle of the map, shows what was taken for a building, looks at the water in 3D, says what was seen on site at a pond,
+# saves the ponds as a layer and writes the report.
 # Captures each step. Run from the repository root.
 param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [int]$Wait=60)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
@@ -27,7 +28,15 @@ try {
   Press 'Correct trees and buildings'; Wait-For 'Paint Building'; Start-Sleep 2; [Shot]::Save($h,"$Out\ponds-kinds.png")
   Press 'Correct trees and buildings'; Start-Sleep 2
   Press '3D'; Start-Sleep -Seconds 5; [Shot]::Save($h,"$Out\ponds-3d.png"); Press '3D'; Start-Sleep 1
+  # What was seen on site: the first pond on the ground is there and on a path, the next is not there and fades.
+  Press 'Pond 2'; Start-Sleep 1; ClickOn (Find 'Confirmed'); Start-Sleep 1; Press 'On a path'; Start-Sleep 1
+  Press 'Next'; Start-Sleep 1; ClickOn (Find 'Not there'); Start-Sleep 3; [Shot]::Save($h,"$Out\ponds-seen.png")
+  "seen: confirmed $(Is-Shown 'On the ground (2, 1 confirmed)')"
   Remove-Item "$Out\ponds.gpkg" -ErrorAction SilentlyContinue; Press 'Save the ponds as a layer'; Start-Sleep -Seconds 2
   if(-not [Shot]::SaveAs('Save the ponds', (Join-Path (Resolve-Path $Out) 'ponds'))){ throw 'no dialog to save the ponds with' }
   Start-Sleep -Seconds 3; "ponds.gpkg exists: $(Test-Path "$Out\ponds.gpkg")"; [Shot]::Save($h,"$Out\ponds-saved.png")
+  Press 'Go on to the report'; Wait-For 'Save the report'; Start-Sleep 1; [Shot]::Save($h,"$Out\ponds-report.png")
+  Remove-Item "$Out\ponds-report.html" -ErrorAction SilentlyContinue; Press 'Save the report'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Save report', (Join-Path (Resolve-Path $Out) 'ponds-report'))){ throw 'no dialog to save the report with' }
+  Start-Sleep -Seconds 4; "report exists: $(Test-Path "$Out\ponds-report.html")"
 } catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }

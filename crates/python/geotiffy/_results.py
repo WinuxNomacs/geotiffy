@@ -473,6 +473,21 @@ class Pond:
     """How much that rises, in metres: the edge at once, or the ground over the last half metre."""
     after_rain: PondAfterRain | None = None
     """What stands in it after the rain, when `ponds` was asked for some. All else here is as when it is full."""
+    seen: PondSeen | None = None
+    """What was seen there on site, when `ponds` was given a layer that says so for the place of this pond."""
+
+
+@dataclass(frozen=True)
+class PondSeen:
+    """What somebody saw on site at a pond."""
+
+    state: Literal["confirmed", "not there"] | None
+    """Whether water was found there. None when nobody said."""
+    measured: float | None
+    """How deep the water was, in the unit of the heights."""
+    on_path: bool
+    """People walk there, so that ice is a danger."""
+    note: str
 
 
 @dataclass(frozen=True)
@@ -519,6 +534,8 @@ class Ponds:
     """Whether volumes are in cubic metres and areas in square metres on the ground. If not, they are in units of the file."""
     rain: Rain | None = None
     """What became of the rain, when there was some."""
+    not_found: int = 0
+    """How many places of the layer that says what was seen on site lie in no pond."""
 
 
 @dataclass(frozen=True)

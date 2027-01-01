@@ -9,6 +9,7 @@ use crate::error::{Error, Result};
 use crate::flow::{Pool, ROOF, RainTree, kind_of};
 use crate::job::OnProgress;
 use crate::lines::Field;
+use crate::pond_checks::{CHECK_COLUMNS, PondCheck, check_fields};
 use crate::raster::Raster;
 use crate::soft_ground::write_soft_ground;
 use crate::standing_water::{RainSurface, StandingWater, marked};
@@ -206,10 +207,23 @@ impl Runoff {
     /// pond has to be are left out. `surface` and `water` are those this was made from. Gives how many there are, and writes no file for none.
     pub fn write(
         &self,
+        of: (&RainSurface, &StandingWater, &AfterRain),
+        result: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        on_progress: OnProgress,
+    ) -> Result<usize> {
+        self.write_checked(of, result, sources, overwrite, &[], on_progress)
+    }
+
+    /// The same, with what was seen on site at each pond in [`CHECK_COLUMNS`]: `checks` has one for each pond, in their order, or fewer.
+    pub fn write_checked(
+        &self,
         (surface, water, after): (&RainSurface, &StandingWater, &AfterRain),
         result: &Path,
         sources: &[&Path],
         overwrite: bool,
+        checks: &[Option<PondCheck>],
         on_progress: OnProgress,
     ) -> Result<usize> {
         let least = water.least;
@@ -232,10 +246,10 @@ impl Runoff {
             .collect();
         let mut all = vec![water.source.as_path()];
         all.extend_from_slice(sources);
-        let columns: Vec<(&str, OGRFieldType::Type)> = RAINED_COLUMNS
-            .iter()
-            .map(|&name| (name, kind_of(name)))
-            .collect();
+        let columns: Vec<(&str, OGRFieldType::Type)> =
+            (RAINED_COLUMNS.iter().chain(&CHECK_COLUMNS))
+                .map(|&name| (name, kind_of(name)))
+                .collect();
         let heights = surface.open()?;
         let heights = (&*heights, surface.band);
         (water.field)
@@ -251,7 +265,10 @@ impl Runoff {
                     let (pool, number, volume) = &kept[index];
                     let share = after.ponds[*number as usize - 1].share;
                     let size = [pool.depth, pool.level, pool.area, *volume, share];
-                    water.ponds()[*number as usize - 1].fields(size.map(Field::Number).into())
+                    let pond = *number as usize - 1;
+                    let mut fields = water.ponds()[pond].fields(size.map(Field::Number).into());
+                    fields.extend(check_fields(checks.get(pond).and_then(Option::as_ref)));
+                    fields
                 },
                 on_progress,
             )

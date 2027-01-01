@@ -21,7 +21,7 @@ fn survey() -> (TempDir, PathBuf, PathBuf) {
     (folder, surface, photo)
 }
 
-fn open_more(window: &mut Window, file: &Path) {
+pub(super) fn open_more(window: &mut Window, file: &Path) {
     app(window).waiting.push_back(file.to_owned());
     wait(window, "one more file", is_quiet);
     window.run_steps(2);

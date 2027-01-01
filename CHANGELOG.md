@@ -30,6 +30,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **What an amount of rain does:** with `--rain 25`, `geotiffy ponds` lets 25 mm fall in place of filling every hollow. It says which ponds fill, how full the others are, and how much
   leaves the survey. `--soaks 50` lets half of the rain on soft ground soak in, which is where a `--picture` is green. `geotiffy soft-ground` writes where that is, to correct it. In Python, `rain=`, `soaks=`
   and `picture=` of `raster.ponds`, and `raster.soft_ground`.
+- **What was seen on site, and a report of the ponds:** in "Find standing water", each pond can be marked "Confirmed" or "Not there", with the depth measured, a tick "On a path" where
+  ice would be a danger, and a note. A pond that is not there fades and leaves the sums. "Save the ponds as a layer" keeps all of it in the columns `state`, `measured`, `on_path` and `note`, and
+  "Take what was seen on site" takes it back from that layer, by the place of each pond, also for another survey of the site. The new step "The report" writes one page to print or
+  send: a map with the numbers of the ponds, a table for each group, the places for ice, and what nobody has seen from above. On the command line, `--report FILE.html` and
+  `--checked FILE` of `geotiffy ponds`; in Python, `report=` and `checked=` of `raster.ponds`.
 
 ## 0.2.0 - 2026-12-31
 

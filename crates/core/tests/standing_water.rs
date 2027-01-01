@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use gdal::vector::LayerAccess;
 use geotiffy_core::{
-    GREEN, GroundFilter, Holding, POND_COLUMNS, Pond, PondPicture, PondPlace, RAINED_COLUMNS, Rain,
-    RainSurface, Raster, Result, SmallPonds, Soft, Standing, StandingWater, Window,
+    Block, CHECK_COLUMNS, Features, GREEN, GroundFilter, Holding, Measures, POND_COLUMNS, Pond,
+    PondCheck, PondPicture, PondPlace, PondReport, PondState, RAINED_COLUMNS, Rain, RainSurface,
+    Raster, Result, SmallPonds, Soft, Standing, StandingWater, Window, read_pond_checks,
     write_soft_ground,
 };
 use tempfile::TempDir;
@@ -677,7 +678,10 @@ fn the_water_of_some_rain_is_drawn_up_to_where_it_stands() {
         let dataset = gdal::Dataset::open(&result).unwrap();
         let mut layer = dataset.layer(0).unwrap();
         let columns: Vec<String> = layer.defn().fields().map(|field| field.name()).collect();
-        assert_eq!(columns, RAINED_COLUMNS);
+        let wanted: Vec<&str> = (RAINED_COLUMNS.iter().chain(&CHECK_COLUMNS))
+            .copied()
+            .collect();
+        assert_eq!(columns, wanted);
         let (mut areas, mut volumes) = (0.0, 0.0);
         for feature in layer.features() {
             let number = |column: &str| {
@@ -759,4 +763,268 @@ fn the_trees_and_buildings_that_were_found_can_be_written_and_given_back() {
     };
     assert_eq!(ponds(&found).len(), 2);
     assert_eq!(ponds(&found), ponds(&again));
+}
+
+fn checks_of(file: &Path, survey: &Raster) -> Result<Vec<PondCheck>> {
+    let layer = Features::open(file, &mut go_on)?;
+    read_pond_checks(&layer, survey.info().crs.as_ref())
+}
+
+#[test]
+fn what_was_seen_at_a_pond_is_written_with_it_and_found_again_at_its_place() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    // Of the small one, which is the second.
+    let seen = PondCheck {
+        place: water.ponds()[1].deepest,
+        state: PondState::Confirmed,
+        measured: Some(0.04),
+        on_path: true,
+        note: " by the <b>door</b> ".into(),
+    };
+    let checks = [None, Some(seen.clone())];
+    // In metres and, as GeoJSON, in degrees; full, and after rain that leaves both partly empty.
+    for name in ["full.gpkg", "full.geojson", "full.shp", "rained.gpkg"] {
+        let result = at(name);
+        match name == "rained.gpkg" {
+            false => (water.write_checked(&result, &[], false, &checks, &mut go_on)).unwrap(),
+            true => {
+                let after = runoff.after(rain(10.0, 0.0)).unwrap();
+                let of = (&ground, &water, &after);
+                let drawn = runoff.write_checked(of, &result, &[], false, &checks, &mut go_on);
+                assert_eq!(drawn.unwrap(), 2);
+            }
+        }
+        let read = checks_of(&result, &surface).unwrap();
+        assert_eq!(read.len(), 1, "{name}");
+        let wanted = PondCheck {
+            place: read[0].place,
+            note: "by the <b>door</b>".into(),
+            ..seen.clone()
+        };
+        assert_eq!(read[0], wanted, "{name}");
+        // The place is another one, inside the same pond.
+        let ponds = ground.ponds_at(&water, &runoff, &[read[0].place, seen.place]);
+        assert_eq!(ponds.unwrap(), [Some(1), Some(1)], "{name}");
+    }
+    // A layer without anything seen has the columns, and no check.
+    let plain = at("plain.gpkg");
+    water.write(&plain, &[], false, &mut go_on).unwrap();
+    assert_eq!(checks_of(&plain, &surface).unwrap(), []);
+    // Beside the water, on the rim and outside the survey, there is no pond.
+    let (x, y) = seen.place;
+    let places = [(x + 3.0, y), (x - 5.0, y), (x, y + 500.0), (f64::NAN, y)];
+    let ponds = ground.ponds_at(&water, &runoff, &places).unwrap();
+    assert_eq!(ponds, [None; 4]);
+    // In the other one.
+    let large = water.ponds()[0].deepest;
+    let ponds = ground.ponds_at(&water, &runoff, &[(large.0 + 1.0, large.1 - 1.0)]);
+    assert_eq!(ponds.unwrap(), [Some(0)]);
+}
+
+#[test]
+fn a_check_stays_where_it_was_made_when_a_drain_takes_its_pond_away() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let before = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let place = before.ponds()[1].deepest;
+    // A drain in the small basin, whose pixels start 200 from the left and 40 from the top.
+    let drained = ground.standing_water(&[(210.5, 50.5)], SmallPonds::default(), &mut go_on);
+    let drained = drained.unwrap();
+    assert_eq!(drained.ponds().len(), 1);
+    let runoff = ground.runoff(&drained, &mut go_on).unwrap();
+    let ponds = ground.ponds_at(&drained, &runoff, &[place, drained.ponds()[0].deepest]);
+    assert_eq!(ponds.unwrap(), [None, Some(0)]);
+}
+
+#[test]
+fn a_state_that_is_none_of_the_three_is_named_and_capitals_do_not_count() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let square = |state: &str| {
+        let (x, y) = (CORNER.0 + 5.0, CORNER.1 - 5.0);
+        format!(
+            r#"{{"type":"FeatureCollection","crs":{{"type":"name","properties":{{"name":"EPSG:32631"}}}},"features":[
+            {{"type":"Feature","properties":{{"state":"{state}","measured":"0.05"}},"geometry":{{"type":"Polygon","coordinates":
+            [[[{x},{y}],[{0},{y}],[{0},{1}],[{x},{1}],[{x},{y}]]]}}}}]}}"#,
+            x + 2.0,
+            y - 2.0
+        )
+    };
+    let typed = at("typed.geojson");
+    fs::write(&typed, square(" Not There ")).unwrap();
+    let read = checks_of(&typed, &surface).unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(
+        (read[0].state, read[0].measured),
+        (PondState::NotThere, Some(0.05))
+    );
+    assert!(
+        away(read[0].place, (60, 60), 0.1) < 1.0,
+        "{:?}",
+        read[0].place
+    );
+    fs::write(&typed, square("maybe")).unwrap();
+    let error = checks_of(&typed, &surface).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("the state \"maybe\" of feature 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_report_tells_each_pond_with_what_was_seen_and_leaves_out_of_the_sums_what_is_not_there() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    // The large one is not there, and the small one is on a path.
+    let checks = [
+        Some(PondCheck {
+            state: PondState::NotThere,
+            note: "a drain under the gravel".into(),
+            ..PondCheck::default()
+        }),
+        Some(PondCheck {
+            state: PondState::Confirmed,
+            measured: Some(0.04),
+            on_path: true,
+            note: "by the <b>door</b>".into(),
+            ..PondCheck::default()
+        }),
+    ];
+    let asked = PondReport {
+        checks: &checks,
+        lost: 2,
+        drains: 1,
+        ..PondReport::default()
+    };
+    let report = (ground.pond_report(&water, &runoff, &asked, &mut go_on)).unwrap();
+    assert_eq!(report.title, "Standing water: basins.tif");
+    let html = report.html().unwrap();
+    // The small basin holds 2 x 2 x 0.1 m.
+    for part in [
+        "1 pond with 396 L of water",
+        "no study of its drainage",
+        "Every low spot is shown full",
+        "Water leaves at 1 place that was set by hand.",
+        "less deep than 2 cm or smaller than 0.25 m²",
+        "<h2>On the ground (1)</h2>",
+        "<td>confirmed, on a path</td>",
+        "<td>4.0 cm</td>",
+        "by the &lt;b&gt;door&lt;/b&gt;",
+        "<h2>Places for ice</h2>",
+        "4.0 cm, measured on site",
+        "<h2>Looked for on site, and not there</h2>",
+        "a drain under the gravel",
+        "2 places that were looked at on site hold no pond of this survey",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
+    // Nothing says where the survey lies on the computer, and nothing is run.
+    let folder = file.parent().unwrap().to_string_lossy().into_owned();
+    assert!(!html.contains(&folder) && !html.contains("<script"));
+    assert!(!html.contains("Not seen from above") && !html.contains("Full"));
+    // The map has water in the small basin, whose number it bears, and none in the large one.
+    let figure = report.blocks.iter().find_map(|block| match block {
+        Block::Figure(figure) => Some(figure),
+        _ => None,
+    });
+    let figure = figure.unwrap();
+    assert_eq!((figure.picture.width, figure.picture.height), (300, 100));
+    let pixel = |x: usize, y: usize| {
+        let at = (y * 300 + x) * 4;
+        <[u8; 4]>::try_from(&figure.picture.rgba[at..at + 4]).unwrap()
+    };
+    let [red, _, blue, opacity] = pixel(210, 50);
+    assert!(blue > red + 60 && opacity == 255, "{:?}", pixel(210, 50));
+    let [red, _, blue, _] = pixel(60, 50);
+    assert!(blue.abs_diff(red) < 10, "{:?}", pixel(60, 50));
+    assert_eq!(figure.labels.len(), 1);
+    assert_eq!(figure.labels[0].0, "2");
+    assert_eq!(figure.dots.len(), 1);
+    let (x, y) = figure.dots[0].place;
+    assert!(
+        (200.0..220.0).contains(&x) && (40.0..60.0).contains(&y),
+        "{x}, {y}"
+    );
+
+    // After rain, in the units of the United States.
+    let after = runoff.after(rain(10.0, 0.0)).unwrap();
+    let asked = PondReport {
+        after: Some(&after),
+        units: Some(Measures::Us),
+        ..PondReport::default()
+    };
+    let report = (ground.pond_report(&water, &runoff, &asked, &mut go_on)).unwrap();
+    let html = report.html().unwrap();
+    for part in [
+        "After 0.39 in of rain, all at once: ",
+        " gal fell, ",
+        "<h2>On the ground (2)</h2>",
+        "<th>Full</th>",
+        "less deep than 0.79 in or smaller than 2.69 ft²",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
+    assert!(!html.contains("Places for ice") && !html.contains("not there"));
+    let result = at("ponds.html");
+    report.save(&result, &[&file], false).unwrap();
+    assert!(
+        fs::read_to_string(&result)
+            .unwrap()
+            .starts_with("<!DOCTYPE html>")
+    );
+}
+
+#[test]
+fn the_report_of_a_slope_says_that_no_place_holds_water_and_of_a_wood_what_nobody_has_seen() {
+    let (_folder, at) = folder();
+    let file = at("slope.tif");
+    test_files::write_heights(&file, (120, 80), CORNER, 0.1, |x, _| x as f32 * 0.01);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    let report = ground.pond_report(&water, &runoff, &PondReport::default(), &mut go_on);
+    let report = report.unwrap();
+    assert!(report.blocks.iter().all(|it| matches!(it, Block::Text(_))));
+    assert!(report.html().unwrap().contains("no place holds water"));
+
+    // A hollow at the edge of a survey, where its heights are weak.
+    let file = at("edge.tif");
+    test_files::write_heights(&file, (200, 100), CORNER, 0.1, |x, y| {
+        let away = (x as f64 - 8.0).hypot(y as f64 - 50.0) * 0.1;
+        (0.002 * x as f64 - 0.3 * (1.0 - away / 1.5).max(0.0)) as f32
+    });
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    assert_eq!(water.ponds().len(), 1);
+    assert!(water.ponds()[0].unseen > 0.5);
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    let report = ground.pond_report(&water, &runoff, &PondReport::default(), &mut go_on);
+    let html = report.unwrap().html().unwrap();
+    for part in [
+        "<h2>Not seen from above</h2>",
+        "1 of the 1 lies mostly under trees or at the edge of the survey, with 100 % of the water",
+        "<td>mostly not</td>",
+    ] {
+        assert!(html.contains(part), "{part}: {html}");
+    }
 }

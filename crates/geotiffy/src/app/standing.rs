@@ -2,6 +2,7 @@
 //! runs over and where its water goes are kept, so that another amount of rain takes no time.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,13 +10,14 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use geotiffy_core::{
-    AfterRain, Area, Crs, GREEN, GroundFilter, LayerId, Measure, Measures, PlacedRaster, Pond,
-    PondPicture, PondPlace, Rain, RainSurface, RainedPond, Runoff, Shapes3d, SmallPonds, Soft,
-    StandingWater, Window, convert_points,
+    AfterRain, Area, Crs, Features, GREEN, GroundFilter, LayerId, Measure, Measures, PlacedRaster,
+    Pond, PondCheck, PondPicture, PondPlace, PondReport, PondState, Rain, RainSurface, RainedPond,
+    Runoff, Shapes3d, SmallPonds, Soft, StandingWater, Window, convert_points, read_pond_checks,
 };
 
 use super::jobs::{Job, Progress};
 use super::overlay::{self, Grid, Overlay};
+use super::saving::Reporting;
 use super::sizes;
 use super::sources::Source;
 use super::view::{Placing, View};
@@ -40,6 +42,59 @@ const NEAR: f64 = 6.0;
 const NEAR_DRAIN: f32 = 10.0;
 /// A pond that is mostly not seen has more than this of its area under trees or at the edge of the survey.
 const MOSTLY: f64 = 0.5;
+/// Water that somebody looked for on site and did not find: how much it hides, and its shore.
+const GONE: Color32 = Color32::from_rgba_premultiplied(20, 26, 34, 42);
+const GONE_SHORE: Color32 = Color32::from_rgba_premultiplied(70, 76, 84, 110);
+/// Around a pond that was confirmed on site, and the sign of one where people walk.
+const CONFIRMED: Color32 = Color32::WHITE;
+const ON_PATH: Color32 = Color32::from_rgb(250, 200, 40);
+
+/// The report of the ponds, which is made when it is saved.
+pub struct Reported {
+    work: Arc<Mutex<Work>>,
+    asked: Asked,
+    after: Option<Arc<AfterRain>>,
+    checks: Vec<Option<PondCheck>>,
+    lost: usize,
+    picture: Option<Source>,
+    name: String,
+}
+
+impl Reporting for Reported {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn write(&self, file: &Path, measures: Measures, overwrite: bool) -> Result<(), String> {
+        let work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        let ponds = (work.ponds.as_ref()).filter(|it| it.asked.has_ponds_of(&self.asked));
+        let (Some(ground), Some(ponds)) = (&work.ground, ponds) else {
+            return Err("The ponds have changed meanwhile. Save the report again".into());
+        };
+        let _in_use = self.asked.source.file.in_use();
+        // Without its picture the map shows the surface, which is better than no report.
+        let picture = self.picture.as_ref().and_then(|it| it.file.open().ok());
+        let report = ground.surface.pond_report(
+            &ponds.water,
+            &ponds.runoff,
+            &PondReport {
+                after: self.after.as_deref(),
+                checks: &self.checks,
+                lost: self.lost,
+                drains: self.asked.drains.len(),
+                picture: picture.as_ref().map(|(_, raster)| raster),
+                units: Some(measures),
+            },
+            &mut |_| std::ops::ControlFlow::Continue(()),
+        );
+        let report = report.map_err(|error| error.to_string())?;
+        let picture = self.picture.as_ref().map(|it| it.file.path());
+        let sources: Vec<&Path> = (Some(self.asked.source.file.path()).into_iter())
+            .chain(picture)
+            .collect();
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
+}
 
 /// Where the ground is said to be soft.
 #[derive(Clone, PartialEq)]
@@ -63,6 +118,8 @@ pub struct Asked {
     /// `None` for as much as fills every hollow.
     pub rain: Option<Rain>,
     pub soft: Option<SoftFrom>,
+    /// Where somebody looked on site, in the coordinates of the survey, and whether there was no water.
+    pub checked: Vec<((f64, f64), bool)>,
 }
 
 impl Asked {
@@ -128,6 +185,8 @@ struct Ponds {
     corners: Vec<Option<(f64, f64)>>,
     /// The same as in `water`, with their places on the map.
     ponds: Arc<Vec<Pond>>,
+    /// The pond that a place in the survey lies in, for those that were asked for.
+    homes: HashMap<(u64, u64), Option<usize>>,
 }
 
 /// What is kept from one question to the next.
@@ -150,13 +209,19 @@ pub struct Found {
     /// As the file names it.
     pub unit: Option<String>,
     pub after: Option<Arc<AfterRain>>,
+    /// The deepest place of each pond, in the coordinates of the survey.
+    pub places: Arc<Vec<(f64, f64)>>,
+    /// The pond that each of `asked.checked` belongs to. Of two in one pond, the first has it.
+    homes: Vec<Option<usize>>,
+    /// Whether somebody found no water, for each pond.
+    gone: Arc<Vec<bool>>,
     picture: Overlay,
     cells: Arc<PondPicture>,
     depths: Vec<f32>,
     parts: Parts,
     pub surface: Arc<Shapes3d>,
-    /// The edges of the pond that was chosen last, on the map.
-    chosen: RefCell<Option<(u32, Edges)>>,
+    /// The edges of the ponds that were drawn with them, on the map, by their places in the list.
+    outlines: RefCell<HashMap<usize, Edges>>,
 }
 
 impl Work {
@@ -229,6 +294,7 @@ impl Work {
                     picture: Arc::new(picture),
                     corners,
                     ponds: Arc::new(ponds),
+                    homes: HashMap::new(),
                 })
             }
         };
@@ -251,7 +317,50 @@ impl Work {
             .rain
             .map(|rain| ponds.runoff.after(rain).map(Arc::new))
             .transpose()?;
-        draw(asked, ponds, after)
+        let bits = |(x, y): (f64, f64)| (x.to_bits(), y.to_bits());
+        let new: Vec<(f64, f64)> = (asked.checked.iter())
+            .map(|(place, _)| *place)
+            .filter(|place| !ponds.homes.contains_key(&bits(*place)))
+            .collect();
+        if !new.is_empty() {
+            let found = surface.ponds_at(&ponds.water, &ponds.runoff, &new)?;
+            ponds.homes.extend(new.into_iter().map(bits).zip(found));
+        }
+        let mut gone = vec![false; ponds.ponds.len()];
+        let mut taken = vec![false; ponds.ponds.len()];
+        let homes = asked.checked.iter().map(|(place, is_gone)| {
+            let pond = ponds.homes[&bits(*place)].filter(|&pond| !taken[pond])?;
+            (taken[pond], gone[pond]) = (true, *is_gone);
+            Some(pond)
+        });
+        let homes = homes.collect();
+        draw(asked, ponds, after, (homes, gone))
+    }
+
+    /// What a layer of ponds says was seen on site, each at the deepest place of its pond where it lies in one, and the first of
+    /// those in one pond only.
+    fn checks_of(&self, asked: &Asked, layer: &Features) -> Result<Vec<PondCheck>, String> {
+        let ponds = (self.ponds.as_ref()).filter(|it| it.asked.has_ponds_of(asked));
+        let (Some(ground), Some(ponds)) = (&self.ground, ponds) else {
+            return Err("The ponds have changed meanwhile. Take them again".into());
+        };
+        let problem = |error: geotiffy_core::Error| format!("This layer cannot be taken: {error}");
+        let _in_use = asked.source.file.in_use();
+        let mut checks = read_pond_checks(layer, ponds.picture.crs.as_ref()).map_err(problem)?;
+        let places: Vec<(f64, f64)> = checks.iter().map(|check| check.place).collect();
+        let homes = (ground.surface)
+            .ponds_at(&ponds.water, &ponds.runoff, &places)
+            .map_err(problem)?;
+        let mut taken = vec![false; ponds.ponds.len()];
+        let mut homes = homes.into_iter();
+        checks.retain_mut(|check| match homes.next().flatten() {
+            Some(pond) => {
+                check.place = ponds.water.ponds()[pond].deepest;
+                !std::mem::replace(&mut taken[pond], true)
+            }
+            None => true,
+        });
+        Ok(checks)
     }
 }
 
@@ -299,16 +408,21 @@ fn coarse(picture: &PondPicture) -> (Grid<'_>, usize) {
     (cells, times)
 }
 
-fn draw(asked: Asked, ponds: &Ponds, after: Option<Arc<AfterRain>>) -> Result<Found, Trouble> {
+fn draw(
+    asked: Asked,
+    ponds: &Ponds,
+    after: Option<Arc<AfterRain>>,
+    (homes, gone): (Vec<Option<usize>>, Vec<bool>),
+) -> Result<Found, Trouble> {
     let cells = &ponds.picture;
     let metres = sizes::metres_of(ponds.water.unit.as_deref());
     let depths = match &after {
         Some(after) => cells.after(after),
         None => cells.when_full(&ponds.runoff),
     };
-    let (pixels, parts) = paint(cells, &depths, metres, ponds.ponds.len());
+    let (pixels, parts) = paint(cells, &depths, metres, &gone);
     let picture = Overlay::new("standing water", &grid(cells), pixels, asked.map.as_ref())?;
-    let surface = surface(ponds, &depths, metres);
+    let surface = surface(ponds, &depths, metres, &gone);
     Ok(Found {
         picture,
         surface: Arc::new(surface),
@@ -318,10 +432,13 @@ fn draw(asked: Asked, ponds: &Ponds, after: Option<Arc<AfterRain>>) -> Result<Fo
         metres,
         unit: ponds.water.unit.clone(),
         after,
+        places: Arc::new(ponds.water.ponds().iter().map(|it| it.deepest).collect()),
+        homes,
+        gone: Arc::new(gone),
         cells: cells.clone(),
         depths,
         parts,
-        chosen: RefCell::default(),
+        outlines: RefCell::default(),
         asked,
     })
 }
@@ -329,17 +446,19 @@ fn draw(asked: Asked, ponds: &Ponds, after: Option<Arc<AfterRain>>) -> Result<Fo
 /// The cells that each pond covers: the first and the last column, and the first and the last row. `None` for one that is dry.
 type Parts = Vec<Option<[usize; 4]>>;
 
-/// The water in blues by its depth, and which cells each of so many ponds covers.
-fn paint(cells: &PondPicture, depths: &[f32], metres: f64, count: usize) -> (Vec<Color32>, Parts) {
+/// The water in blues by its depth, faint where `gone` says of a pond that it is not there, and which cells each of the ponds covers.
+fn paint(cells: &PondPicture, depths: &[f32], metres: f64, gone: &[bool]) -> (Vec<Color32>, Parts) {
     let width = cells.width;
-    let mut parts: Parts = vec![None; count];
+    let mut parts: Parts = vec![None; gone.len()];
     let is_wet = |index: usize| !depths[index].is_nan();
     let pixels = (0..depths.len()).map(|index| {
         if !is_wet(index) {
             return Color32::TRANSPARENT;
         }
         let (column, row) = (index % width, index / width);
-        let pond = &mut parts[cells.ponds[index] as usize - 1];
+        let pond = cells.ponds[index] as usize - 1;
+        let is_gone = gone[pond];
+        let pond = &mut parts[pond];
         let [left, right, top, bottom] = pond.get_or_insert([column, column, row, row]);
         (*left, *right) = ((*left).min(column), (*right).max(column));
         (*top, *bottom) = ((*top).min(row), (*bottom).max(row));
@@ -350,6 +469,9 @@ fn paint(cells: &PondPicture, depths: &[f32], metres: f64, count: usize) -> (Vec
             || ![index - 1, index + 1, index - width, index + width]
                 .into_iter()
                 .all(is_wet);
+        if is_gone {
+            return if is_at_shore { GONE_SHORE } else { GONE };
+        }
         if is_at_shore {
             return water::SHORE;
         }
@@ -367,8 +489,8 @@ fn colour(metres: f64) -> [u8; 3] {
     water::blue((metres / DARKEST).clamp(0.0, 1.0).sqrt(), 1.0)
 }
 
-/// Each pond flat at its own level.
-fn surface(ponds: &Ponds, depths: &[f32], metres: f64) -> Shapes3d {
+/// Each pond flat at its own level, but those that are not there.
+fn surface(ponds: &Ponds, depths: &[f32], metres: f64, gone: &[bool]) -> Shapes3d {
     let cells = &ponds.picture;
     let (grid, times) = coarse(cells);
     let middle = |at: usize, count: usize| (at * times + times / 2).min(count - 1);
@@ -377,7 +499,8 @@ fn surface(ponds: &Ponds, depths: &[f32], metres: f64) -> Shapes3d {
         let cell = middle(row, cells.height) * cells.width + middle(column, cells.width);
         let depth = f64::from(depths[cell]);
         let level = cells.heights[cell] + depth;
-        (!depth.is_nan()).then(|| (index, level, colour(depth * metres)))
+        let is_there = !depth.is_nan() && !gone[cells.ponds[cell] as usize - 1];
+        is_there.then(|| (index, level, colour(depth * metres)))
     });
     water::surface(&grid, &ponds.corners, wet)
 }
@@ -403,13 +526,28 @@ impl Found {
         self.ponds[index].unseen > MOSTLY
     }
 
-    /// The ponds of a kind, those that were seen first, and of these the one that holds the most.
+    /// Whether somebody looked for a pond on site and found no water, as it is drawn.
+    pub fn is_gone(&self, index: usize) -> bool {
+        self.gone[index]
+    }
+
+    /// The ponds of a kind, those that were seen first, and of these the one that holds the most. Those that are not there come last.
     pub fn group(&self, place: PondPlace) -> Vec<usize> {
         let mut group: Vec<usize> = (0..self.ponds.len())
             .filter(|&index| self.ponds[index].place == place)
             .collect();
-        group.sort_by_key(|&index| self.is_mostly_unseen(index));
+        group.sort_by_key(|&index| (self.gone[index], self.is_mostly_unseen(index)));
         group
+    }
+
+    /// All of them as the list has them.
+    pub fn in_order(&self) -> Vec<usize> {
+        let places = [
+            PondPlace::Ground,
+            PondPlace::AgainstBuilding,
+            PondPlace::Roof,
+        ];
+        places.into_iter().flat_map(|it| self.group(it)).collect()
     }
 
     /// How deep the water of a pond is now.
@@ -493,6 +631,13 @@ impl Found {
         nearest.map(|(_, number)| number as usize - 1)
     }
 
+    /// What the picture of all of the survey has at a place on the map.
+    #[cfg(test)]
+    pub fn colour_at(&self, place: (f64, f64)) -> Option<Color32> {
+        let (column, row) = self.to_cells(&[place])?[0];
+        Some(self.picture.pixel(column as usize, row as usize))
+    }
+
     /// Whether the survey has a height at a place on the map.
     pub fn has_ground(&self, place: (f64, f64)) -> bool {
         let Some((column, row)) = self.to_cells(&[place]).map(|cells| cells[0]) else {
@@ -536,29 +681,50 @@ impl Found {
         self.picture.draw(painter, window, view);
     }
 
-    /// The edges of the chosen pond and where it runs over, and the numbers of the largest ponds with their depths.
-    pub fn draw(&self, painter: &Painter, window: Rect, placing: &Placing, chosen: Option<usize>) {
+    /// The edges of the chosen pond and where it runs over, and the numbers of the largest ponds with their depths. `seen` is what
+    /// was seen on site at each pond: those that were confirmed have their edges too, and those where people walk a sign.
+    pub fn draw(
+        &self,
+        painter: &Painter,
+        window: Rect,
+        placing: &Placing,
+        chosen: Option<usize>,
+        seen: &[Option<&PondCheck>],
+    ) {
         let measures = sizes::measures(painter.ctx());
         let ring = Stroke::new(2.0, Color32::WHITE);
         let mark = painter.ctx().global_style().visuals.selection.stroke.color;
+        let outline = |index: usize, colour: Color32| {
+            let mut kept = self.outlines.borrow_mut();
+            let edges = kept.entry(index).or_insert_with(|| self.edges(index));
+            overlay::draw_outline(painter, window, placing, edges, colour);
+        };
+        let of = |index: usize| seen.get(index).copied().flatten();
+        for index in 0..self.ponds.len() {
+            let is_confirmed = of(index).is_some_and(|it| it.state == PondState::Confirmed);
+            if is_confirmed && chosen != Some(index) {
+                outline(index, CONFIRMED);
+            }
+        }
         if let Some(index) = chosen {
-            let mut kept = self.chosen.borrow_mut();
-            let number = self.ponds[index].number;
-            if kept.as_ref().is_none_or(|(of, _)| *of != number) {
-                *kept = Some((number, self.edges(index)));
-            }
-            if let Some((_, edges)) = &*kept {
-                overlay::draw_outline(painter, window, placing, edges, mark);
-            }
+            outline(index, mark);
             if let Some(at) = placing.to_window(window, self.ponds[index].spill) {
                 painter.circle(at, 5.0, Color32::from_rgb(15, 50, 110), ring);
+            }
+        }
+        for index in 0..self.ponds.len() {
+            let on_path = of(index).is_some_and(|it| it.on_path && it.state != PondState::NotThere);
+            if let Some(at) =
+                (placing.to_window(window, self.ponds[index].deepest)).filter(|_| on_path)
+            {
+                draw_on_path(painter, at + vec2(0.0, -19.0));
             }
         }
         // The largest last, over the others.
         let most = self.ponds.len().min(MOST_WRITTEN);
         let others = (0..most).rev().filter(|&index| Some(index) != chosen);
         for index in others.chain(chosen) {
-            if self.now(index).volume <= 0.0 && chosen != Some(index) {
+            if (self.now(index).volume <= 0.0 || self.gone[index]) && chosen != Some(index) {
                 continue;
             }
             let Some(at) = placing.to_window(window, self.ponds[index].deepest) else {
@@ -604,6 +770,19 @@ impl Found {
             .collect();
         overlay::outline(&part, &cells, self.asked.map.as_ref()).unwrap_or_default()
     }
+}
+
+/// The sign of a place where people walk, and ice is a danger: a triangle with a stroke in it.
+fn draw_on_path(painter: &Painter, at: Pos2) {
+    let corners = vec![
+        at + vec2(0.0, -8.0),
+        at + vec2(8.0, 6.0),
+        at + vec2(-8.0, 6.0),
+    ];
+    let edge = Stroke::new(1.5, Color32::BLACK);
+    painter.add(egui::Shape::convex_polygon(corners, ON_PATH, edge));
+    painter.line_segment([at + vec2(0.0, -3.0), at + vec2(0.0, 1.5)], edge);
+    painter.circle_filled(at + vec2(0.0, 3.8), 1.0, Color32::BLACK);
 }
 
 /// The places where water leaves, as gratings.
@@ -715,6 +894,14 @@ pub struct Standing {
     seen: Option<Area>,
     /// The chosen pond, by its place in the list.
     pub chosen: Option<usize>,
+    /// What was seen on site, and the surface it was seen on.
+    checks: Vec<PondCheck>,
+    checks_of: Option<(Source, usize)>,
+    taking: Option<Job<Result<Vec<PondCheck>, String>>>,
+    /// How the last taking from a layer went: how many were taken, or why none.
+    pub taken: Option<Result<usize, String>>,
+    /// The picture of the site that the map of the report lies over, as the step "The report" says.
+    pub over: Option<Source>,
     /// What is worked out waits until a test stops it.
     #[cfg(test)]
     pub is_held: bool,
@@ -723,6 +910,125 @@ pub struct Standing {
 impl Standing {
     pub fn found(&self) -> Option<&Rc<Found>> {
         self.found.as_ref()
+    }
+
+    /// What `Asked` says of the checks.
+    pub fn checked(&self) -> Vec<((f64, f64), bool)> {
+        let checked =
+            (self.checks.iter()).map(|check| (check.place, check.state == PondState::NotThere));
+        checked.collect()
+    }
+
+    /// Which check is that of a pond.
+    fn check_of(&self, found: &Found, index: usize) -> Option<usize> {
+        let place = found.places[index];
+        let own = self.checks.iter().position(|check| check.place == place);
+        own.or_else(|| {
+            let asked = found.homes.iter().position(|home| *home == Some(index))?;
+            let place = found.asked.checked[asked].0;
+            self.checks.iter().position(|check| check.place == place)
+        })
+    }
+
+    /// What was seen on site at each pond.
+    pub fn seen_at(&self, found: &Found) -> Vec<Option<&PondCheck>> {
+        if self.checks.is_empty() {
+            return vec![None; found.ponds.len()];
+        }
+        let bits = |(x, y): (f64, f64)| (x.to_bits(), y.to_bits());
+        let by_place: HashMap<(u64, u64), &PondCheck> = (self.checks.iter())
+            .map(|check| (bits(check.place), check))
+            .collect();
+        let mut seen: Vec<Option<&PondCheck>> = (found.places.iter())
+            .map(|place| by_place.get(&bits(*place)).copied())
+            .collect();
+        for (home, (place, _)) in found.homes.iter().zip(&found.asked.checked) {
+            if let Some(pond) = home.filter(|&pond| seen[pond].is_none()) {
+                seen[pond] = by_place.get(&bits(*place)).copied();
+            }
+        }
+        seen
+    }
+
+    /// Says what was seen at a pond. One that says nothing is no check.
+    pub fn see(&mut self, found: &Found, index: usize, mut check: PondCheck) {
+        let at = self.check_of(found, index);
+        match (at, check.says_nothing()) {
+            (Some(at), true) => _ = self.checks.remove(at),
+            (Some(at), false) => {
+                check.place = self.checks[at].place;
+                self.checks[at] = check;
+            }
+            (None, true) => {}
+            (None, false) => {
+                check.place = found.places[index];
+                self.checks.push(check);
+            }
+        }
+    }
+
+    /// The checks whose pond is no longer found: another drain or another survey has taken it away, or made it a part of one
+    /// that has a check of its own. Nothing is known of those that were not asked for yet.
+    pub fn lost(&self, found: &Found) -> Vec<&PondCheck> {
+        let asked = &found.asked.checked;
+        let is_lost = |check: &&PondCheck| {
+            let home = asked.iter().position(|(place, _)| *place == check.place);
+            home.is_some_and(|at| found.homes[at].is_none()) && !found.places.contains(&check.place)
+        };
+        self.checks.iter().filter(is_lost).collect()
+    }
+
+    /// Forgets the checks whose pond is no longer found.
+    pub fn forget_lost(&mut self, found: &Found) {
+        let lost: Vec<(f64, f64)> = self.lost(found).iter().map(|it| it.place).collect();
+        self.checks.retain(|check| !lost.contains(&check.place));
+    }
+
+    pub fn is_taking(&self) -> bool {
+        self.taking.is_some()
+    }
+
+    /// Takes what a layer of ponds says was seen on site, in place of what is said here of the same ponds. `crs` is what the layer
+    /// is taken to be in when its file does not say.
+    pub fn take_checks(
+        &mut self,
+        context: &egui::Context,
+        found: &Found,
+        layer: &Arc<Features>,
+        crs: Option<&Crs>,
+    ) {
+        let (work, asked, layer) = (self.work.clone(), found.asked.clone(), layer.clone());
+        let crs = crs.cloned();
+        self.taken = None;
+        self.taking = Some(Job::start(context, move || {
+            let work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            match (layer.info().crs.is_none(), crs) {
+                (true, Some(crs)) => work.checks_of(&asked, &(*layer).clone().assuming(crs)),
+                _ => work.checks_of(&asked, &layer),
+            }
+        }));
+    }
+
+    fn receive_checks(&mut self) {
+        let Some(taking) = self.taking.take() else {
+            return;
+        };
+        self.taken = Some(match taking.result() {
+            None => {
+                self.taking = Some(taking);
+                return;
+            }
+            Some(None) => Err("This stopped unexpectedly".into()),
+            Some(Some(Err(problem))) => Err(problem),
+            Some(Some(Ok(taken))) => {
+                let count = taken.len();
+                for check in taken {
+                    self.checks.retain(|own| own.place != check.place);
+                    self.checks.push(check);
+                }
+                Ok(count)
+            }
+        });
     }
 
     pub fn progress(&self) -> Option<&Progress> {
@@ -827,6 +1133,7 @@ impl Standing {
         };
         let (work, asked, after) = (self.work.clone(), found.asked.clone(), found.after.clone());
         let (progress, metres) = (Progress::default(), found.metres);
+        let gone = found.gone.clone();
         let reported = progress.clone();
         let wanted = asked.clone();
         let job = Job::start(context, move || {
@@ -850,7 +1157,7 @@ impl Standing {
                 Some(after) => cells.after(after),
                 None => cells.when_full(&ponds.runoff),
             };
-            let (pixels, _) = paint(&cells, &depths, metres, ponds.ponds.len());
+            let (pixels, _) = paint(&cells, &depths, metres, &gone);
             let map = wanted.map.as_ref();
             let picture = Overlay::new("standing water in view", &grid(&cells), pixels, map)?;
             Ok(Sharp {
@@ -873,6 +1180,9 @@ impl Standing {
         found: &Found,
     ) -> impl FnOnce(&Path, bool) -> Result<(), String> + Send + 'static {
         let (work, asked, after) = (self.work.clone(), found.asked.clone(), found.after.clone());
+        let checks: Vec<Option<PondCheck>> = (self.seen_at(found).into_iter())
+            .map(|check| check.cloned())
+            .collect();
         move |file, overwrite| {
             let work = work.lock().unwrap_or_else(PoisonError::into_inner);
             let ponds = (work.ponds.as_ref()).filter(|it| it.asked.has_ponds_of(&asked));
@@ -890,11 +1200,11 @@ impl Standing {
             let go_on = &mut |_| std::ops::ControlFlow::Continue(());
             let written = match &after {
                 None => (ponds.water)
-                    .write(file, &others, overwrite, go_on)
+                    .write_checked(file, &others, overwrite, &checks, go_on)
                     .map(|()| 1),
                 Some(after) => {
                     let all = (&ground.surface, &ponds.water, &**after);
-                    (ponds.runoff).write(all, file, &others, overwrite, go_on)
+                    (ponds.runoff).write_checked(all, file, &others, overwrite, &checks, go_on)
                 }
             };
             match written {
@@ -903,6 +1213,22 @@ impl Standing {
                 Err(error) => Err(format!("The ponds cannot be saved: {error}")),
             }
         }
+    }
+
+    /// The report of the ponds as they are shown, whose map lies over `over` when there is one.
+    pub fn report(&self, found: &Found) -> Arc<Reported> {
+        let stem = found.asked.source.file.path().file_stem();
+        let name = stem.unwrap_or_default().to_string_lossy();
+        let checks = self.seen_at(found).into_iter();
+        Arc::new(Reported {
+            work: self.work.clone(),
+            asked: found.asked.clone(),
+            after: found.after.clone(),
+            checks: checks.map(|check| check.cloned()).collect(),
+            lost: self.lost(found).len(),
+            picture: self.over.clone(),
+            name: format!("{name}-standing-water.html"),
+        })
     }
 
     /// What writes the trees and buildings that were found to a file, in another thread, once nothing else uses them.
@@ -946,6 +1272,13 @@ impl Standing {
     /// water follows the slider.
     pub fn want(&mut self, context: &egui::Context, asked: &Asked) {
         self.receive();
+        self.receive_checks();
+        // What was seen on one surface says nothing of another.
+        let surface = (asked.source.clone(), asked.band);
+        if self.checks_of.as_ref() != Some(&surface) {
+            self.checks.clear();
+            (self.checks_of, self.taken) = (Some(surface), None);
+        }
         let is_gone = |found: &mut Rc<Found>| !found.asked.is_of(asked);
         if self.found.take_if(is_gone).is_some() {
             self.chosen = None;

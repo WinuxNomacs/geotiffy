@@ -69,6 +69,7 @@ from ._results import (
     Pond,
     PondAfterRain,
     Ponds,
+    PondSeen,
     Profile,
     Rain,
     RouteClearance,
@@ -1411,6 +1412,10 @@ class Raster:
         scalar: float = 1.25,
         cell: float = 1.0,
         band: int = 1,
+        checked: Path | None = None,
+        checked_layer: str | None = None,
+        report: Path | None = None,
+        units: ReportUnits | None = None,
         overwrite: bool = False,
         progress: Progress | None = None,
     ) -> Ponds:
@@ -1439,14 +1444,25 @@ class Raster:
         picture: a picture in colour, such as the orthophoto of the survey: soft ground is where it is green, as
             `Raster.soft_ground` finds it. Roofs are never soft.
         soft: a raster that has data other than 0 where the ground is soft, such as a corrected one of `Raster.soft_ground`.
+        checked: a file of ponds that says what was seen on site, in its columns `state` ("confirmed" or "not there"),
+            `measured` (a depth in the unit of the heights), `on_path` and `note`: each pond gets what the polygon at its place
+            says, as `seen`, and the file of ponds and the report say it too. `checked_layer` is its layer, when it holds several.
+        report: an HTML file to write the report into: a map of the ponds, a table for each group, the places for ice and what
+            nobody has seen from above. Its map shows `picture` under the water, which needs no `rain` for that.
+        units: what the report shows sizes in: "metric", or "us" for inches, square feet and gallons. Without it, metric.
+        overwrite: replaces the file of ponds and the report if they exist.
         """
-        if path is None and overwrite:
-            raise ValueError("overwrite is for the file of ponds, and there is none")
+        if path is None and report is None and overwrite:
+            raise ValueError("overwrite is for the file of ponds and the report, and there is neither")
+        if report is None and units is not None:
+            raise ValueError("units are those of the report, and there is none")
+        if checked is None and checked_layer is not None:
+            raise ValueError("checked_layer is the layer of checked, and there is none")
         if as_is and kinds is not None:
             raise ValueError("kinds says what stands on the ground, and as_is that nothing does")
         if picture is not None and soft is not None:
             raise ValueError("picture and soft both say where the ground is soft")
-        if rain is None and (soaks or picture is not None or soft is not None):
+        if rain is None and (soaks or soft is not None or (picture is not None and report is None)):
             raise ValueError("soaks, picture and soft are for rain, and there is none")
         if soaks and picture is None and soft is None:
             raise ValueError("soaks needs to know where the ground is soft: give a picture, or soft")
@@ -1473,12 +1489,21 @@ class Raster:
             None if rain is None else (float(rain), float(soaks)),
             told,
             None if path is None else (to_path(path), bool(overwrite)),
+            None if checked is None else (to_path(checked), checked_layer),
+            None if report is None else (to_path(report), bool(overwrite), units),
             progress,
         )
         ponds = []
         for pond in found.pop("ponds"):
             after = pond.pop("after_rain")
-            ponds.append(Pond(**pond, after_rain=None if after is None else PondAfterRain(**after)))
+            seen = pond.pop("seen")
+            ponds.append(
+                Pond(
+                    **pond,
+                    after_rain=None if after is None else PondAfterRain(**after),
+                    seen=None if seen is None else PondSeen(**seen),
+                )
+            )
         fallen = found.pop("rain")
         return Ponds(ponds, **found, rain=None if fallen is None else Rain(**fallen))
 

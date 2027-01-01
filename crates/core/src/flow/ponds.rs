@@ -17,6 +17,7 @@ use crate::error::{Error, Result};
 use crate::job::{OnProgress, report};
 use crate::lines::Field;
 use crate::polygonize::{copy_polygons, draw};
+use crate::pond_checks::{CHECK_COLUMNS, PondCheck, check_fields};
 use crate::raster::{Raster, Window};
 
 /// How far from the place where a hollow runs over the ground under its water is looked at, to say what holds it, in metres: from
@@ -135,8 +136,8 @@ impl Pond {
 /// Of the values in a column of a file of ponds.
 pub(crate) fn kind_of(column: &str) -> OGRFieldType::Type {
     match column {
-        "number" => OGRFieldType::OFTInteger,
-        "place" | "held_by" => OGRFieldType::OFTString,
+        "number" | "on_path" => OGRFieldType::OFTInteger,
+        "place" | "held_by" | "state" | "note" => OGRFieldType::OFTString,
         _ => OGRFieldType::OFTReal,
     }
 }
@@ -542,18 +543,19 @@ impl FlowField {
 }
 
 impl Ponds {
-    /// Writes a polygon around each, with [`POND_COLUMNS`], to GeoJSON, a Shapefile or a GeoPackage, by the ending. `sources` are the files
-    /// they are made from, which it can never replace.
+    /// Writes a polygon around each, with [`POND_COLUMNS`] and then [`CHECK_COLUMNS`], to GeoJSON, a Shapefile or a GeoPackage, by the
+    /// ending. `sources` are the files they are made from, which it can never replace. `checks` are what was seen on site at each, for as
+    /// many as it has.
     pub(crate) fn write(
         &self,
         field: &FlowField,
         result: &Path,
         sources: &[&Path],
         overwrite: bool,
+        checks: &[Option<PondCheck>],
         on_progress: OnProgress,
     ) -> Result<()> {
-        let columns: Vec<_> = POND_COLUMNS
-            .iter()
+        let columns: Vec<_> = (POND_COLUMNS.iter().chain(&CHECK_COLUMNS))
             .map(|&name| (name, kind_of(name)))
             .collect();
         field.write_outlines(
@@ -564,7 +566,9 @@ impl Ponds {
             &|index| {
                 let pond = &self.list[index];
                 let size = [pond.depth, pond.level, pond.area, pond.volume];
-                pond.fields(size.map(Field::Number).into())
+                let mut fields = pond.fields(size.map(Field::Number).into());
+                fields.extend(check_fields(checks.get(index).and_then(Option::as_ref)));
+                fields
             },
             on_progress,
         )

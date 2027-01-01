@@ -6,14 +6,14 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use geotiffy_core::{
-    AfterRain, Crs, GREEN, PlacedRaster, Pond, Rain, RainSurface, RainedPond, SmallPonds, Soft,
-    Standing, StandingWater,
+    AfterRain, Crs, Features, GREEN, PlacedRaster, Pond, PondCheck, PondReport, Rain, RainSurface,
+    RainedPond, SmallPonds, Soft, Standing, StandingWater, read_pond_checks,
 };
 use serde_json::{Value, json};
 
-use crate::convert::epsg;
+use crate::convert::{epsg, wrong};
 use crate::not_ground::Finding;
-use crate::output::{self, number};
+use crate::output::{self, Units, number};
 use crate::progress::Progress;
 use crate::sources;
 use crate::water::place;
@@ -56,17 +56,31 @@ pub struct Arguments {
     /// How much of the rain on soft ground soaks in, in percent: your own estimate, which depends on the soil and on how wet it is
     #[arg(long, value_name = "PERCENT", allow_negative_numbers = true, requires_all = ["rain", "told"])]
     soaks: Option<f64>,
-    /// A picture in colour, such as the orthophoto of the survey, where what is green is soft ground, as soft-ground finds it
-    #[arg(long, value_name = "FILE", requires = "soaks", group = "told")]
+    /// A picture in colour, such as the orthophoto of the survey. For --soaks, what is green in it is soft ground, as soft-ground
+    /// finds it, and the map of --report shows it under the water
+    #[arg(long, value_name = "FILE", group = "told")]
     picture: Option<PathBuf>,
     /// A file that says where the ground is soft, such as a corrected one of soft-ground: where it has data other than 0
     #[arg(long, value_name = "FILE", requires = "soaks", group = "told")]
     soft: Option<PathBuf>,
+    /// A layer of ponds that says what was seen on site, in its columns state, measured, on_path and note: each pond gets what
+    /// the polygon at its place says
+    #[arg(long, value_name = "FILE")]
+    checked: Option<PathBuf>,
+    /// The layer of that file, when it holds several, such as a GeoPackage
+    #[arg(long, value_name = "NAME", requires = "checked")]
+    checked_layer: Option<String>,
+    /// Write a report into an HTML file: a map of the ponds, a table for each group, the places for ice and what nobody has seen
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
+    /// What the report shows sizes in. Without it, metric
+    #[arg(long, value_enum, value_name = "UNITS", requires = "report")]
+    units: Option<Units>,
     /// The band of the heights, counted from 1
     #[arg(long, default_value_t = 1)]
     band: usize,
-    /// Replace the result if it exists
-    #[arg(long, requires = "result")]
+    /// Replace the result and the report if they exist
+    #[arg(long)]
     overwrite: bool,
     /// Print JSON, for scripts
     #[arg(long)]
@@ -74,15 +88,33 @@ pub struct Arguments {
 }
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
+    if arguments.overwrite && arguments.result.is_none() && arguments.report.is_none() {
+        wrong("--overwrite is for the result and the file of --report, and neither is given");
+    }
+    if arguments.picture.is_some() && arguments.soaks.is_none() && arguments.report.is_none() {
+        wrong(
+            "--picture says where the ground is soft for --soaks, or is the map of --report, and neither is given",
+        );
+    }
     let surface = sources::open(&arguments.source)?;
     let marks = arguments.kinds.as_ref().map(sources::open).transpose()?;
     output::note_heights(&surface, arguments.band);
     let path = surface.info().path.clone();
     let picture = arguments.picture.as_ref().map(sources::open).transpose()?;
     let soft = arguments.soft.as_ref().map(sources::open).transpose()?;
-    let sources: Vec<&Path> = (marks.iter().chain(&picture).chain(&soft))
+    let mut sources: Vec<&Path> = (marks.iter().chain(&picture).chain(&soft))
         .map(|marks| marks.info().path.as_path())
         .collect();
+    sources.extend(arguments.checked.as_deref());
+    let checked = match &arguments.checked {
+        Some(file) => {
+            let mut progress = Progress::new("Reading");
+            let layer = arguments.checked_layer.as_deref();
+            let layer = Features::open_layer(file, layer, &mut |done| progress.update(done))?;
+            Some(read_pond_checks(&layer, surface.info().crs.as_ref())?)
+        }
+        None => None,
+    };
     let map = match arguments.drain_crs {
         Some(_) if surface.info().crs.is_none() => {
             return Err(
@@ -111,7 +143,8 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         depth: arguments.least_depth,
         area: arguments.least_area,
     };
-    let (water, after) = {
+    let needs_runoff = rain.is_some() || arguments.report.is_some() || checked.is_some();
+    let (ground, water, runoff, after) = {
         let mut progress = Progress::new("Finding standing water");
         let ground = RainSurface::new(&surface, arguments.band, standing, &mut |done| {
             progress.update(done * 0.6)
@@ -120,38 +153,61 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         let water = ground.standing_water(&drains, small, &mut |done| {
             progress.update(0.6 + done * 0.2)
         })?;
-        let after = match rain {
-            None => None,
-            Some(rain) => {
-                let mut runoff =
-                    ground.runoff(&water, &mut |done| progress.update(0.8 + done * 0.1))?;
+        let mut runoff = match needs_runoff {
+            true => Some(ground.runoff(&water, &mut |done| progress.update(0.8 + done * 0.1))?),
+            false => None,
+        };
+        let after = match (rain, &mut runoff) {
+            (Some(rain), Some(runoff)) => {
                 let soft = match (&picture, &soft) {
-                    (Some(picture), _) => Some(Soft::Green(picture, GREEN)),
-                    (None, Some(marks)) => Some(Soft::Marked(marks)),
-                    (None, None) => None,
+                    (Some(picture), _) if arguments.soaks.is_some() => {
+                        Some(Soft::Green(picture, GREEN))
+                    }
+                    (_, Some(marks)) => Some(Soft::Marked(marks)),
+                    _ => None,
                 };
                 if let Some(soft) = soft {
-                    ground.soften(&water, &mut runoff, soft, &mut |done| {
+                    ground.soften(&water, runoff, soft, &mut |done| {
                         progress.update(0.9 + done * 0.1)
                     })?;
                 }
-                let after = runoff.after(rain)?;
-                Some((ground, runoff, after))
+                Some(runoff.after(rain)?)
             }
+            _ => None,
         };
-        (water, after)
+        (ground, water, runoff, after)
     };
+    // Each pond has what the first polygon at its place says.
+    let mut checks: Vec<Option<PondCheck>> = vec![None; water.ponds().len()];
+    let mut lost = 0;
+    if let (Some(checked), Some(runoff)) = (checked, &runoff) {
+        let places: Vec<(f64, f64)> = checked.iter().map(|check| check.place).collect();
+        let ponds = ground.ponds_at(&water, runoff, &places)?;
+        for (check, pond) in checked.into_iter().zip(ponds) {
+            match pond {
+                Some(pond) if checks[pond].is_none() => checks[pond] = Some(check),
+                Some(_) => {}
+                None => lost += 1,
+            }
+        }
+        if lost > 0 {
+            output::note(format_args!(
+                "{lost} of the places that were looked at on site hold no pond now"
+            ));
+        }
+    }
     if let Some(result) = &arguments.result {
         let mut progress = Progress::new("Drawing the ponds");
         let mut on_progress = |done| progress.update(done);
-        let drawn = match &after {
+        let overwrite = arguments.overwrite;
+        let drawn = match (&runoff, &after) {
             _ if water.ponds().is_empty() => 0,
-            Some((ground, runoff, after)) => {
-                let of = (ground, &water, after);
-                runoff.write(of, result, &sources, arguments.overwrite, &mut on_progress)?
+            (Some(runoff), Some(after)) => {
+                let of = (&ground, &water, after);
+                runoff.write_checked(of, result, &sources, overwrite, &checks, &mut on_progress)?
             }
-            None => {
-                water.write(result, &sources, arguments.overwrite, &mut on_progress)?;
+            _ => {
+                water.write_checked(result, &sources, overwrite, &checks, &mut on_progress)?;
                 water.ponds().len()
             }
         };
@@ -160,9 +216,45 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             output::note("there is no pond, so no file was written");
         }
     }
-    let after = after.map(|(_, _, after)| after);
+    if let (Some(file), Some(runoff)) = (&arguments.report, &runoff) {
+        let asked = PondReport {
+            after: after.as_ref(),
+            checks: &checks,
+            lost,
+            drains: arguments.drain.len(),
+            picture: picture.as_ref(),
+            units: arguments.units.map(Into::into),
+        };
+        let report = {
+            let mut progress = Progress::new("Reporting");
+            ground.pond_report(&water, runoff, &asked, &mut |done| progress.update(done))?
+        };
+        let mut all = vec![path.as_path()];
+        all.extend(&sources);
+        all.extend(arguments.result.as_deref());
+        report.save(file, &all, arguments.overwrite)?;
+    }
     if arguments.json {
-        return output::print_json(&as_json(&water, after.as_ref(), &path, arguments.band));
+        let mut json = as_json(&water, after.as_ref(), &path, arguments.band);
+        if arguments.checked.is_some() {
+            json["not_found"] = json!(lost);
+            for (pond, check) in json["ponds"]
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .zip(&checks)
+            {
+                pond["seen"] = check.as_ref().map_or(Value::Null, |check| {
+                    json!({
+                        "state": check.state.name(),
+                        "measured": check.measured,
+                        "on_path": check.on_path,
+                        "note": check.note,
+                    })
+                });
+            }
+        }
+        return output::print_json(&json);
     }
     output::print(&describe(&water, after.as_ref()))
 }

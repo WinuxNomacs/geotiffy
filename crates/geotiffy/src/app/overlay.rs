@@ -106,6 +106,12 @@ impl Overlay {
         pixels.filter(|pixel| pixel.a() > 0).count()
     }
 
+    /// The pixel of a cell.
+    #[cfg(test)]
+    pub fn pixel(&self, column: usize, row: usize) -> egui::Color32 {
+        self.picture.pixels()[row * self.picture.width() + column]
+    }
+
     pub fn draw(&self, painter: &egui::Painter, window: Rect, view: View) {
         let texture = self.texture.get_or_init(|| {
             let picture = (*self.picture).clone();
