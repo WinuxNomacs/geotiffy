@@ -207,3 +207,52 @@ def add_raster_to_geopackage(path, name, tile, bounds):
     )
     database.commit()
     database.close()
+
+
+def write_photo(path, place=None, direction=None, taken=None):
+    """Writes a small JPEG as a camera does: with its `place` as longitude and latitude, the `direction` it looked in,
+    and when it was `taken`, as "2027:01:31 12:00:00", each only when given."""
+    geotiffy.write(path, np.full((3, 24, 32), 120, "uint8"), compression="jpeg")
+
+    def directory(entries, start):
+        """An image file directory of TIFF that begins at `start`: its entries, and then what does not fit into them."""
+        head, data = struct.pack("<H", len(entries)), b""
+        after = start + 2 + 12 * len(entries) + 4
+        for tag, kind, count, value in sorted(entries):
+            if len(value) > 4:
+                head += struct.pack("<HHII", tag, kind, count, after + len(data))
+                data += value + b"\0" * (len(value) % 2)
+            else:
+                head += struct.pack("<HHI", tag, kind, count) + value.ljust(4, b"\0")
+        return head + struct.pack("<I", 0) + data
+
+    def fractions(*numbers):
+        return b"".join(struct.pack("<II", round(number * 100000), 100000) for number in numbers)
+
+    def parts(degrees):
+        degrees = abs(degrees)
+        minutes = (degrees - int(degrees)) * 60
+        return fractions(int(degrees), int(minutes), (minutes - int(minutes)) * 60)
+
+    ascii_, long_, fraction = 2, 4, 5
+    where = []
+    if place is not None:
+        longitude, latitude = place
+        where += [(1, ascii_, 2, b"N\0" if latitude >= 0 else b"S\0"), (2, fraction, 3, parts(latitude))]
+        where += [(3, ascii_, 2, b"E\0" if longitude >= 0 else b"W\0"), (4, fraction, 3, parts(longitude))]
+    if direction is not None:
+        where += [(16, ascii_, 2, b"T\0"), (17, fraction, 1, fractions(direction))]
+    first = []
+    if taken is not None:
+        first.append((0x0132, ascii_, 20, taken.encode("ascii") + b"\0"))
+    if where:
+        # Where the second directory begins: after the first, which holds this entry too.
+        size = len(directory([*first, (0x8825, long_, 1, b"")], 8))
+        first.append((0x8825, long_, 1, struct.pack("<I", 8 + size)))
+    said = b"II*\0" + struct.pack("<I", 8) + directory(first, 8)
+    if where:
+        said += directory(where, len(said))
+    said = b"Exif\0\0" + said
+    picture = Path(path).read_bytes()
+    assert picture[:2] == b"\xff\xd8"
+    Path(path).write_bytes(picture[:2] + b"\xff\xe1" + struct.pack(">H", len(said) + 2) + said + picture[2:])

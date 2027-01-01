@@ -52,6 +52,7 @@ __all__ = [
     "index_formula",
     "interpolate",
     "join",
+    "keep_photo",
     "kept_vector_style",
     "licences",
     "line_of_sight",
@@ -61,8 +62,11 @@ __all__ = [
     "load_vector_style",
     "make_shapes",
     "merge_vectors",
+    "nearest_finding",
     "not_ground",
     "pair_shapes",
+    "photo_facts",
+    "photo_folder",
     "place_vector",
     "polygons",
     "ponds",
@@ -769,3 +773,11 @@ def write_findings(
     overwrite: bool,
 ) -> _ToldFindings: ...
 def finding_passes(measured: float, limit: float, side: str) -> bool: ...
+def photo_facts(
+    photo: str,
+) -> tuple[tuple[float, float] | None, float | None, float | None, str, str, tuple[int, int], int]: ...
+def keep_photo(findings: str, photo: str) -> str: ...
+def photo_folder(findings: str) -> str: ...
+def nearest_finding(
+    crs: str | None, places: list[tuple[float, float]], to: tuple[float, float]
+) -> tuple[int, float] | None: ...

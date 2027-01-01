@@ -2,7 +2,9 @@
 
 use std::path::PathBuf;
 
-use geotiffy_core::{Finding, FindingState, Findings, LimitIs, MeasuredBy, SurveyFacts};
+use geotiffy_core::{
+    Finding, FindingState, Findings, LimitIs, MeasuredBy, PhotoFacts, SurveyFacts,
+};
 use pyo3::prelude::*;
 
 use crate::crs::{Described, describe, read};
@@ -164,4 +166,66 @@ pub fn finding_passes(measured: f64, limit: f64, side: &str) -> PyResult<bool> {
         ..Finding::default()
     };
     Ok(finding.passes().expect("it has both"))
+}
+
+/// What a photo says about itself: its place as longitude and latitude, its height, where the camera looked, when it was taken,
+/// the camera, its width and height in pixels, and how it is to be turned.
+type ToldPhoto = (
+    Option<(f64, f64)>,
+    Option<f64>,
+    Option<f64>,
+    String,
+    String,
+    (usize, usize),
+    u8,
+);
+
+/// Reads what a photo says about itself.
+#[pyfunction]
+pub fn photo_facts(py: Python, photo: PathBuf) -> PyResult<ToldPhoto> {
+    let facts: PhotoFacts = py
+        .detach(|| geotiffy_core::photo_facts(&photo))
+        .map_err(failed)?;
+    Ok((
+        facts.place,
+        facts.height,
+        facts.direction,
+        facts.taken,
+        facts.camera,
+        (facts.width, facts.height_in_pixels),
+        facts.orientation,
+    ))
+}
+
+/// Copies a photo into the folder beside a file of findings, and returns the name of the copy.
+#[pyfunction]
+pub fn keep_photo(py: Python, findings: PathBuf, photo: PathBuf) -> PyResult<String> {
+    py.detach(|| geotiffy_core::keep_photo(&findings, &photo))
+        .map_err(failed)
+}
+
+/// The folder of the photos of a file of findings.
+#[pyfunction]
+pub fn photo_folder(findings: PathBuf) -> PathBuf {
+    geotiffy_core::photo_folder(&findings)
+}
+
+/// Which of these places, in a coordinate system, is nearest to a longitude and latitude, and how far in metres.
+#[pyfunction]
+pub fn nearest_finding(
+    py: Python,
+    crs: Option<String>,
+    places: Vec<(f64, f64)>,
+    to: (f64, f64),
+) -> PyResult<Option<(usize, f64)>> {
+    let mut findings = Findings::new(read(crs)?);
+    for place in places {
+        let finding = Finding {
+            place,
+            title: "one".to_owned(),
+            ..Finding::default()
+        };
+        findings.add(finding).map_err(failed)?;
+    }
+    py.detach(|| findings.nearest(to)).map_err(failed)
 }

@@ -901,6 +901,26 @@ findings.findings[0].state = "fixed"
 findings.save("findings.gpkg", overwrite=True)
 ```
 
+Photos of a finding are copies in a folder beside the file, `findings-photos` for `findings.gpkg`, so that the two can be handed over together:
+
+```python
+findings = geotiffy.Findings.open("findings.gpkg")
+photo = geotiffy.read_photo("IMG_0042.jpg")                          # what it says about itself
+print(photo.place, photo.direction, photo.taken)                     # longitude and latitude, degrees from north, "2027-01-31 12:00:00"
+near = findings.nearest(*photo.place)                                # the finding nearest to where it was taken, and how many metres away
+if near is not None and near[1] < 15:
+    near[0].photos.append(geotiffy.Findings.keep_photo("findings.gpkg", "IMG_0042.jpg"))
+    findings.save("findings.gpkg", overwrite=True)
+```
+
+- `geotiffy.read_photo` reads a JPEG or PNG picture: its `place` as longitude and latitude in degrees of WGS 84, or `None` when it does not say, its `height` in metres, the
+  `direction` the camera looked in (for a drone, that of its gimbal), when it was `taken`, the `camera`, its `size` in pixels and its `orientation` as EXIF counts it.
+  HEIC pictures are not read: save them as JPEG first.
+- `Findings.keep_photo(file, photo)` copies a photo into the folder of the file of findings and returns the name of the copy, to put into the `photos` of a finding. The
+  original stays as it is. A photo that the folder has already is not copied again, and one with the name of another picture there gets a number behind its name.
+  `Findings.photo_folder(file)` names the folder.
+- `findings.nearest(longitude, latitude)` gives the nearest finding and how far it is in metres, or `None` without findings or without a coordinate system.
+
 - `findings.findings` is a list of `geotiffy.Finding`, to change as you like. A finding has `x` and `y` in the coordinates of the file, a `title`, and then `kind` (in your own
   words), `level`, `state` ("open", "fixed" or "checked again"), `to_do`, `who`, `measured`, `unit`, `measured_by` ("survey" or "site"), `limit`, `limit_is` ("at most" or
   "at least"), `limit_from`, `found` (the day, as "2027-01-31"), `note`, `new_page` (it begins a page of its own in a report) and `photos`, the names of its photos.

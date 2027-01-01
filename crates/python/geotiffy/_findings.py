@@ -53,6 +53,30 @@ class Finding:
         return _engine.finding_passes(self.measured, self.limit, self.limit_is)
 
 
+@dataclass(frozen=True)
+class Photo:
+    """What a photo says about itself, as `geotiffy.read_photo` reads it."""
+
+    place: tuple[float, float] | None
+    """Where it was taken, as longitude and latitude in degrees of WGS 84. None when it does not say."""
+    height: float | None
+    """How high, in metres, as the camera counts it."""
+    direction: float | None
+    """Where the camera looked, in degrees from north over east."""
+    taken: str
+    """When, as "2027-01-31 12:00:00" in the time of the camera, or ""."""
+    camera: str
+    size: tuple[int, int]
+    """Its width and height in pixels, as stored."""
+    orientation: int
+    """How the stored picture is turned to be seen upright: the orientation of EXIF, 1 for as it is."""
+
+
+def read_photo(photo: Path) -> Photo:
+    """Reads what a photo says about itself. It is a JPEG or PNG picture: HEIC is not read."""
+    return Photo(*_engine.photo_facts(to_path(photo)))
+
+
 def _told(finding: Finding) -> _engine._ToldFinding:
     return (
         (float(finding.x), float(finding.y)),
@@ -138,6 +162,31 @@ class Findings:
         survey = (self.surveyed, self.equipment, self.conditions)
         told = [_told(finding) for finding in self.findings]
         self._take(_engine.write_findings(to_path(path), definition, list(self.levels), survey, told, overwrite))
+
+    @staticmethod
+    def photo_folder(path: Path) -> str:
+        """The folder of the photos of a file of findings, beside it: "site-photos" for "site.gpkg"."""
+        return _engine.photo_folder(to_path(path))
+
+    @staticmethod
+    def keep_photo(path: Path, photo: Path) -> str:
+        """Copies a photo into the folder of photos of the file of findings at `path`, and returns the name of the copy,
+        to put into the `photos` of a finding.
+
+        The original stays as it is. A photo that the folder has already is not copied again, and one with the name of
+        another picture there gets a number behind its name.
+        """
+        return _engine.keep_photo(to_path(path), to_path(photo))
+
+    def nearest(self, longitude: float, latitude: float) -> tuple[Finding, float] | None:
+        """The finding nearest to a place in degrees of WGS 84, such as that of a photo, and how far it is in metres.
+
+        None without findings, or when they have no coordinate system.
+        """
+        definition = None if self.crs is None else self.crs.to_json()
+        places = [(float(finding.x), float(finding.y)) for finding in self.findings]
+        found = _engine.nearest_finding(definition, places, (float(longitude), float(latitude)))
+        return None if found is None else (self.findings[found[0]], found[1])
 
     def _take(self, told: _engine._ToldFindings) -> None:
         crs, levels, (surveyed, equipment, conditions), findings, not_kept = told

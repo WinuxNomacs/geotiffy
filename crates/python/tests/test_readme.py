@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import add_raster_to_geopackage, names, write_geopackage, write_mission, write_polygons
+from conftest import add_raster_to_geopackage, names, write_geopackage, write_mission, write_photo, write_polygons
 
 import geotiffy
 
@@ -36,6 +36,8 @@ def folder(tmp_path, monkeypatch, surface):
         geotiffy.write(tmp_path / name, np.full((100, 100), west, "float32"), crs=25833, bounds=bounds)
     corners = [(393000, 5817000), (393500, 5817000), (393500, 5817500), (393000, 5817500)]
     field = {"name": "south", "corners": corners}
+    # Where the finding of the guide is, 391500 m east and 5817500 m north in EPSG:25833, as PROJ converts it.
+    write_photo(tmp_path / "IMG_0042.jpg", place=(13.401724828367808, 52.49682931035624), direction=90)
     write_polygons(tmp_path / "fields.geojson", field, epsg=25833, column="field")
     write_polygons(tmp_path / "lake.geojson", {"name": "lake", "corners": corners}, epsg=25833)
     rows = ["nr;x;y;z", "1;391500,5;5817500;61,5", "2;392500;5818000;60", "3;;5818500;59", "4;393500;5818500;62"]
@@ -106,7 +108,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     before = names(folder)
     with pytest.warns(geotiffy.IncompletePicture) as told:
         addresses = {"https://tiles.example.com/{z}/{x}/{y}.png": tiles.url, '"openstreetmap"': repr(tiles.url)}
-        script = run_examples("docs/python.md", 38, **addresses)
+        script = run_examples("docs/python.md", 39, **addresses)
     # The service in the project stands in for one that Geotiffy knows.
     notes = [str(it.message)[:40] for it in told if it.category is geotiffy.IncompletePicture]
     assert notes == ["the basemap the service given is left ou"]
@@ -123,7 +125,7 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "doubled.tif",
     ]
     results += ["drained.tif", "everything.png", "farms.gpkg", "feet.tif", "field south.pdf", "fields.tif", "flags.tif"]
-    results += ["findings.gpkg", "greenness.tif"]
+    results += ["findings-photos", "findings.gpkg", "greenness.tif"]
     results += ["near.tif"]
     results += ["heat.tif", "to-class-3.tif", "to-points.tif"]
     results += ["fields-with-heights.gpkg", "points-over-surface.gpkg", "points-with-surface.gpkg"]
@@ -172,6 +174,9 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
         "well.gpkg",
     ]
     assert names(folder) == sorted([*before, *results])
+    # The photo was taken where the finding of the guide is, and so is its.
+    assert script["findings"].findings[0].photos == ["IMG_0042.jpg"]
+    assert (folder / "findings-photos/IMG_0042.jpg").is_file()
     assert (folder / "tiles/15/17604/10750.jpg").is_file(), list((folder / "tiles/15").rglob("*.jpg"))
     assert np.allclose(geotiffy.open("feet.tif").read(), surface / 0.3048, rtol=1e-6, equal_nan=True)
     assert np.array_equal(geotiffy.open("doubled.tif").read(), surface * 2, equal_nan=True)
