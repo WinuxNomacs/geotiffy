@@ -99,6 +99,13 @@ impl Overlay {
     }
 
     /// Over the flat map, bent onto it where its coordinate system is another.
+    /// How many of its cells show something.
+    #[cfg(test)]
+    pub fn filled(&self) -> usize {
+        let pixels = self.picture.pixels().iter();
+        pixels.filter(|pixel| pixel.a() > 0).count()
+    }
+
     pub fn draw(&self, painter: &egui::Painter, window: Rect, view: View) {
         let texture = self.texture.get_or_init(|| {
             let picture = (*self.picture).clone();

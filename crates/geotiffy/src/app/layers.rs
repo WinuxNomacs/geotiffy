@@ -99,6 +99,8 @@ pub enum Action {
     Write(Maker),
     /// Writes the marks that the job "Clean to bare ground" describes, to a file that is only kept until the window closes.
     FindNotGround,
+    /// Saves the ponds of the job "Find standing water", as they are now.
+    SavePonds,
     /// Adds marks that a job has written for the user to correct.
     OpenMarks(std::path::PathBuf, Box<geotiffy_core::Style>),
     SetVisible(LayerId, bool),

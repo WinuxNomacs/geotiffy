@@ -2181,6 +2181,23 @@ impl App {
                     open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
                 });
             }
+            Action::SavePonds => {
+                let Some(name) = self.name_for_ponds() else {
+                    return;
+                };
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(name)
+                    .add_filter("GeoPackage", &["gpkg"])
+                    .add_filter("GeoJSON", &["geojson", "json"])
+                    .add_filter("Shapefile", &["shp"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.save_ponds(context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save the ponds", &folders)
+                });
+            }
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
             Action::ChangeVectorStyle(layer, style) => {
                 self.change_vector_style(layer, *style, context);
@@ -2582,6 +2599,37 @@ impl App {
         self.write_found(context, ask, name, Some(look), move |file, overwrite| {
             found.write(file, overwrite)
         });
+    }
+
+    /// With the rain that they were found with, in the unit shown.
+    fn name_for_ponds(&self) -> Option<String> {
+        let found = self.analysing.standing.found()?;
+        let source = found.asked.source.file.path();
+        let name = source.file_stem().unwrap_or_default().to_string_lossy();
+        let unit = self.measures().rain();
+        let rain = found.asked.rain.map(|rain| {
+            let amount = (unit.of(rain.depth) * 100.0).round() / 100.0;
+            format!("-{amount}{}", unit.name)
+        });
+        let rain = rain.unwrap_or_default();
+        Some(saving::possible_name(&format!("{name}-ponds{rain}.gpkg")))
+    }
+
+    /// Writes the ponds as polygons, which then become a layer.
+    fn save_ponds(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let Some(found) = self.analysing.standing.found() else {
+            return;
+        };
+        let write = self.analysing.standing.ponds_writer(found);
+        let mut look = VectorStyle::nth(0);
+        look.colour = [30, 90, 200];
+        look.width = 2.0;
+        let name = |chosen| saving::lines_name(chosen, LineFile::GeoPackage);
+        self.write_found(context, ask, name, Some(look), write);
     }
 
     /// Writes what a tool found into a file named by `name`, which then becomes a layer, looking like `look` when it holds

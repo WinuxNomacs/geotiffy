@@ -15,6 +15,9 @@ use crate::standing_water::{RainSurface, StandingWater};
 pub struct PondPicture {
     pub width: usize,
     pub height: usize,
+    /// How many pixels of the survey, which is so large, each is along a side.
+    pub step: usize,
+    pub survey: (usize, usize),
     /// Of its cells, as GDAL gives one.
     pub transform: [f64; 6],
     /// That of the survey.
@@ -76,6 +79,8 @@ impl RainSurface {
         Ok(PondPicture {
             width,
             height,
+            step,
+            survey: (info.width, info.height),
             transform: [corner.0, across, x_down, corner.1, y_across, down],
             crs: info.crs.clone(),
             ponds,

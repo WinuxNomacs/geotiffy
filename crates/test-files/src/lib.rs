@@ -1643,6 +1643,25 @@ pub fn read_polygons(path: &Path) -> (Vec<Polygon>, Option<i32>) {
     (polygons.collect(), epsg)
 }
 
+/// The number in a column of each feature of a file, and the area of its shape.
+pub fn read_sized(path: &Path, column: &str) -> Vec<(f64, f64)> {
+    let dataset = Dataset::open_ex(
+        path,
+        DatasetOptions {
+            open_flags: GdalOpenFlags::GDAL_OF_VECTOR,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut layer = dataset.layer(0).unwrap();
+    let sized = layer.features().map(|feature| {
+        let field = feature.field_index(column).unwrap();
+        let number = feature.field_as_double(field).unwrap().unwrap();
+        (number, feature.geometry().unwrap().area())
+    });
+    sized.collect()
+}
+
 /// An area of cut or fill, as a file of them holds it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChangedArea {

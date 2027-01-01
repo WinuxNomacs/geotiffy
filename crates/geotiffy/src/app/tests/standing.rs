@@ -495,3 +495,131 @@ fn a_drain_stays_on_its_place_when_the_map_is_shown_in_another_system() {
     let index = found(&mut window).pond_at(small, 1e-7);
     assert_eq!(index, Some(1));
 }
+
+/// Saves the ponds, with the file that the user would choose in the dialog, and gives the number and the area of each polygon.
+fn save_ponds(window: &mut Window, result: &Path) -> Vec<(f64, f64)> {
+    window.get_by_label("Save the ponds as a layer");
+    let context = window.ctx.clone();
+    let chosen = result.to_owned();
+    app(window).save_ponds(&context, move || Ok(Some(chosen)));
+    wait(window, "the layer", is_quiet);
+    test_files::read_sized(result, "number")
+}
+
+#[test]
+fn the_ponds_are_saved_as_a_layer_full_or_with_the_rain_that_is_set() {
+    let (folder, mut window) = ponds_of_site();
+    assert_eq!(
+        app(&mut window).name_for_ponds().as_deref(),
+        Some("map-ponds.gpkg")
+    );
+    let full = save_ponds(&mut window, &folder.path().join("full.gpkg"));
+    let mut numbers: Vec<f64> = full.iter().map(|it| it.0).collect();
+    numbers.sort_by(f64::total_cmp);
+    assert_eq!(numbers, [1.0, 2.0, 3.0, 4.0]);
+    // Named as the layer in the file is.
+    assert_eq!(layers(&mut window)[0], "ponds");
+
+    type_rain(&mut window, "3");
+    assert_eq!(
+        app(&mut window).name_for_ponds().as_deref(),
+        Some("map-ponds-3mm.gpkg")
+    );
+    let rained = save_ponds(&mut window, &folder.path().join("rained.gpkg"));
+    let area = |polygons: &[(f64, f64)]| -> f64 { polygons.iter().map(|it| it.1).sum() };
+    assert!(area(&rained) < area(&full) * 0.8, "{}", area(&rained));
+    // As much as the list says.
+    let found = found(&mut window);
+    let listed: f64 = (0..found.ponds.len())
+        .map(|index| found.now(index).area)
+        .sum();
+    assert!((area(&rained) / listed - 1.0).abs() < 0.02, "{listed}");
+
+    // Rain that leaves no pond writes no file, and says so.
+    type_rain(&mut window, "0");
+    let none = folder.path().join("none.gpkg");
+    let context = window.ctx.clone();
+    let chosen = none.clone();
+    app(&mut window).save_ponds(&context, move || Ok(Some(chosen)));
+    wait(&mut window, "the answer", is_quiet);
+    assert!(!none.exists());
+    let said = app(&mut window).messages.last().cloned().unwrap();
+    assert!(said.contains("No pond has enough water"), "{said}");
+}
+
+#[test]
+fn the_water_is_drawn_sharper_where_the_map_shows_a_small_part_of_a_large_survey() {
+    // 4000 pixels across, of which the picture of all has every other one, and the map shows more than a picture holds.
+    let (_folder, path) = file(|path| {
+        test_files::write_surface(path, (4000, 400), 0.1, |x, y| {
+            let away = (x as f64 - 2000.0).hypot(y as f64 - 200.0) * 0.1;
+            (20.0 + 0.0001 * x as f64 - 0.2 * (1.0 - away / 3.0).max(0.0)) as f32
+        });
+    });
+    let mut window = open(&[&path]);
+    find(&mut window);
+    let seen = |window: &mut Window| {
+        let app = app(window);
+        app.here.view.unwrap().area(app.here.canvas)
+    };
+    let all = seen(&mut window);
+    assert!(app(&mut window).analysing.standing.sharper(all).is_none());
+    click(&mut window, "Pond 1");
+    window.run_steps(30);
+    wait(&mut window, "the sharper picture", is_quiet);
+    let near = seen(&mut window);
+    assert!(near.east - near.west < 100.0);
+    let wet = |window: &mut Window| {
+        let standing = &app(window).analysing.standing;
+        standing.sharper(near).unwrap().filled()
+    };
+    let full = wet(&mut window);
+    assert!(full > 1000, "{full}");
+    // Not of the whole again.
+    assert!(app(&mut window).analysing.standing.sharper(all).is_none());
+    // Other rain has a picture of its own: so little that the pond is far from full.
+    type_rain(&mut window, "0.2");
+    window.run_steps(4);
+    wait(&mut window, "the sharper picture", is_quiet);
+    let rained = wet(&mut window);
+    assert!(rained > 0 && rained < full * 2 / 3, "{rained} of {full}");
+}
+
+#[test]
+fn the_water_lies_flat_in_3d_with_each_pond_at_its_own_level() {
+    let (_folder, mut window) = ponds_of_site();
+    let full = found(&mut window);
+    let (lowest, highest) = full.surface.heights.unwrap();
+    // The dishes lie in ground at 20 m. The roof holds water up to the lowest place of its rim, which is 4.3 m above the ground at its western side.
+    assert!((19.9..20.1).contains(&lowest), "{lowest}");
+    assert!((24.54..24.56).contains(&highest), "{highest}");
+    let corners = full.surface.triangles.len();
+    assert!(corners > 0 && corners.is_multiple_of(6));
+    // Every corner of a pond is as high as the others.
+    let roof = full.ponds[0].level;
+    let on_roof = |corner: &&geotiffy_core::Corner3d| corner.at[2] > 22.0;
+    let mut levels = full.surface.triangles.iter().filter(on_roof);
+    assert!(levels.all(|corner| (f64::from(corner.at[2]) - roof).abs() < 1e-3));
+
+    type_rain(&mut window, "3");
+    let rained = found(&mut window);
+    assert!(rained.surface.triangles.len() < corners);
+}
+
+#[test]
+fn the_3d_view_shows_the_water_of_the_ponds_and_loses_it_with_the_job() {
+    let (_folder, path) = file(write_site);
+    let card = crate::app::scene3d::card();
+    let mut window = super::scene3d::in_3d(&[&path], card, [1000.0, 733.0]);
+    find(&mut window);
+    window.run_steps(2);
+    let surface = found(&mut window).surface.clone();
+    let water = |window: &mut Window| app(window).here.scene.as_ref().unwrap().water.clone();
+    assert!(std::sync::Arc::ptr_eq(
+        &water(&mut window).unwrap(),
+        &surface
+    ));
+    from_menu(&mut window, "Jobs", "Measure stockpiles");
+    window.run_steps(4);
+    assert!(water(&mut window).is_none());
+}

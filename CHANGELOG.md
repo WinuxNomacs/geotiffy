@@ -24,6 +24,9 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **Every place where water stands:** `geotiffy ponds dsm.tif ponds.gpkg` finds each hollow of a drone survey that holds water after rain, with its depth, area and volume,
   on the ground, against a building or on a roof. It says what holds the water, an edge or ground that rises, and how much of it the survey has not seen, under
   trees or at its edge. `--drain X,Y` lets water leave there. In Python, `raster.ponds`.
+- **The job "Find standing water"** shows those ponds on the map and in 3D, darker where they are deeper, and lists them by where they are: on the ground, against a
+  building, or on a roof. A click on one says what holds the water and where it runs over. Sliders set how much it rains and how much of it soaks into soft ground, and the
+  water follows at once. A click sets a drain, a brush corrects what was taken for a tree or a building and where the ground is soft, and the ponds are saved as a layer.
 - **What an amount of rain does:** with `--rain 25`, `geotiffy ponds` lets 25 mm fall in place of filling every hollow. It says which ponds fill, how full the others are, and how much
   leaves the survey. `--soaks 50` lets half of the rain on soft ground soak in, which is where a `--picture` is green. `geotiffy soft-ground` writes where that is, to correct it. In Python, `rain=`, `soaks=`
   and `picture=` of `raster.ponds`, and `raster.soft_ground`.

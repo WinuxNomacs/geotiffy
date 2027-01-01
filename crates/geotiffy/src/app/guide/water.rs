@@ -430,6 +430,21 @@ impl ForWater {
                 "Click a pond, here or on the map, to see what holds it.",
             );
         }
+        let hint = match found.after {
+            Some(_) => {
+                "Writes a polygon around the water that stands after this rain, with its numbers, which becomes a layer"
+            }
+            None => {
+                "Writes a polygon around each pond when it is full, with its numbers, which becomes a layer"
+            }
+        };
+        if ui
+            .button("Save the ponds as a layer")
+            .on_hover_text(hint)
+            .clicked()
+        {
+            actions.push(Action::SavePonds);
+        }
         if let Some(chosen) = show_list(ui, found, standing.chosen, measures) {
             standing.chosen = Some(chosen);
             if let Some(area) = found.area_of(chosen) {

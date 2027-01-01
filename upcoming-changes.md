@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is begun on the branch `standing-water-4`: steps (a) to (d) are built and tested (the picture in the core, the job with the ponds on the map and in its list, the two sliders, drains and the brushes). Next is (e).
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is begun on the branch `standing-water-4`: all its steps are built and tested in the quick build (the picture in the core, the job with the ponds on the map and in its list, the two sliders, drains and the brushes, saving as a layer, a sharper picture of what is in view). Left before the merge: the full suites on Windows and Linux, and a look at the real window.
 
 **Decided by the user (2026-12-31)**
 

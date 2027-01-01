@@ -195,10 +195,18 @@ impl App {
                 looked.drawn(show).picture.draw(&painter, window, view);
             }
             // It would hide the marks that are being corrected.
-            if let Some(found) = self.standing_shown()
-                && self.guide.correcting().is_none()
-            {
-                found.draw_picture(&painter, window, view);
+            if self.standing_shown().is_some() && self.guide.correcting().is_none() {
+                let seen = view.area(window);
+                // Two maps would take it from each other again and again.
+                if self.second.is_none() {
+                    self.analysing.standing.sharpen(&context, seen);
+                }
+                let standing = &self.analysing.standing;
+                match (standing.sharper(seen), standing.found()) {
+                    (Some(sharper), _) => sharper.draw(&painter, window, view),
+                    (None, Some(found)) => found.draw_picture(&painter, window, view),
+                    _ => {}
+                }
             }
             if let Some(found) = self.flow_shown() {
                 found.draw_picture(&painter, window, view);

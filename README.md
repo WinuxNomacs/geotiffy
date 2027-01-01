@@ -70,6 +70,7 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
 |---|---|---|---|
 | Check accuracy | a surface, surveyed points | a report with the RMSE, and whether it is within what is allowed | `geotiffy sample dsm.tif survey.csv --allowed 0.05 --report check.html` |
 | Measure stockpiles | a surface, outlines | cubic metres and tonnes of each pile, in a report | `geotiffy volume dsm.tif --polygons piles.shp --base plane --density 1.6 --report piles.html` |
+| Find standing water | a surface, and a picture of the site where there is one | the ponds as a layer of polygons | `geotiffy ponds dsm.tif ponds.gpkg --rain 25` |
 | Compare two surveys | two surfaces | cut and fill, in a report | `geotiffy change may.tif june.tif --report change.html` |
 | Clean to bare ground | a surface | the ground without buildings and trees, as a GeoTIFF | `geotiffy ground dsm.tif ground.tif` |
 | Contours and sections for CAD | the ground | DXF drawings | `geotiffy contours ground.tif contours.dxf --interval 1` |
@@ -79,6 +80,12 @@ in a report or a file to hand over. What the map leaves no doubt about is not as
   whether it is met.
 - "Measure stockpiles": the surface, outlines of the piles (a layer of polygons, or as many as there are drawn one after another on the
   map, each with a name), and a density where tonnes are wanted.
+- "Find standing water": every low spot of the surface where rain would stand, in blue on the map and in 3D, and in a list: on the ground,
+  against a building or on a roof, with its depth, area and volume. A click on a pond says what holds the water there, an edge such as a kerb
+  or ground that rises, and where it runs over. "Rain:" lets an amount fall in place of filling every low spot, and "Soaks into soft ground:"
+  keeps a part of it where the picture of the site is green. Hatched water lies where nobody has seen the ground, under trees or at the edge.
+  "Water can leave here" sets a drain with a click, and "Correct trees and buildings" shows what was taken for one, to correct with a brush.
+  It is a look at the shape of the ground, and no study of its drainage.
 - "Compare two surveys": the later and the earlier one, a copy moved onto the other where they do not line up, and what is too small to
   count. Areas, such as the parts of a site, get numbers of their own.
 - "Clean to bare ground": the surface without the buildings, trees and machines on it. What is found is red on the map, to correct with a

@@ -11,7 +11,7 @@ use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, p
 use geotiffy_core::{
     AfterRain, Area, Crs, GREEN, GroundFilter, LayerId, Measures, PlacedRaster, Pond, PondPicture,
     PondPlace, Rain, RainSurface, RainedPond, Runoff, Shapes3d, SmallPonds, Soft, StandingWater,
-    convert_points,
+    Window, convert_points,
 };
 
 use super::jobs::{Job, Progress};
@@ -24,6 +24,8 @@ use super::water;
 /// The most cells of the picture over the map along a side, and of the water in 3D.
 const PICTURE: usize = 2048;
 const SURFACE: usize = 512;
+/// How much more than what is seen the sharper picture has on each side, so that the map can be moved a little.
+const AROUND: f64 = 0.25;
 /// How much the water hides of what lies below it.
 const ON_MAP: u8 = 190;
 /// Water is darkest from this depth on, in metres, so that a deep pond is told from a shallow one on every survey.
@@ -147,12 +149,11 @@ pub struct Found {
     pub metres: f64,
     /// As the file names it.
     pub unit: Option<String>,
-    pub after: Option<AfterRain>,
+    pub after: Option<Arc<AfterRain>>,
     picture: Overlay,
     cells: Arc<PondPicture>,
     depths: Vec<f32>,
-    /// The cells of each pond: the first and the last column, and the first and the last row. `None` for one that is dry.
-    parts: Vec<Option<[usize; 4]>>,
+    parts: Parts,
     pub surface: Arc<Shapes3d>,
     /// The edges of the pond that was chosen last, on the map.
     chosen: RefCell<Option<(u32, Edges)>>,
@@ -248,7 +249,7 @@ impl Work {
         }
         let after = asked
             .rain
-            .map(|rain| ponds.runoff.after(rain))
+            .map(|rain| ponds.runoff.after(rain).map(Arc::new))
             .transpose()?;
         draw(asked, ponds, after)
     }
@@ -298,15 +299,40 @@ fn coarse(picture: &PondPicture) -> (Grid<'_>, usize) {
     (cells, times)
 }
 
-fn draw(asked: Asked, ponds: &Ponds, after: Option<AfterRain>) -> Result<Found, Trouble> {
+fn draw(asked: Asked, ponds: &Ponds, after: Option<Arc<AfterRain>>) -> Result<Found, Trouble> {
     let cells = &ponds.picture;
     let metres = sizes::metres_of(ponds.water.unit.as_deref());
     let depths = match &after {
         Some(after) => cells.after(after),
         None => cells.when_full(&ponds.runoff),
     };
+    let (pixels, parts) = paint(cells, &depths, metres, ponds.ponds.len());
+    let picture = Overlay::new("standing water", &grid(cells), pixels, asked.map.as_ref())?;
+    let surface = surface(ponds, &depths, metres);
+    Ok(Found {
+        picture,
+        surface: Arc::new(surface),
+        ponds: ponds.ponds.clone(),
+        smaller: ponds.water.smaller(),
+        in_metres: ponds.water.in_metres(),
+        metres,
+        unit: ponds.water.unit.clone(),
+        after,
+        cells: cells.clone(),
+        depths,
+        parts,
+        chosen: RefCell::default(),
+        asked,
+    })
+}
+
+/// The cells that each pond covers: the first and the last column, and the first and the last row. `None` for one that is dry.
+type Parts = Vec<Option<[usize; 4]>>;
+
+/// The water in blues by its depth, and which cells each of so many ponds covers.
+fn paint(cells: &PondPicture, depths: &[f32], metres: f64, count: usize) -> (Vec<Color32>, Parts) {
     let width = cells.width;
-    let mut parts: Vec<Option<[usize; 4]>> = vec![None; ponds.ponds.len()];
+    let mut parts: Parts = vec![None; count];
     let is_wet = |index: usize| !depths[index].is_nan();
     let pixels = (0..depths.len()).map(|index| {
         if !is_wet(index) {
@@ -333,24 +359,7 @@ fn draw(asked: Asked, ponds: &Ponds, after: Option<AfterRain>) -> Result<Found, 
         let [red, green, blue] = colour(f64::from(depths[index]) * metres);
         Color32::from_rgba_unmultiplied(red, green, blue, ON_MAP)
     });
-    let pixels: Vec<Color32> = pixels.collect();
-    let picture = Overlay::new("standing water", &grid(cells), pixels, asked.map.as_ref())?;
-    let surface = surface(ponds, &depths, metres);
-    Ok(Found {
-        picture,
-        surface: Arc::new(surface),
-        ponds: ponds.ponds.clone(),
-        smaller: ponds.water.smaller(),
-        in_metres: ponds.water.in_metres(),
-        metres,
-        unit: ponds.water.unit.clone(),
-        after,
-        cells: cells.clone(),
-        depths,
-        parts,
-        chosen: RefCell::default(),
-        asked,
-    })
+    (pixels.collect(), parts)
 }
 
 /// Shallow water differs the most, since most of it is shallow.
@@ -495,6 +504,34 @@ impl Found {
             && !self.cells.heights[row as usize * self.cells.width + column as usize].is_nan()
     }
 
+    /// The pixels of the survey that a part of the map shows, and so much of its size more on each side. `None` when it shows none.
+    fn part_of(&self, seen: Area, around: f64) -> Option<Window> {
+        let corners = [
+            (seen.west, seen.north),
+            (seen.east, seen.north),
+            (seen.west, seen.south),
+            (seen.east, seen.south),
+        ];
+        let corners = self.to_cells(&corners)?;
+        let range = |along: fn(&(f64, f64)) -> f64, count: usize| {
+            let least = corners.iter().map(along).fold(f64::INFINITY, f64::min);
+            let most = corners.iter().map(along).fold(f64::NEG_INFINITY, f64::max);
+            let more = (most - least) * around;
+            let step = self.cells.step as f64;
+            let first = ((least - more) * step).floor().clamp(0.0, count as f64) as usize;
+            let last = ((most + more) * step).ceil().clamp(0.0, count as f64) as usize;
+            (last > first).then_some((first, last - first))
+        };
+        let (width, height) = self.cells.survey;
+        let ((x, width), (y, height)) = (range(|it| it.0, width)?, range(|it| it.1, height)?);
+        Some(Window {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
     pub fn draw_picture(&self, painter: &Painter, window: Rect, view: View) {
         self.picture.draw(painter, window, view);
     }
@@ -624,6 +661,27 @@ struct Running {
     job: Job<Result<Found, Trouble>>,
 }
 
+/// A part of the survey with its water.
+struct Sharp {
+    asked: Asked,
+    part: Window,
+    picture: Overlay,
+}
+
+struct Sharpening {
+    asked: Asked,
+    part: Window,
+    progress: Progress,
+    job: Job<Result<Sharp, Trouble>>,
+}
+
+fn contains(whole: Window, part: Window) -> bool {
+    whole.x <= part.x
+        && whole.y <= part.y
+        && whole.x + whole.width >= part.x + part.width
+        && whole.y + whole.height >= part.y + part.height
+}
+
 /// The ponds of the job, and what works them out.
 #[derive(Default)]
 pub struct Standing {
@@ -632,6 +690,12 @@ pub struct Standing {
     found: Option<Rc<Found>>,
     /// What could not be found, so that it is not tried again and again, and why unless it was stopped.
     failed: Option<(Asked, Option<String>)>,
+    /// What the map shows, sharper than in `found`, and the part that could not be made so.
+    sharp: Option<Sharp>,
+    sharpening: Option<Sharpening>,
+    blurred: Option<(Asked, Window)>,
+    /// What the map showed when it was drawn last.
+    seen: Option<Area>,
     /// The chosen pond, by its place in the list.
     pub chosen: Option<usize>,
     /// What is worked out waits until a test stops it.
@@ -663,11 +727,14 @@ impl Standing {
         if let Some(running) = &self.running {
             running.progress.stop();
         }
+        if let Some(sharpening) = &self.sharpening {
+            sharpening.progress.stop();
+        }
     }
 
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.running.is_none()
+        self.running.is_none() && self.sharpening.is_none()
     }
 
     /// The file of a layer has changed, or the layer is gone.
@@ -686,6 +753,139 @@ impl Standing {
         self.stop();
         self.work = Arc::default();
         (self.found, self.chosen) = (None, None);
+        (self.sharp, self.blurred) = (None, None);
+    }
+
+    /// The picture of what the map shows, when it is sharper than that of all of the survey.
+    pub fn sharper(&self, seen: Area) -> Option<&Overlay> {
+        let (found, sharp) = (self.found.as_ref()?, self.sharp.as_ref()?);
+        let is_it = sharp.asked == found.asked && contains(sharp.part, found.part_of(seen, 0.0)?);
+        is_it.then_some(&sharp.picture)
+    }
+
+    /// Has it made for the part of the map that is seen, when the pixels of the survey are finer than the cells of the picture that is
+    /// there. The rain comes first.
+    pub fn sharpen(&mut self, context: &egui::Context, seen: Area) {
+        if let Some(sharpening) = self.sharpening.take() {
+            match sharpening.job.result() {
+                None => self.sharpening = Some(sharpening),
+                Some(Some(Ok(sharp))) => self.sharp = Some(sharp),
+                // The coarse one stays, and this part is not tried again.
+                // It is made again once the map lies still.
+                Some(Some(Err(Trouble::Stopped))) => {}
+                // The coarse one stays, and this part is not tried again.
+                Some(_) => self.blurred = Some((sharpening.asked, sharpening.part)),
+            }
+        }
+        let Some(found) = self.found.clone() else {
+            (self.sharp, self.blurred) = (None, None);
+            return;
+        };
+        let wanted = found.part_of(seen, 0.0).filter(|part| {
+            let step = part.width.max(part.height).div_ceil(PICTURE).max(1);
+            step < found.cells.step
+        });
+        let is_for = |asked: &Asked, part: Window| {
+            *asked == found.asked && wanted.is_some_and(|wanted| contains(part, wanted))
+        };
+        if let Some(sharpening) = &self.sharpening {
+            if !is_for(&sharpening.asked, sharpening.part) || self.running.is_some() {
+                sharpening.progress.stop();
+            }
+            return;
+        }
+        let is_there = (self.sharp.as_ref()).is_some_and(|it| is_for(&it.asked, it.part));
+        let is_blurred = (self.blurred.as_ref()).is_some_and(|(asked, part)| is_for(asked, *part));
+        // Not while the map moves.
+        let lies_still = self.seen.replace(seen) == Some(seen);
+        if wanted.is_none() || is_there || is_blurred || self.running.is_some() {
+            return;
+        }
+        if !lies_still {
+            context.request_repaint();
+            return;
+        }
+        let Some(part) = found.part_of(seen, AROUND) else {
+            return;
+        };
+        let (work, asked, after) = (self.work.clone(), found.asked.clone(), found.after.clone());
+        let (progress, metres) = (Progress::default(), found.metres);
+        let reported = progress.clone();
+        let wanted = asked.clone();
+        let job = Job::start(context, move || {
+            let work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            let (Some(ground), Some(ponds)) = (&work.ground, &work.ponds) else {
+                return Err(Trouble::Stopped);
+            };
+            if !ponds.asked.has_ponds_of(&wanted) {
+                return Err(Trouble::Stopped);
+            }
+            let _in_use = wanted.source.file.in_use();
+            let on_progress = &mut |done| reported.report(done);
+            let cells = (ground.surface).picture(
+                &ponds.water,
+                &ponds.runoff,
+                Some(part),
+                PICTURE,
+                on_progress,
+            )?;
+            let depths = match &after {
+                Some(after) => cells.after(after),
+                None => cells.when_full(&ponds.runoff),
+            };
+            let (pixels, _) = paint(&cells, &depths, metres, ponds.ponds.len());
+            let map = wanted.map.as_ref();
+            let picture = Overlay::new("standing water in view", &grid(&cells), pixels, map)?;
+            Ok(Sharp {
+                asked: wanted,
+                part,
+                picture,
+            })
+        });
+        self.sharpening = Some(Sharpening {
+            asked,
+            part,
+            progress,
+            job,
+        });
+    }
+
+    /// What writes the ponds as polygons, in another thread, once nothing else uses them: full, or after the rain that they were found with.
+    pub fn ponds_writer(
+        &self,
+        found: &Found,
+    ) -> impl FnOnce(&Path, bool) -> Result<(), String> + Send + 'static {
+        let (work, asked, after) = (self.work.clone(), found.asked.clone(), found.after.clone());
+        move |file, overwrite| {
+            let work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            let ponds = (work.ponds.as_ref()).filter(|it| it.asked.has_ponds_of(&asked));
+            let (Some(ground), Some(ponds)) = (&work.ground, ponds) else {
+                return Err("The ponds have changed meanwhile. Save them again".into());
+            };
+            let _in_use = asked.source.file.in_use();
+            let soft = match &asked.soft {
+                Some(SoftFrom::Picture(source) | SoftFrom::Marks(source)) => Some(source),
+                None => None,
+            };
+            let others: Vec<&Path> = (asked.kinds.iter().chain(soft))
+                .map(|source| source.file.path())
+                .collect();
+            let go_on = &mut |_| std::ops::ControlFlow::Continue(());
+            let written = match &after {
+                None => (ponds.water)
+                    .write(file, &others, overwrite, go_on)
+                    .map(|()| 1),
+                Some(after) => {
+                    let all = (&ground.surface, &ponds.water, &**after);
+                    (ponds.runoff).write(all, file, &others, overwrite, go_on)
+                }
+            };
+            match written {
+                Ok(0) => Err("No pond has enough water after this rain to be drawn".into()),
+                Ok(_) => Ok(()),
+                Err(error) => Err(format!("The ponds cannot be saved: {error}")),
+            }
+        }
     }
 
     /// What writes the trees and buildings that were found to a file, in another thread, once nothing else uses them.
@@ -737,7 +937,9 @@ impl Standing {
             || self.trouble(asked).is_some()
         {
             // The one that runs is no longer asked for.
-            self.stop();
+            if let Some(running) = &self.running {
+                running.progress.stop();
+            }
             return;
         }
         if let Some(running) = &self.running {
