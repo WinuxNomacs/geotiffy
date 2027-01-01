@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is planned and being built on the branch `findings-6`. After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is built too. Part 7, documents and the real window, is next. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2294,7 +2294,9 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    names only files inside that folder.
    Not tried: WSL and macOS; Explorer itself on the zip; a disk too full (the refusal has no test, since a full disk cannot be made in one); layers on two drives.
    Seen on the way, not changed: with a job open on the right, the ticks of the panel lie below the fold and need scrolling.
-6. **Being built (branch `findings-6`):** drawing on photos and blurring by hand. Nothing is built yet; first the engine, then the command and Python, then the window.
+6. **Done (2027-01-01):** drawing on photos and blurring by hand. The engine is `photo_marks.rs` (tests in `crates/core/tests/photo_marks.rs` and `packing.rs`), the command
+   `geotiffy marks` (`marks.rs`), Python `read_photo_marks`, `write_photo_marks` and `save_marked_photo`, and the window `findings/marking.rs` (tests in
+   `app/tests/finding_photos.rs` and `every_stop.rs`).
    **Decided by the user (2027-01-01):** in a pack, a photo with a blur goes as a new picture with the blur in its pixels, keeping only its place, direction and time;
    photos without a blur go as they are, and arrows, circles and text stay changeable ("Blur burnt in"). A blur is large squares of the average colour ("Pixelated").
    **Design:** the large photo of the panel "Findings" gets the tools "Arrow", "Circle", "Text" and "Blur", a colour (red, yellow, white, black), "Undo" and "Take away".
@@ -2305,6 +2307,15 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    with the tags of place, direction and time (`gdalexif.cpp`). Read in its source, not run yet: the test of the pack will show it.
    **What can go wrong (each gets a test):** a marks file that is damaged or of a newer version; a mark outside the picture; a photo that is gone while its marks remain;
    a photo that lies on its side; a blur too small to hide anything; very long text; a blur that could be undone from the result.
+   **Checked:** every new test seen failing once at the line its break aims at. Windows: 2,215 Rust tests passed, 5 skipped; Python 297 passed, 14 skipped; clippy, fmt,
+   ruff and mypy clean. In the el9 container: 2,211 Rust tests passed, 5 skipped; Python 310 passed, 1 skipped. GDAL's EXIF is read back in the test of the pack: place,
+   direction and time. The real window on Windows (`findings.ps1 -Photos`, which now draws an arrow and a blur on a photo): both are kept beside the photo, the small
+   picture shows them, and the packed photo is another file than the copy. That run found two things: the photo lost a drag while the pointer was outside the window
+   (it read the pointer through the response; fixed), and the drag of `drive-window.ps1` never let go (fixed; the scripts of "Compare", "Edit" and 3D use it and were
+   not run again).
+   **Limits:** a blurred photo in a pack is at most 4096 pixels long; a PNG with a blur keeps no place; marks are drawn with the pointer only, and are taken away and
+   drawn again, not moved; a mark is chosen in the list, not on the photo. Not tried: WSL and macOS; a printed report with a marked photo (the test reads its pixels);
+   negative numbers as values of `geotiffy marks`. Seen, not changed: the photo gets smaller when the lines of the hint and of the marks appear above it.
 7. Documents, and the real window (`check-window`).
 
 What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
