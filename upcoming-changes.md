@@ -2180,10 +2180,10 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 
 **Parts**
 
-1. **Done (2027-01-01, branch `findings-1`):** the file of findings in the engine (`crates/core/src/findings.rs`, tests in `crates/core/tests/findings.rs`): making, reading, adding, changing, the levels, which
+1. **Done and merged (2027-01-01):** the file of findings in the engine (`crates/core/src/findings.rs`, tests in `crates/core/tests/findings.rs`): making, reading, adding, changing, the levels, which
    can be renamed but not dropped while findings have them, and the name of a photo, which is refused when it could lead out of its folder. `geotiffy findings` (`crates/geotiffy/src/findings.rs`, a test in
    `tests/command_line.rs`, `docs/command-line.md`), and in Python `geotiffy.Findings` and `geotiffy.Finding` (`crates/python/geotiffy/_findings.py`, `tests/test_findings.py`, `docs/python.md`). A file with columns
-   of another program is read and listed, and changed only with `--drop-others`, since saving writes the whole file anew and does not keep them. Photos have no option on the command line yet: they come with part 3.
+   of another program is read and listed, and changed only with `--drop-others`, since saving writes the whole file anew and does not keep them. Photos have no option on the command line yet: they come with part 3. Checked: Windows 2,143 tests and 290 of Python, the el9 container 2,139 and 303; ruff, mypy, clippy and fmt clean. The window is untouched, so `check-window` was not run.
 2. The panel "Findings", the marks on the map, and "Add to findings" for ponds.
 3. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
 4. The report with its pages, and the CSV.
