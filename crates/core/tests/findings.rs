@@ -188,6 +188,37 @@ fn a_measurement_passes_on_the_side_of_its_limit() {
 }
 
 #[test]
+fn how_it_was_measured_and_the_side_of_the_limit_go_with_their_numbers() {
+    let (_folder, at) = folder();
+    let mut findings = Findings::new(metres());
+    // Said before the numbers are there, as someone filling in a form does.
+    let early = Finding {
+        measured: None,
+        measured_by: MeasuredBy::Site,
+        limit: None,
+        limit_is: LimitIs::AtLeast,
+        ..finding("A rail", (1.0, 2.0))
+    };
+    findings.add(early.clone()).unwrap();
+    let held = &findings.all()[0];
+    assert_eq!(
+        (held.measured_by, held.limit_is),
+        (MeasuredBy::Survey, LimitIs::AtMost)
+    );
+    // A limit alone, as after the measurement was taken away.
+    let only_limit = Finding {
+        limit: Some(0.9),
+        ..early
+    };
+    findings.change(0, only_limit).unwrap();
+    assert_eq!(findings.all()[0].limit_is, LimitIs::AtLeast);
+    assert_eq!(findings.all()[0].measured_by, MeasuredBy::Survey);
+    findings.save(&at("rail.gpkg"), false).unwrap();
+    let back = Findings::open(at("rail.gpkg")).unwrap();
+    assert_eq!(back.all(), findings.all());
+}
+
+#[test]
 fn a_level_that_findings_have_stays_until_they_have_another_and_can_be_renamed() {
     let mut findings = Findings::new(None);
     for title in ["One", "Two"] {
