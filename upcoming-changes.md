@@ -1971,8 +1971,13 @@ The review before the release branch (skill `package-release`) covers these as w
 
 ### Geotiffy for AI agents (asked 2027-01-01)
 
-**The request:** the user expects most people to install Geotiffy and then let an AI agent, such as Claude, do most or all of the work with it: look at an orthophoto and its surface
-model, and make a report. Does that need a module of its own: an MCP server, agent skills, or another form?
+**The request:** someone lets an AI agent, such as Claude, do work with Geotiffy: look at an orthophoto and its surface model, and make a report. Does that need a module of its own: an
+MCP server, agent skills, or another form?
+
+**Who it is for, corrected by the user (2027-01-01):** Geotiffy is for drone surveyors and aerial inspection operators. AI is not the focal point and must not overshadow that. It is a
+critical set of features: everything Geotiffy does can be automated through code or through an agent, which makes it the best choice for GIS work with an agent, and easier to reach for the
+people it is for. "At AI's fingertips, for maximum control and optimal results." So: the window and the jobs stay what phases are designed around; every feature stays reachable from the
+command line and Python (the rule "One engine"), and this phase makes that reach good for an agent. It does not change who the later phases are built for.
 
 **What it builds on** (in the code today): every feature is in the engine, so the command line and Python reach what the window does; the commands have `--json`, fixed exit codes and
 `docs/command-line.md`; `geotiffy picture` and the 3D picture give an agent something to look at; long work reports through `job.rs`.
@@ -1989,13 +1994,13 @@ MCP server is for agents that cannot run commands (chat apps on the desktop), an
 3. The instructions: a skill (and what other agents read) that `geotiffy` itself can write out or install, kept in step with the commands by a test, as the guide's examples are.
 4. Only if part 1 says so: `geotiffy mcp`. Files an agent names are untrusted input as they are now; what it may write and where needs rules (never over a source file, as everywhere).
 
-**Open decisions (the user's):** where it goes in the order (my recommendation: right after 0.3.0, since it changes who the later phases are built for); whether the window gets anything of it, or
+**Open decisions (the user's):** where it goes in the order (my recommendation: parts 1 to 3 right after 0.3.0, since they are small and every later phase then comes out ready for agents; it no longer rests on agents being most of the users); whether the window gets anything of it, or
 stays the place to look at what an agent made; a new dependency for MCP needs the user's agreement, as every one does.
 
 ### The README and the splash image (asked 2027-01-01)
 
-A later phase: the README and the splash image say what Geotiffy is good at more exactly. The user's line: built by AI for AI, use any AI agent to work with it and automate a task with
-intelligence. It comes after "Geotiffy for AI agents", so that it claims only what was tried. To settle when planned: which strengths lead (one file to install, files larger than memory, jobs
+A later phase: the README and the splash image say what Geotiffy is good at more exactly. Corrected by the user (2027-01-01): it leads with whom Geotiffy is for, drone surveyors and aerial inspection operators, and what they get done with it. AI is one strength among them, pitched
+without overshadowing: designed by AI, with AI support and full programmatic access in mind, so that any of it can be automated through code or an agent. It comes after "Geotiffy for AI agents", so that it claims only what was tried. To settle when planned: which strengths lead (one file to install, files larger than memory, jobs
 for surveyors, agents), which pictures, and that every claim has a check behind it.
 
 ### Ponding map
