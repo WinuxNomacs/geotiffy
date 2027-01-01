@@ -63,6 +63,7 @@ geotiffy values-at wells.gpkg new.gpkg --raster FILE [--band N | --all-bands] [-
 geotiffy stats-in fields.gpkg new.gpkg --raster FILE [--stats pixels,sum,mean,median,lowest,highest,range,spread,most-common,shares] [--prefix NAME] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy drape roads.gpkg new.gpkg --raster FILE [--above HEIGHT] [--along-edges] [--nearest] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
+geotiffy findings site.gpkg [--new [--crs EPSG] [--overwrite]] [--add --at X,Y --title TEXT | --change NUMBER | --remove NUMBER] [--level ...] [--state ...] [--measured ...] [--limit ...] [--levels A,B,...] [--rename-level OLD=NEW] [--surveyed DAY] ... [--json]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
 geotiffy lineup june.tif may.tif [moved.tif] [--farthest DISTANCE] [--unchanged FILE] [--band N] [--other-band N] [--json] [--compression ...] [--overwrite] [--record]
@@ -577,6 +578,45 @@ In JSON, `ponds` holds for each, the one that holds the most first:
 `not_found`, which is there with `--checked` only, counts the places of the layer that lie in no pond. `smaller` counts those left out, and `unit` is that of the heights. `rain` is `null` without `--rain`, and otherwise holds `millimetres`, `soaks_percent` and what became of the
 rain, as volumes: `fell`, on all of the survey that has heights, is the sum of `soaked`, `left` (over the edge of the survey, into a drain, or into ground without heights), `stands`
 (in the ponds) and `elsewhere` (in the smaller hollows).
+
+## findings
+
+What was found on a site, whatever found it, kept in one file: each finding with its place, how serious it is, what is to be done about it and who does it. The file
+is a GeoPackage with a layer `findings` of points, so every program for maps opens it, and so does Geotiffy as a layer like any other. Without an option, the
+command lists its findings.
+
+- `--new`: makes the file, with no finding yet. `--crs EPSG` says which coordinate system the places are in. A file that is there is only replaced with `--overwrite`.
+- `--add`: adds a finding at `--at X,Y` with `--title TEXT`. The place is in the coordinates of the file, or of the system with the EPSG code in `--at-crs`.
+- `--change NUMBER`: changes the finding with that number in the list. What is given takes the place of what it has, and all else stays.
+- `--remove NUMBER`: takes it away. Those after it move up, so their numbers change.
+- What a finding has, for `--add` and `--change`:
+  - `--kind WORD`: what kind of thing it is, such as water or thermal, in your own words.
+  - `--level LEVEL`: how serious it is, one of the levels of the file. Capitals do not count. `none` takes it away.
+  - `--state open|fixed|"checked again"`: what has become of it. A new one is open.
+  - `--to-do TEXT` and `--who TEXT`: what is to be done, and who does it.
+  - `--measured NUMBER` and `--limit NUMBER`, both in `--unit UNIT`, such as `in`, `mm` or `%`: what was measured, and the limit for it. `none` takes one away.
+    `--measured-by survey|site` says where the measurement is from: the survey, or the site, with a tape, which reads a low step more exactly. `--limit-is "at most"|"at least"`
+    says on which side the measurement passes, and `--limit-from TEXT` names the rule or the document that the limit is from. Geotiffy knows no rules: which one holds at a
+    place is yours to say.
+  - `--found DAY`, as `2027-01-31`, and `--note TEXT`.
+  - `--new-page yes|no`: whether it begins a page of its own in a report.
+- `--levels A,B,...`: the levels of the file in your own words, from the least serious to the most. A new file has `Watch`, `Repair`, `Urgent` and `Safety hazard`. There are
+  at most 12. A level that findings have must stay: `--rename-level OLD=NEW` gives it another word, in the list and in every finding that has it.
+- `--surveyed DAY`, `--equipment TEXT` and `--conditions TEXT`: what is known about the survey that the findings are from, which goes with them as evidence.
+- `--drop-others`: a file that another program has given columns of its own is listed as it is, but a change does not keep those columns, and is refused without this.
+
+A change is written to a new file, which is read back and only then takes the place of the old one. The columns of the layer are `title`, `kind`, `level`, `state`, `to_do`,
+`who`, `measured`, `unit`, `measured_by`, `limit`, `limit_is`, `limit_from`, `passes` (1 or 0, worked out from the measurement and its limit, and empty without one of them),
+`found`, `note`, `new_page` and `photos`, the names of its photos, one on each line. A file that is typed by hand needs `title` and a point for each finding, and no more.
+A state or a number that cannot be read is an error that names the finding and the column.
+
+In JSON, which also follows a change:
+
+- `file`, `crs` (`name` and `epsg`, or `null`) and `levels`.
+- `survey`: `surveyed`, `equipment` and `conditions`, each empty when not known.
+- `not_kept`: the columns of the file that are not of findings.
+- `findings`, each with `number`, from 1, `x` and `y`, and what the columns hold, under their names: texts are empty when there is none, and `level`, `measured`, `limit`,
+  `measured_by`, `limit_is` and `passes` are `null`. `new_page` is `true` or `false`, and `photos` a list.
 
 ## viewshed
 

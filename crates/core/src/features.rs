@@ -574,6 +574,19 @@ pub(crate) fn open_vectors(file: &Path, drivers: &[&str], otherwise: &str) -> Re
     })
 }
 
+/// What a GeoPackage keeps about one of its layers under these names, as [`LineFile::write_points`](crate::lines::LineFile::write_points)
+/// writes it. `None` for a name that it does not have.
+pub(crate) fn about_layer(file: &Path, layer: &str, names: &[&str]) -> Result<Vec<Option<String>>> {
+    use gdal::Metadata;
+    let dataset = open_vectors(file, &[GEOPACKAGE], "it is no GeoPackage")?;
+    engine::forget_error();
+    let layer = dataset.layer_by_name(layer)?;
+    Ok(names
+        .iter()
+        .map(|name| layer.metadata_item(name, ""))
+        .collect())
+}
+
 /// Whether a database says in its first bytes that it is a GeoPackage, of any version.
 fn is_geopackage(file: &Path) -> bool {
     use std::io::Read;

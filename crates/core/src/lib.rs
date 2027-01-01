@@ -37,6 +37,7 @@ mod expression;
 mod feature_colours;
 mod features;
 mod features_3d;
+mod findings;
 mod finish;
 mod fitted;
 mod flow;
@@ -181,6 +182,10 @@ pub use features::{
 pub use features_3d::{
     Anchor3d, Corner3d, GroundAt, HIGHEST_RAISE, In3d, MOST_IN_3D, Piece3d, Point3d, Raise,
     Shapes3d,
+};
+pub use findings::{
+    FINDING_COLUMNS, FINDINGS_LAYER, Finding, FindingState, Findings, LimitIs,
+    MOST_FINDING_LETTERS, MOST_FINDING_LEVELS, MeasuredBy, SurveyFacts, USUAL_LEVELS,
 };
 pub use finish::{Finish, MOST_HIDDEN, Smoothing};
 pub use fitted::FARTHEST_FIT;

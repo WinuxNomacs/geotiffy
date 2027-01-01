@@ -9075,3 +9075,239 @@ fn overwrite_never_replaces_a_file_that_the_result_is_made_from() {
         );
     }
 }
+
+#[test]
+fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let site = at("site.gpkg");
+    let made = run(&[
+        "findings",
+        &site,
+        "--new",
+        "--crs",
+        "32633",
+        "--levels",
+        "Note, At once",
+        "--surveyed",
+        "2026-12-31",
+        "--equipment",
+        "A drone with RTK",
+    ]);
+    assert_eq!((made.0, made.1.as_str()), (Some(0), ""), "{}", made.2);
+    assert!(made.2.starts_with("note: Made "), "{}", made.2);
+    // It is not made twice, unless asked.
+    let again = run(&["findings", &site, "--new"]);
+    assert_eq!(again.0, Some(1));
+    assert!(
+        again
+            .2
+            .ends_with("site.gpkg exists already: --overwrite replaces it\n"),
+        "{}",
+        again.2
+    );
+
+    let added = run(&[
+        "findings",
+        &site,
+        "--add",
+        "--at",
+        "500010.5,4000020",
+        "--title",
+        "A step at the joint",
+        "--level",
+        "at once",
+        "--measured",
+        "1.25",
+        "--unit",
+        "in",
+        "--measured-by",
+        "site",
+        "--limit",
+        "0.5",
+        "--limit-from",
+        "The client's rule",
+        "--to-do",
+        "Grind the edge",
+        "--found",
+        "2027-01-01",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    assert!(
+        added.2.starts_with("note: Added finding 1 in "),
+        "{}",
+        added.2
+    );
+    // A place in longitude and latitude is converted to the coordinates of the file: 15 E is the middle of zone 33.
+    let pond = run_json(&[
+        "findings", &site, "--add", "--at", "15,0", "--at-crs", "4326", "--title", "A pond",
+        "--json",
+    ]);
+    let second = &pond["findings"][1];
+    assert!(
+        (second["x"].as_f64().unwrap() - 500_000.0).abs() < 0.001,
+        "{second}"
+    );
+    assert!(second["y"].as_f64().unwrap().abs() < 0.001, "{second}");
+
+    let listed = run(&["findings", &site]);
+    assert_eq!(listed.0, Some(0));
+    let text = &listed.1;
+    assert!(
+        text.contains("\nCRS         WGS 84 / UTM zone 33N (EPSG:32633)\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nFindings    2: 2 open\n"), "{text}");
+    assert!(text.contains("\nLevels      Note, At once\n"), "{text}");
+    assert!(
+        text.contains("\nSurveyed    2026-12-31\nEquipment   A drone with RTK\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "\n1  A step at the joint  (open, At once)\n    At          500010.5, 4000020\n"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("\n    Measured    1.25 in (site), at most 0.5 in: fails\n    Limit from  The client's rule\n"), "{text}");
+    assert!(text.contains("\n2  A pond  (open)\n"), "{text}");
+
+    // A change leaves what is not given, and "none" takes a number away.
+    let changed = run_json(&[
+        "findings",
+        &site,
+        "--change",
+        "1",
+        "--state",
+        "checked again",
+        "--measured",
+        "0.25",
+        "--new-page",
+        "yes",
+        "--note",
+        "ground on 2027-01-02",
+        "--json",
+    ]);
+    let first = &changed["findings"][0];
+    assert_eq!(first["number"], 1);
+    assert_eq!(first["title"], "A step at the joint");
+    assert_eq!(first["state"], "checked again");
+    assert_eq!(first["level"], "At once");
+    assert_eq!(
+        (&first["measured"], &first["limit"]),
+        (&json!(0.25), &json!(0.5))
+    );
+    assert_eq!(
+        (&first["measured_by"], &first["limit_is"]),
+        (&json!("site"), &json!("at most"))
+    );
+    assert_eq!(
+        (&first["passes"], &first["new_page"]),
+        (&json!(true), &json!(true))
+    );
+    assert_eq!(first["found"], "2027-01-01");
+    assert_eq!(changed["levels"], json!(["Note", "At once"]));
+    assert_eq!(changed["survey"]["surveyed"], "2026-12-31");
+    assert_eq!(changed["crs"]["epsg"], 32633);
+    assert_eq!(changed["not_kept"], json!([]));
+    let without = run_json(&[
+        "findings", &site, "--change", "1", "--limit", "none", "--level", "none", "--json",
+    ]);
+    let first = &without["findings"][0];
+    assert_eq!(
+        (&first["limit"], &first["limit_is"], &first["passes"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+    assert_eq!(first["level"], Value::Null);
+
+    // The words of the levels are the user's, and one that a finding has can be renamed but not dropped.
+    run(&["findings", &site, "--change", "2", "--level", "Note"]);
+    let dropped = run(&["findings", &site, "--levels", "At once"]);
+    assert_eq!(dropped.0, Some(1));
+    assert_eq!(
+        dropped.2,
+        "error: 1 finding still has the level \"Note\": give it another level first\n"
+    );
+    let renamed = run_json(&[
+        "findings",
+        &site,
+        "--rename-level",
+        "note=Watch it",
+        "--levels",
+        "At once,Watch it",
+        "--json",
+    ]);
+    assert_eq!(renamed["levels"], json!(["At once", "Watch it"]));
+    assert_eq!(renamed["findings"][1]["level"], "Watch it");
+
+    // What is wrong is said, and the file stays as it was.
+    let before = std::fs::read(&site).unwrap();
+    let loose = run(&["findings", &site, "--title", "Another"]);
+    assert_eq!(loose.0, Some(2));
+    assert!(loose.2.starts_with("error: say which finding that is for: --add for a new one, or --change with its number\n"), "{}", loose.2);
+    let beyond = run(&["findings", &site, "--change", "3", "--note", "none"]);
+    assert_eq!(
+        (beyond.0, beyond.2.as_str()),
+        (Some(1), "error: there is no finding 3: there are 2\n")
+    );
+    let day = run(&["findings", &site, "--change", "1", "--found", "yesterday"]);
+    assert_eq!(
+        (day.0, day.2.as_str()),
+        (
+            Some(1),
+            "error: the day it was found is \"yesterday\": a day is written as 2027-01-31\n"
+        )
+    );
+    let state = run(&["findings", &site, "--change", "1", "--state", "done"]);
+    assert_eq!(state.0, Some(2));
+    assert!(
+        state
+            .2
+            .contains("it is one of open, fixed and \"checked again\""),
+        "{}",
+        state.2
+    );
+    assert_eq!(std::fs::read(&site).unwrap(), before);
+
+    let removed = run(&["findings", &site, "--remove", "1"]);
+    assert_eq!(removed.0, Some(0));
+    assert!(
+        removed
+            .2
+            .starts_with("note: Removed finding 1, \"A step at the joint\" in "),
+        "{}",
+        removed.2
+    );
+    let left = run_json(&["findings", &site, "--json"]);
+    assert_eq!(left["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(left["findings"][0]["title"], "A pond");
+
+    // A file with a column of its own is listed, and changed only when that is wanted.
+    let typed = at("typed.geojson");
+    std::fs::write(&typed, r#"{"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {"type": "Point", "coordinates": [10.5, 20.25]}, "properties": {"title": "A crack", "crew": "north"}}]}"#).unwrap();
+    let other = at("other.gpkg");
+    let saved = run(&["convert", &typed, &other, "--as-layer", "findings"]);
+    assert_eq!(saved.0, Some(0), "{}", saved.2);
+    let listed = run_json(&["findings", &other, "--json"]);
+    assert_eq!(listed["not_kept"], json!(["crew"]));
+    let refused = run(&["findings", &other, "--change", "1", "--who", "The crew"]);
+    assert_eq!(refused.0, Some(1));
+    assert!(refused.2.ends_with("other.gpkg has columns that are not of findings, which a change does not keep: \"crew\". --drop-others goes on without them\n"), "{}", refused.2);
+    let kept = run_json(&[
+        "findings",
+        &other,
+        "--change",
+        "1",
+        "--who",
+        "The crew",
+        "--drop-others",
+        "--json",
+    ]);
+    assert_eq!(kept["not_kept"], json!([]));
+    assert_eq!(kept["findings"][0]["who"], "The crew");
+}

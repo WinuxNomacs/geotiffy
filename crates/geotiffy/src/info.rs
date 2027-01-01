@@ -155,7 +155,7 @@ fn crs_text(crs: Option<&Crs>) -> String {
 }
 
 /// Text from a file, safe for a terminal.
-fn shown(text: &str) -> String {
+pub fn shown(text: &str) -> String {
     let safe = |c: char| if c.is_control() { ' ' } else { c };
     text.chars().map(safe).collect()
 }

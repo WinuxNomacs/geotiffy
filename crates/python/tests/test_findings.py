@@ -1,0 +1,128 @@
+"""Findings: what was found on a site, kept in a GeoPackage as a layer of points."""
+
+import dataclasses
+import json
+
+import pytest
+
+import geotiffy
+
+
+def step():
+    return geotiffy.Finding(
+        500010.5,
+        4000020.25,
+        " A step at the joint ",
+        kind="trip hazard",
+        level="urgent",
+        state="fixed",
+        to_do="Grind the edge of the slab",
+        who="The contractor",
+        measured=1.25,
+        unit="in",
+        measured_by="site",
+        limit=0.5,
+        limit_from="The client's own rule for paths",
+        found="2027-01-01",
+        note="by the <b>door</b>",
+        new_page=True,
+        photos=["step 1.jpg"],
+    )
+
+
+def test_findings_are_saved_and_read_back_and_open_as_a_layer_like_any_other(tmp_path):
+    findings = geotiffy.Findings(crs=32633, levels=["Note", "Urgent"])
+    findings.surveyed, findings.equipment = "2026-12-31", "A drone with RTK"
+    findings.findings += [step(), geotiffy.Finding(500000, 4000000, "A pond")]
+    assert (len(findings), findings.not_kept) == (2, ())
+    path = tmp_path / "site.gpkg"
+    findings.save(path)
+    # Afterwards they are as the file keeps them.
+    kept = findings.findings[0]
+    assert (kept.title, kept.level) == ("A step at the joint", "Urgent")
+
+    back = geotiffy.Findings.open(path)
+    assert back.crs is not None and back.crs.epsg == 32633
+    assert back.levels == ["Note", "Urgent"]
+    assert (back.surveyed, back.equipment, back.conditions) == ("2026-12-31", "A drone with RTK", "")
+    assert back.findings == findings.findings
+    first, second = back.findings
+    assert first == dataclasses.replace(step(), title="A step at the joint", level="Urgent")
+    assert (first.x, first.y, first.state, first.measured_by) == (500010.5, 4000020.25, "fixed", "site")
+    assert (first.note, first.new_page, first.photos) == ("by the <b>door</b>", True, ["step 1.jpg"])
+    assert (second.state, second.level, second.measured, second.photos) == ("open", None, None, [])
+
+    layer = geotiffy.open_vector(path)
+    assert (layer.layer, layer.feature_count, layer.with_points) == ("findings", 2, 2)
+    assert [column.name for column in layer.columns][:4] == ["title", "kind", "level", "state"]
+
+    # Nothing is replaced unasked.
+    back.findings.pop(0)
+    with pytest.raises(geotiffy.Error, match="exists"):
+        back.save(path)
+    assert len(geotiffy.Findings.open(path)) == 2
+    back.save(path, overwrite=True)
+    assert [finding.title for finding in geotiffy.Findings.open(path).findings] == ["A pond"]
+
+
+def test_a_measurement_passes_on_the_side_of_its_limit():
+    finding = step()
+    assert finding.passes is False
+    finding.measured = 0.5
+    assert finding.passes is True
+    finding.limit_is = "at least"
+    finding.measured = 0.4
+    assert finding.passes is False
+    finding.limit = None
+    assert finding.passes is None
+
+
+def test_what_a_file_of_findings_cannot_hold_is_said_when_it_is_saved(tmp_path):
+    path = tmp_path / "site.gpkg"
+
+    def refused(**changed):
+        findings = geotiffy.Findings()
+        finding = step()
+        finding.level = None
+        for name, value in changed.items():
+            setattr(finding, name, value)
+        findings.findings.append(finding)
+        with pytest.raises(geotiffy.Error) as error:
+            findings.save(path)
+        assert not path.exists()
+        return str(error.value)
+
+    assert refused(title=" ") == "finding 1: a finding needs a title"
+    assert refused(state="done") == 'finding 1: the state "done" is none of "open", "fixed" and "checked again"'
+    assert refused(level="Bad").startswith('finding 1: there is no level "Bad": the levels are "Watch", "Repair"')
+    assert (
+        refused(found="yesterday") == 'finding 1: the day it was found is "yesterday": a day is written as 2027-01-31'
+    )
+    assert refused(photos=["../secret.jpg"]) == 'finding 1: the photo "../secret.jpg" is not the plain name of a file'
+    assert refused(x=float("nan")) == "finding 1: a finding needs a place"
+
+    findings = geotiffy.Findings(levels=["One", "one"])
+    with pytest.raises(geotiffy.Error, match='the level "one" is there twice'):
+        findings.save(path)
+    with pytest.raises(geotiffy.Error, match=r"give it a name that ends in \.gpkg"):
+        geotiffy.Findings().save(tmp_path / "site.geojson")
+
+
+def test_a_file_typed_elsewhere_names_the_columns_that_are_not_kept(tmp_path):
+    typed = tmp_path / "typed.geojson"
+    feature = {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [10.5, 20.25]},
+        "properties": {"title": "A crack", "crew": "north", "state": "Fixed"},
+    }
+    typed.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]}))
+    path = tmp_path / "typed.gpkg"
+    geotiffy.open_vector(typed).save(path, layer="findings")
+    findings = geotiffy.Findings.open(path)
+    assert findings.not_kept == ("crew",)
+    assert [(it.title, it.state, it.x, it.y) for it in findings.findings] == [("A crack", "fixed", 10.5, 20.25)]
+    assert findings.levels == ["Watch", "Repair", "Urgent", "Safety hazard"]
+    findings.save(path, overwrite=True)
+    assert findings.not_kept == ()
+    with pytest.raises(geotiffy.Error, match="it has no layer findings"):
+        geotiffy.Findings.open(tmp_path / "typed.geojson")
