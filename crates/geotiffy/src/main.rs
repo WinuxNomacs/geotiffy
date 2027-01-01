@@ -22,6 +22,7 @@ mod on_pixels;
 mod open_files;
 mod output;
 mod overviews;
+mod pack;
 mod picture;
 mod ponds;
 mod print;
@@ -235,6 +236,9 @@ enum Command {
     Tiles(tiles::Arguments),
     /// Print a layout of a project: its page as a PDF or as a PNG picture
     Print(print::Arguments),
+    /// Pack a project with everything it is made of into one folder, or one zip file, to hand to somebody else: the files of
+    /// its layers, the findings and their photos
+    Pack(pack::Arguments),
     /// Open a file or a project in the window
     View { file: PathBuf },
     /// Print the licences of Geotiffy and of everything built into it
@@ -324,6 +328,7 @@ fn main() -> ExitCode {
         Some(Command::Picture(arguments)) => picture::run(&arguments),
         Some(Command::Tiles(arguments)) => tiles::run(&arguments),
         Some(Command::Print(arguments)) => print::run(&arguments),
+        Some(Command::Pack(arguments)) => pack::run(&arguments),
         Some(Command::View { file }) => view(file),
         Some(Command::Licences) => output::print(geotiffy_core::LICENCES),
         None => match arguments.file {
