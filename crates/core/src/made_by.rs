@@ -366,8 +366,14 @@ pub fn today() -> String {
     }
 }
 
-/// The date so many days after 1970-01-01, in the Gregorian calendar (Howard Hinnant's `civil_from_days`).
+/// The date so many days after 1970-01-01, as `2026-12-22`.
 fn date_of(days: i64) -> String {
+    let (year, month, day) = civil(days);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// The year, month and day so many days after 1970-01-01, in the Gregorian calendar (Howard Hinnant's `civil_from_days`).
+pub(crate) fn civil(days: i64) -> (i64, i64, i64) {
     let days = days + 719_468;
     let era = days.div_euclid(146_097);
     let of_era = days - era * 146_097;
@@ -380,8 +386,7 @@ fn date_of(days: i64) -> String {
     } else {
         month_part - 9
     };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
+    (year_of_era + era * 400 + i64::from(month <= 2), month, day)
 }
 
 #[cfg(test)]

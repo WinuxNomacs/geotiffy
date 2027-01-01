@@ -25,7 +25,7 @@ pub fn given_twice<'a>(files: impl IntoIterator<Item = &'a Path>) -> Option<&'a 
 }
 
 /// One name for a file, which need not be there yet.
-fn whole_name(file: &Path) -> OsString {
+pub(crate) fn whole_name(file: &Path) -> OsString {
     let whole = fs::canonicalize(file).unwrap_or_else(|_| {
         let whole = std::path::absolute(file).unwrap_or_else(|_| file.to_owned());
         match (whole.parent().map(fs::canonicalize), whole.file_name()) {
@@ -347,7 +347,7 @@ impl NewFolder {
     }
 }
 
-fn free_space(folder: &Path) -> Option<u64> {
+pub(crate) fn free_space(folder: &Path) -> Option<u64> {
     let folder = CString::new(folder.to_str()?).ok()?;
     // SAFETY: the name ends with a zero and outlives the call.
     let free = unsafe { gdal_sys::VSIGetDiskFreeSpace(folder.as_ptr()) };

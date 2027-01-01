@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5 is next: "Pack to share". After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is being built on the branch `findings-5`: the engine is done, the command, Python and the window are next. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2205,6 +2205,9 @@ One list of what was found on a site, whatever found it (water now, thermal and 
   summary and the map have a page of their own, a choice "On each page:" of one finding, two, or as many as fit, and a tick "Starts a new page" on each finding. Nothing is ever cut across two pages.
   A PDF written by Geotiffy itself is not part of this phase.
 - **A photo that is added is copied** into a folder beside the file of findings. The original stays as it is.
+- **"Pack to share" (2027-01-01):** a folder, and one zip file instead when asked ("Folder, zip on request"). Photos go **as they are**, with what they say of
+  place, time and camera, and the window says so before it packs ("As they are"). The report and the CSV go along with a tick "With the report", for who has no Geotiffy
+  ("Yes, with a tick").
 - **Drawing on photos (arrow, circle, text) and blurring by hand** (a rectangle over homes, cars and signs) are the last part before the documents. The original is never changed. Blurring found by itself is left for later.
 
 **Design**
@@ -2219,7 +2222,7 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 - **Photos:** "Add photos" on a finding. A photo that holds its place is shown on the map with its direction, and offered to the nearest finding.
 - **The report:** "Save the report" in the panel: a summary by level and state, a map with the numbers, then each finding with its photos, the measurement against its limit, what to do and who. A CSV as well.
 - **"Pack to share",** beside "Save project as": the project, every file of its layers, the findings and their photos in one folder or zip that opens on another computer.
-- A limit is typed with its source, and Geotiffy never says which rule applies to a place. Photos that leave the computer (report, CSV, pack) lose their hidden place and other personal data.
+- A limit is typed with its source, and Geotiffy never says which rule applies to a place. Photos in the report lose their hidden place and other personal data; in a pack they go as they are (the user, 2027-01-01).
 
 **Checked in the code (2027-01-01)**
 
@@ -2272,7 +2275,12 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    The real window on Windows (`findings.ps1 -Photos`): the section opened, "Two findings" chosen, report and table saved through their dialogs; that report printed to 4 pages, two findings on each.
    Not tried: WSL and macOS; a real phone's photo; a browser other than Edge. Not built: the project does not keep the title and "On each page:", which start anew with the program.
    Seen on the way, not changed: the first page of the printed report is half empty when the map does not fit under the counts; the numbers on the map sit close to their dots.
-5. "Pack to share".
+5. **Being built (branch `findings-5`):** "Pack to share". Built and tested in the engine (`crates/core/src/pack.rs`, tests in `tests/packing.rs`; the zip is written by
+   `zip_out.rs`, stored and of any size, with no new library): `Project::packing` lists what goes in and what does not, `Packing::save` writes a folder, or a zip when the name
+   ends in `.zip`. In the pack: the project under the name of the pack, `files/` (the file of every layer with what belongs to it: what GDAL names beside it, and what is
+   named after it whole, as its style; a second file of the same name goes to `files/2/`), folders of tiles as folders, `pictures/` of the layouts, `findings/` with the
+   photos that findings name, and the report and CSV when asked. Said, not packed: basemaps, and files that a virtual raster names in other folders. A layer whose file is
+   gone is an error. Next: the command `geotiffy pack`, Python, the window ("Pack to share" in the menu "File"), documents, the real window.
 6. Drawing on photos and blurring by hand.
 7. Documents, and the real window (`check-window`).
 
