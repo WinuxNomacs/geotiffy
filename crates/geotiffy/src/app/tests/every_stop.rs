@@ -198,7 +198,15 @@ fn tab_reaches_everything_about_standing_water() {
         "Previous",
         "Next",
         "Save the ponds as a layer",
+        "Go on to the report",
+        "Step 3: The report",
     ] {
+        assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
+    }
+    click(&mut window, "Go on to the report");
+    window.run_steps(2);
+    let stops = go_around(&mut window);
+    for name in ["Step 2: Where water stands", "Save the report"] {
         assert!(stops.iter().any(|it| it == name), "{name}: {stops:?}");
     }
 }

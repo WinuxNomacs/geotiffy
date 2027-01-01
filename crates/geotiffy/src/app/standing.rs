@@ -11,12 +11,13 @@ use std::time::Duration;
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use geotiffy_core::{
     AfterRain, Area, Crs, Features, GREEN, GroundFilter, LayerId, Measure, Measures, PlacedRaster,
-    Pond, PondCheck, PondPicture, PondPlace, PondState, Rain, RainSurface, RainedPond, Runoff,
-    Shapes3d, SmallPonds, Soft, StandingWater, Window, convert_points, read_pond_checks,
+    Pond, PondCheck, PondPicture, PondPlace, PondReport, PondState, Rain, RainSurface, RainedPond,
+    Runoff, Shapes3d, SmallPonds, Soft, StandingWater, Window, convert_points, read_pond_checks,
 };
 
 use super::jobs::{Job, Progress};
 use super::overlay::{self, Grid, Overlay};
+use super::saving::Reporting;
 use super::sizes;
 use super::sources::Source;
 use super::view::{Placing, View};
@@ -47,6 +48,53 @@ const GONE_SHORE: Color32 = Color32::from_rgba_premultiplied(70, 76, 84, 110);
 /// Around a pond that was confirmed on site, and the sign of one where people walk.
 const CONFIRMED: Color32 = Color32::WHITE;
 const ON_PATH: Color32 = Color32::from_rgb(250, 200, 40);
+
+/// The report of the ponds, which is made when it is saved.
+pub struct Reported {
+    work: Arc<Mutex<Work>>,
+    asked: Asked,
+    after: Option<Arc<AfterRain>>,
+    checks: Vec<Option<PondCheck>>,
+    lost: usize,
+    picture: Option<Source>,
+    name: String,
+}
+
+impl Reporting for Reported {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn write(&self, file: &Path, measures: Measures, overwrite: bool) -> Result<(), String> {
+        let work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        let ponds = (work.ponds.as_ref()).filter(|it| it.asked.has_ponds_of(&self.asked));
+        let (Some(ground), Some(ponds)) = (&work.ground, ponds) else {
+            return Err("The ponds have changed meanwhile. Save the report again".into());
+        };
+        let _in_use = self.asked.source.file.in_use();
+        // Without its picture the map shows the surface, which is better than no report.
+        let picture = self.picture.as_ref().and_then(|it| it.file.open().ok());
+        let report = ground.surface.pond_report(
+            &ponds.water,
+            &ponds.runoff,
+            &PondReport {
+                after: self.after.as_deref(),
+                checks: &self.checks,
+                lost: self.lost,
+                drains: self.asked.drains.len(),
+                picture: picture.as_ref().map(|(_, raster)| raster),
+                units: Some(measures),
+            },
+            &mut |_| std::ops::ControlFlow::Continue(()),
+        );
+        let report = report.map_err(|error| error.to_string())?;
+        let picture = self.picture.as_ref().map(|it| it.file.path());
+        let sources: Vec<&Path> = (Some(self.asked.source.file.path()).into_iter())
+            .chain(picture)
+            .collect();
+        (report.save(file, &sources, overwrite)).map_err(|error| error.to_string())
+    }
+}
 
 /// Where the ground is said to be soft.
 #[derive(Clone, PartialEq)]
@@ -852,6 +900,8 @@ pub struct Standing {
     taking: Option<Job<Result<Vec<PondCheck>, String>>>,
     /// How the last taking from a layer went: how many were taken, or why none.
     pub taken: Option<Result<usize, String>>,
+    /// The picture of the site that the map of the report lies over, as the step "The report" says.
+    pub over: Option<Source>,
     /// What is worked out waits until a test stops it.
     #[cfg(test)]
     pub is_held: bool,
@@ -1163,6 +1213,22 @@ impl Standing {
                 Err(error) => Err(format!("The ponds cannot be saved: {error}")),
             }
         }
+    }
+
+    /// The report of the ponds as they are shown, whose map lies over `over` when there is one.
+    pub fn report(&self, found: &Found) -> Arc<Reported> {
+        let stem = found.asked.source.file.path().file_stem();
+        let name = stem.unwrap_or_default().to_string_lossy();
+        let checks = self.seen_at(found).into_iter();
+        Arc::new(Reported {
+            work: self.work.clone(),
+            asked: found.asked.clone(),
+            after: found.after.clone(),
+            checks: checks.map(|check| check.cloned()).collect(),
+            lost: self.lost(found).len(),
+            picture: self.over.clone(),
+            name: format!("{name}-standing-water.html"),
+        })
     }
 
     /// What writes the trees and buildings that were found to a file, in another thread, once nothing else uses them.

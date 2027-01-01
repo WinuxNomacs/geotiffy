@@ -2066,7 +2066,7 @@ Decided by the user (2026-12-31):
 - **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
 - **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
-**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; steps (a) to (c) are built and tested, (d) the step "The report" in the window is next)**
+**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; steps (a) to (d) are built and tested, (e) the documents and the real window are next)**
 
 What the user does, in the panel "Job", under "Find standing water":
 
@@ -2107,7 +2107,10 @@ Progress (2027-01-01, on `standing-water-5`):
   has the column `state`, not by themselves.
 - (c) done: `pond_report.rs` in the core (`RainSurface::pond_report`), `geotiffy ponds --report FILE.html --checked FILE [--checked-layer NAME] --units`, and `report=`, `checked=`, `checked_layer=` and `units=` in Python,
   with `seen` for each pond and `not_found`. `--picture` may now come without `--soaks` when there is a report, whose map shows it. Tests in `core/tests/standing_water.rs`, `command_line.rs` and `python/tests/test_measuring.py`.
-- Next: (d) the step "The report"; (e) the documents, timing on the trial files, and the real window.
+- (d) done: the step "The report" in `guide/water.rs`, with `Standing::report` in `app/standing.rs`. The ponds stay open when they are found, and "Go on to the report" or a click on step 3 goes on.
+  The map of the report lies over the picture of the site that is on the map ("Map over:" chooses among several), else over the surface in grey. Its file is named after the survey. The draft's field for a
+  title is left out: the title is "Standing water:" with the name of the survey, as on the command line. Tests in `app/tests/standing.rs` and `every_stop.rs`.
+- Next: (e) the documents, timing on the trial files, and the real window.
 
 Decided by the user (2027-01-01):
 

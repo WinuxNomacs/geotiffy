@@ -23,7 +23,8 @@ use super::ground::why_not;
 use super::pond_tools::PondTools;
 use super::{RASTER_HINT, Steps, choose_raster, chosen_or_only, open_button};
 
-const TITLES: [&str; 2] = ["The surface", "Where water stands"];
+const TITLES: [&str; 3] = ["The surface", "Where water stands", "The report"];
+const REPORT: usize = 2;
 
 /// The stops of the slider of rain, in the unit shown: how far apart, and up to where. Most hollows fill within the first inch, which
 /// has more than half of them. After the last one comes the stop where every hollow is full.
@@ -69,6 +70,8 @@ pub struct ForWater {
     measured: Option<((f64, f64), Typed)>,
     /// The layer that the checks are taken from.
     checked_layer: Option<LayerId>,
+    /// The user has gone on to the report. Until then the ponds stay open, though they are an answer as soon as they are found.
+    at_report: bool,
 }
 
 impl Default for ForWater {
@@ -85,6 +88,7 @@ impl Default for ForWater {
             tools: PondTools::default(),
             measured: None,
             checked_layer: None,
+            at_report: false,
         }
     }
 }
@@ -167,11 +171,21 @@ impl ForWater {
             }
         });
         let begun = now.clone().filter(|now| self.begun.as_ref() == Some(now));
-        let answers = [surface
-            .filter(|_| begun.is_some())
-            .map(|it| it.name.to_owned())];
-        let open = steps.open(&TITLES, &answers);
+        let found = analysing.standing.found().filter(|_| begun.is_some());
+        let answers = [
+            surface
+                .filter(|_| begun.is_some())
+                .map(|it| it.name.to_owned()),
+            found.map(|found| in_all(found, &analysing.standing)),
+        ];
+        self.at_report &= found.is_some();
+        let mut open = steps.open(&TITLES, &answers);
+        if open == REPORT && !self.at_report {
+            steps.stay_at(REPORT - 1);
+            open = REPORT - 1;
+        }
         let mut goes_on = false;
+        let mut to_report = false;
         let mut brush = None;
         let hands = (editing, rasters, blocked);
         self.tools.follow(around.map);
@@ -197,7 +211,12 @@ impl ForWater {
                     brush = painted.or(brush.take());
                 }
                 if let Some(found) = found {
-                    self.show_found(ui, standing, &found, around.polygons, actions);
+                    to_report = self.show_found(ui, standing, &found, around.polygons, actions);
+                }
+            }
+            Some(_) if open == REPORT => {
+                if let Some(found) = standing.found().cloned() {
+                    self.show_report(ui, standing, &found, rasters, actions);
                 }
             }
             _ => {
@@ -233,6 +252,16 @@ impl ForWater {
         });
         if goes_on {
             steps.go_on();
+        }
+        // A click on a step says where the user wants to be.
+        let now = steps.open(&TITLES, &answers);
+        if to_report {
+            self.at_report = true;
+            steps.go_on();
+        } else if now == REPORT {
+            self.at_report = true;
+        } else if open == REPORT {
+            self.at_report = false;
         }
         self.tools.settle(actions);
         brush.filter(|brush| self.tools.correcting() == Some(brush.layer))
@@ -334,14 +363,8 @@ impl ForWater {
         actions: &mut Vec<Action>,
     ) -> (Option<SoftFrom>, Option<Brush>) {
         let rasters = hands.1;
-        let pictures: Vec<&Candidate> = rasters
-            .iter()
-            .filter(|it| it.likeness == super::super::ground::Likeness::Picture && it.is_placed)
-            .collect();
-        let chosen = (pictures.iter())
-            .find(|it| Some(it.layer()) == self.picture)
-            .or_else(|| pictures.iter().find(|it| it.is_visible))
-            .or(pictures.first());
+        let pictures = pictures_of(rasters);
+        let chosen = self.picture_of(&pictures);
         let Some(chosen) = chosen else {
             note(
                 ui,
@@ -427,6 +450,61 @@ impl ForWater {
         Some(SmallPonds { depth, area })
     }
 
+    /// The picture of the site that is chosen, or the one to take without a choice.
+    fn picture_of<'a, 'b>(
+        &self,
+        pictures: &'b [&'a Candidate<'a>],
+    ) -> Option<&'b &'a Candidate<'a>> {
+        (pictures.iter())
+            .find(|it| Some(it.layer()) == self.picture)
+            .or_else(|| pictures.iter().find(|it| it.is_visible))
+            .or(pictures.first())
+    }
+
+    /// What the report holds, the picture under its map, and the button that saves it.
+    fn show_report(
+        &mut self,
+        ui: &mut Ui,
+        standing: &mut Standing,
+        found: &Found,
+        rasters: &[Candidate],
+        actions: &mut Vec<Action>,
+    ) {
+        note(
+            ui,
+            "A page to print or send: a map of the ponds with their numbers, a table for each group with what was seen on site, the places for ice, and what nobody has seen from above.",
+        );
+        let pictures = pictures_of(rasters);
+        let chosen = self.picture_of(&pictures).copied();
+        match chosen {
+            Some(chosen) if pictures.len() > 1 => {
+                let mut picked = chosen.layer();
+                choice(ui, "Map over:", chosen.name, |ui| {
+                    for picture in &pictures {
+                        ui.selectable_value(&mut picked, picture.layer(), picture.name);
+                    }
+                });
+                self.picture = Some(picked);
+            }
+            Some(chosen) => note(ui, &format!("Its map lies over {}.", chosen.name)),
+            None => note(
+                ui,
+                "Its map shows the surface in grey. With a picture of the site in colour on the map, such as its orthophoto, it lies over that.",
+            ),
+        }
+        let picture = (pictures.iter())
+            .find(|it| Some(it.layer()) == self.picture)
+            .copied()
+            .or(chosen);
+        standing.over = picture.map(|it| it.source.clone());
+        let hint = "Writes the report as one file, which any browser opens and prints";
+        let button = ui.button("Save the report").on_hover_text(hint);
+        if button.clicked() {
+            actions.push(Action::SaveReport(standing.report(found)));
+        }
+    }
+
+    /// Returns whether the user goes on to the report.
     fn show_found(
         &mut self,
         ui: &mut Ui,
@@ -434,12 +512,12 @@ impl ForWater {
         found: &Found,
         layers: &[PolygonLayer],
         actions: &mut Vec<Action>,
-    ) {
+    ) -> bool {
         ui.separator();
         let measures = sizes::measures(ui.ctx());
         show_sums(ui, found, measures);
         if found.ponds.is_empty() {
-            return;
+            return false;
         }
         let mut goes_to = {
             let seen = standing.seen_at(found);
@@ -470,13 +548,22 @@ impl ForWater {
                 "Writes a polygon around each pond when it is full, with its numbers and what was seen on site, which becomes a layer"
             }
         };
-        if ui
-            .button("Save the ponds as a layer")
-            .on_hover_text(hint)
-            .clicked()
-        {
-            actions.push(Action::SavePonds);
-        }
+        let mut to_report = false;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .button("Save the ponds as a layer")
+                .on_hover_text(hint)
+                .clicked()
+            {
+                actions.push(Action::SavePonds);
+            }
+            let hint = "A page to print or send, with the map, the ponds and what was seen on site";
+            to_report = ui
+                .button("Go on to the report")
+                .on_hover_text(hint)
+                .clicked();
+        });
+        to_report
     }
 
     /// What was seen at the chosen pond on site. Returns the pond to go to.
@@ -650,6 +737,30 @@ impl ForWater {
         {
             standing.forget_lost(found);
         }
+    }
+}
+
+/// The pictures in colour that lie on the map.
+fn pictures_of<'a>(rasters: &'a [Candidate<'a>]) -> Vec<&'a Candidate<'a>> {
+    rasters
+        .iter()
+        .filter(|it| it.likeness == super::super::ground::Likeness::Picture && it.is_placed)
+        .collect()
+}
+
+/// The ponds in a few words, as the answer of their step.
+fn in_all(found: &Found, standing: &Standing) -> String {
+    let seen = standing.seen_at(found);
+    let there = (0..found.ponds.len()).filter(|&index| !found.is_gone(index));
+    let confirmed = (seen.iter().flatten()).filter(|it| it.state == PondState::Confirmed);
+    let ponds = match there.count() {
+        0 => "No pond".to_owned(),
+        1 => "1 pond".to_owned(),
+        count => format!("{count} ponds"),
+    };
+    match confirmed.count() {
+        0 => ponds,
+        confirmed => format!("{ponds}, {confirmed} confirmed"),
     }
 }
 

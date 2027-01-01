@@ -811,3 +811,63 @@ fn checks_are_saved_with_the_ponds_and_taken_back_from_the_layer_at_their_places
     assert_eq!(app(&mut window).analysing.standing.checked().len(), 1);
     assert!(window.query_by_label_contains("no longer found").is_none());
 }
+
+#[test]
+fn the_report_is_a_step_of_its_own_and_tells_the_ponds_as_they_are_shown() {
+    let (folder, path) = file(write_site);
+    let mut window = open(&[&path]);
+    find(&mut window);
+    // The ponds stay open when they are found, since there is more to say about them.
+    assert_eq!(open_step(&window), 2);
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Note", "by the door");
+    click(&mut window, "Go on to the report");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 3);
+    window.get_by_label("4 ponds, 1 confirmed");
+    window.get_by_label_contains("Its map shows the surface in grey.");
+    window.get_by_label("Save the report");
+    let report = {
+        let found = found(&mut window);
+        app(&mut window).analysing.standing.report(&found)
+    };
+    assert_eq!(saving::Reporting::name(&*report), "map-standing-water.html");
+    let html = super::guide::save_report(&mut window, report, &folder.path().join("grey.html"));
+    assert!(html.contains("Standing water: map.tif"), "{html}");
+    assert!(html.contains("by the door") && html.contains("Every low spot"));
+    // Back at the ponds, with rain and a picture of the site: the report follows both.
+    click(&mut window, "Step 2: Where water stands");
+    window.run_steps(2);
+    assert_eq!(open_step(&window), 2);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    super::ground::open_more(&mut window, &picture);
+    type_rain(&mut window, "10");
+    assert_eq!(open_step(&window), 2);
+    click(&mut window, "Step 3: The report");
+    window.run_steps(2);
+    window.get_by_label("Its map lies over picture.");
+    let found = found(&mut window);
+    let report = app(&mut window).analysing.standing.report(&found);
+    let over = super::guide::save_report(&mut window, report, &folder.path().join("rain.html"));
+    assert!(over.contains("by the door") && over.contains("10 mm"));
+    assert!(!over.contains("Every low spot"));
+    // The same without the picture has another map.
+    let standing = &mut app(&mut window).analysing.standing;
+    standing.over = None;
+    let report = standing.report(&found);
+    let grey = super::guide::save_report(&mut window, report, &folder.path().join("no.html"));
+    assert!(
+        map_of(&over) != map_of(&grey),
+        "the picture changes nothing"
+    );
+}
+
+/// The picture inside a report.
+fn map_of(html: &str) -> &str {
+    let from = html.find("data:image/png;base64,").unwrap();
+    let length = html[from..].find('"').unwrap();
+    &html[from..from + length]
+}
