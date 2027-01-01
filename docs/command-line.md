@@ -587,6 +587,8 @@ command lists its findings.
 
 - `--new`: makes the file, with no finding yet. `--crs EPSG` says which coordinate system the places are in. A file that is there is only replaced with `--overwrite`.
 - `--add`: adds a finding at `--at X,Y` with `--title TEXT`. The place is in the coordinates of the file, or of the system with the EPSG code in `--at-crs`.
+  `--at-photo PHOTO` in place of `--at` takes the place from a photo that says where it was taken, as those of phones and drones do. The finding gets that photo, and
+  the day of the photo unless `--found` says another.
 - `--change NUMBER`: changes the finding with that number in the list. What is given takes the place of what it has, and all else stays.
 - `--remove NUMBER`: takes it away. Those after it move up, so their numbers change.
 - What a finding has, for `--add` and `--change`:
@@ -600,6 +602,10 @@ command lists its findings.
     place is yours to say.
   - `--found DAY`, as `2027-01-31`, and `--note TEXT`.
   - `--new-page yes|no`: whether it begins a page of its own in a report.
+  - `--photo PHOTO`, as often as there are photos: a JPEG or PNG picture of the finding. It is copied into a folder beside the file, `site-photos` for `site.gpkg`,
+    and the original stays as it is. A photo that the folder has already is not copied again, and one with the name of another picture there gets a number behind
+    its name. `--remove-photo NAME`, with `--change`, takes one from the finding by its name in the list; its copy stays in the folder. HEIC pictures are not read:
+    save them as JPEG first.
 - `--levels A,B,...`: the levels of the file in your own words, from the least serious to the most. A new file has `Watch`, `Repair`, `Urgent` and `Safety hazard`. There are
   at most 12. A level that findings have must stay: `--rename-level OLD=NEW` gives it another word, in the list and in every finding that has it.
 - `--surveyed DAY`, `--equipment TEXT` and `--conditions TEXT`: what is known about the survey that the findings are from, which goes with them as evidence.
@@ -616,7 +622,9 @@ In JSON, which also follows a change:
 - `survey`: `surveyed`, `equipment` and `conditions`, each empty when not known.
 - `not_kept`: the columns of the file that are not of findings.
 - `findings`, each with `number`, from 1, `x` and `y`, and what the columns hold, under their names: texts are empty when there is none, and `level`, `measured`, `limit`,
-  `measured_by`, `limit_is` and `passes` are `null`. `new_page` is `true` or `false`, and `photos` a list.
+  `measured_by`, `limit_is` and `passes` are `null`. `new_page` is `true` or `false`, and `photos` a list of names in `photo_folder`. `photos_gone` lists those of them
+  whose copy is not there any more.
+- `photo_folder`: the folder of the photos, beside the file.
 
 ## viewshed
 

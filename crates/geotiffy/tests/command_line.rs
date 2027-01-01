@@ -9077,6 +9077,130 @@ fn overwrite_never_replaces_a_file_that_the_result_is_made_from() {
 }
 
 #[test]
+fn findings_take_photos_which_are_copied_beside_the_file_and_can_say_the_place() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Taken on the equator at the middle of UTM zone 31, looking east.
+    let exif = [
+        ("EXIF_GPSLatitude", "(0) (0) (0)"),
+        ("EXIF_GPSLatitudeRef", "N"),
+        ("EXIF_GPSLongitude", "(3) (0) (0)"),
+        ("EXIF_GPSLongitudeRef", "E"),
+        ("EXIF_DateTimeOriginal", "2026:08:26 10:11:12"),
+    ];
+    test_files::write_photo(Path::new(&at("door.jpg")), (32, 24), &exif, None);
+    test_files::write_photo(Path::new(&at("wall.jpg")), (32, 24), &[], None);
+    let site = at("site.gpkg");
+    assert_eq!(
+        run(&["findings", &site, "--new", "--crs", "32631"]).0,
+        Some(0)
+    );
+
+    // The place and the day are those of the photo, and the photo is the finding's.
+    let added = run(&[
+        "findings",
+        &site,
+        "--add",
+        "--at-photo",
+        &at("door.jpg"),
+        "--title",
+        "A step",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    let changed = run(&[
+        "findings",
+        &site,
+        "--change",
+        "1",
+        "--photo",
+        &at("wall.jpg"),
+        "--json",
+    ]);
+    assert_eq!(changed.0, Some(0), "{}", changed.2);
+    let listed: serde_json::Value = serde_json::from_str(&changed.1).unwrap();
+    let first = &listed["findings"][0];
+    // PROJ puts 3 degrees east on the equator at 500 000 m east and 0 m north, to less than a millimetre.
+    assert!(
+        (first["x"].as_f64().unwrap() - 500_000.0).abs() < 0.001,
+        "{first}"
+    );
+    assert!(first["y"].as_f64().unwrap().abs() < 0.001, "{first}");
+    assert_eq!(first["found"], "2026-08-26");
+    assert_eq!(first["photos"], serde_json::json!(["door.jpg", "wall.jpg"]));
+    assert_eq!(first["photos_gone"], serde_json::json!([]));
+    let copies = folder.path().join("site-photos");
+    assert_eq!(listed["photo_folder"], copies.to_str().unwrap());
+    assert_eq!(
+        std::fs::read(copies.join("door.jpg")).unwrap(),
+        std::fs::read(at("door.jpg")).unwrap()
+    );
+
+    // A copy that is gone is said, and a photo is taken from the finding by its name.
+    std::fs::remove_file(copies.join("door.jpg")).unwrap();
+    let text = run(&["findings", &site]);
+    assert!(
+        text.1
+            .contains("    Photos      door.jpg (gone), wall.jpg\n"),
+        "{}",
+        text.1
+    );
+    let fewer = run(&[
+        "findings",
+        &site,
+        "--change",
+        "1",
+        "--remove-photo",
+        "door.jpg",
+        "--json",
+    ]);
+    let listed: serde_json::Value = serde_json::from_str(&fewer.1).unwrap();
+    assert_eq!(
+        listed["findings"][0]["photos"],
+        serde_json::json!(["wall.jpg"])
+    );
+    assert!(copies.join("wall.jpg").exists());
+
+    // What cannot be done is said, and the file stays as it was.
+    let before = std::fs::read(&site).unwrap();
+    for (arguments, expected) in [
+        (
+            vec!["--add", "--title", "No place"],
+            "--add needs the place of the finding: --at, or --at-photo",
+        ),
+        (
+            vec!["--add", "--title", "Nowhere", "--at-photo", &at("wall.jpg")],
+            "wall.jpg does not say where it was taken",
+        ),
+        (
+            vec!["--change", "1", "--photo", &site],
+            "site.gpkg: it holds no raster",
+        ),
+        (
+            vec!["--change", "1", "--remove-photo", "door.jpg"],
+            "finding 1 has no photo \"door.jpg\"",
+        ),
+    ] {
+        let all: Vec<&str> = ["findings", site.as_str()]
+            .into_iter()
+            .chain(arguments)
+            .collect();
+        let refused = run(&all);
+        assert_ne!(refused.0, Some(0), "{all:?}");
+        assert!(
+            refused.2.contains(expected),
+            "{}\nexpected: {expected}",
+            refused.2
+        );
+        assert_eq!(std::fs::read(&site).unwrap(), before);
+    }
+}
+
+#[test]
 fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
