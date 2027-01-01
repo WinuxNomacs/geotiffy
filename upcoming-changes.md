@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is next, and is planned with the user first.
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is drafted below.
 
 **Decided by the user (2026-12-31)**
 
@@ -2025,6 +2025,43 @@ the ground of the map are used as they are.
      stands, soaked in and left. The command takes 8 to 12 s there, most of it to find the ground, the buildings and the ponds.
 4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
 5. **Confirming, the report,** the guide and the README.
+
+**Plan of part 4, the window (drafted 2026-12-31, branch `standing-water-4`)**
+
+What the user does, in the panel "Job", under "Find standing water":
+
+1. **"The surface":** chosen as in the other jobs, and the only one with heights is taken at once. The button "Find standing water" starts the work, with its progress and "Stop".
+2. **"Trees and buildings"** (when it is asked for is decision 1): what was found is shown on the map in two colours. A brush paints "Building", "Tree" or "Ground", with undo. This is the brush of "Clean to bare ground".
+3. **"Where water stands":** the result, and where the user stays.
+   - **On the map:** the water in blues by its depth, on one scale for all ponds, so that the dark ones are the deep ones. The largest have their number and depth, the others when they are chosen. Hatched where
+     the ground was not seen.
+   - **In 3D:** the same water, each pond flat at its own level.
+   - **"Rain:"** a slider whose right end is "Every low spot full", where it starts. Left of that it has an amount, from 0 to 100 mm or 4 inches, with half of its way for the first 25 mm or inch, where most of the change is.
+     An amount can also be typed. Beside it stands "All at once: this says nothing about how long it takes".
+   - **"Soaks into soft ground:"** 0 to 100 %, there once an amount of rain is set, and called "your own estimate". It takes a picture in colour that lies over the surface, and says which. "Show soft ground" puts it on the map in green, and the brush
+     paints "Soft" or "Paved".
+   - **One line on the water:** how much fell, stands, soaked in and ran off.
+   - **The list,** in the three groups, each with its count: number, depth, area, volume and how full. A click goes to the pond, and a click on the map chooses it in the list. Below it stands all about the chosen one: what holds the water, where it runs over,
+     how much land drains to it, and how much of it was not seen.
+   - **"Hide smaller than:"** depth and area, from 2 cm and 0.25 m2. It says how many are hidden.
+   - **"Water can leave here":** then a click on the map sets a drain, and another one on it takes it away. The ponds are found again, which takes about 1 s on the trial.
+   - **"Save the ponds as a layer":** polygons with their columns, full or after the rain that is set.
+
+How it is built:
+
+- **The slider does not read the raster again.** The engine gives a picture of the area once (at most 2048 cells along a side): for each cell its hollow and its height. Any rain then colours it from the tree, which takes milliseconds. Zoomed in, a sharper
+  one is made of what is in view. Numbers never come from the picture.
+- New in the core: that picture, the pond at a place, and the water in 3D. All else is in `standing_water.rs` and `rainfall.rs`. New in the program: `app/guide/water.rs` for the steps, and `app/standing.rs` for the work in the background and the drawing.
+- Everything that is worked out belongs to one surface, its version and its marks. When one changes, the old ponds go at once. The work can be stopped, and only the newest answer counts.
+- Marks and soft ground are files of the job, as in "Clean to bare ground": they go when Geotiffy closes, and belong to no project. Kept results are the saved layer, and in part 5 the confirmed ponds.
+- Sizes are metric or US, as everywhere. All of it works with the keyboard, and has names for those who hear the window.
+
+Measured on the trial (8 million pixels): 4.4 s for all of it, 0.9 s for what a new drain repeats, 3 ms for each amount of rain. The time of the picture is not measured yet. 36 of the 114 ponds lie mostly where the ground was not seen, with 30% of the water.
+
+In steps, each tested and committed: (a) the picture and the pond at a place in the core; (b) the job with the surface, the ponds on the map, the list and the clicks; (c) the two sliders with soft ground; (d) drains and correcting; (e) 3D, saving, the keyboard and a look at
+the real window. Confirming, the report and the guide are part 5.
+
+Open, for the user: (1) whether the job stops to have trees and buildings checked before it shows water; (2) how ponds are listed that nobody saw from above.
 
 **What can go wrong (each gets a test)**
 
