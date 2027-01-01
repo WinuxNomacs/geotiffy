@@ -14,6 +14,7 @@ use crate::flow::{FlowField, Least, NEAR_BUILDING, Pond, Ponds, ROOF, Surroundin
 use crate::ground::{BUILDING_MARK, Cells, Disk, spread};
 use crate::job::OnProgress;
 use crate::new_file::NewFile;
+use crate::pond_checks::PondCheck;
 use crate::raster::{Raster, RasterInfo};
 use crate::relief::metres_of;
 use crate::task::{Task, compute};
@@ -300,10 +301,23 @@ impl StandingWater {
         overwrite: bool,
         on_progress: OnProgress,
     ) -> Result<()> {
+        self.write_checked(result, sources, overwrite, &[], on_progress)
+    }
+
+    /// The same, with what was seen on site at each pond in [`CHECK_COLUMNS`](crate::CHECK_COLUMNS): `checks` has one for each pond,
+    /// in their order, or fewer.
+    pub fn write_checked(
+        &self,
+        result: &Path,
+        sources: &[&Path],
+        overwrite: bool,
+        checks: &[Option<PondCheck>],
+        on_progress: OnProgress,
+    ) -> Result<()> {
         let mut all = vec![self.source.as_path()];
         all.extend_from_slice(sources);
         (self.ponds)
-            .write(&self.field, result, &all, overwrite, on_progress)
+            .write(&self.field, result, &all, overwrite, checks, on_progress)
             .map_err(|error| error.context(format_args!("cannot write {}", result.display())))
     }
 }

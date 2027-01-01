@@ -1,6 +1,8 @@
 //! The water of a survey as a picture: for each of its cells the hollow that it lies in, and its height. The water of any rain is
 //! then told for each cell without the survey, so that it can follow a slider.
 
+use std::collections::HashMap;
+
 use crate::crs::Crs;
 use crate::error::{Error, Result};
 use crate::flow::{Pool, UNSEEN};
@@ -88,6 +90,53 @@ impl RainSurface {
             unseen,
             hollows,
         })
+    }
+}
+
+impl RainSurface {
+    /// The pond that each place lies in once all are full, by its place in the list, and `None` where no water of a pond stands.
+    /// The places are in the coordinates of the survey. `water` and `runoff` are those of this surface.
+    pub fn ponds_at(
+        &self,
+        water: &StandingWater,
+        runoff: &Runoff,
+        places: &[(f64, f64)],
+    ) -> Result<Vec<Option<usize>>> {
+        let bits = |(x, y): (f64, f64)| (x.to_bits(), y.to_bits());
+        // Most are the deepest place of a pond, which takes no reading.
+        let deepest: HashMap<(u64, u64), usize> = (water.ponds().iter().enumerate())
+            .map(|(index, pond)| (bits(pond.deepest), index))
+            .collect();
+        let to_pixels = Affine(water.field.transform()).inverse();
+        let (width, height) = (self.info.width as f64, self.info.height as f64);
+        let mut pools = None;
+        let mut ponds = Vec::with_capacity(places.len());
+        for &place in places {
+            if let Some(&index) = deepest.get(&bits(place)) {
+                ponds.push(Some(index));
+                continue;
+            }
+            let pixel = (to_pixels.as_ref())
+                .map(|to_pixels| to_pixels.apply(place))
+                .filter(|&(x, y)| (0.0..width).contains(&x) && (0.0..height).contains(&y));
+            let Some((x, y)) = pixel else {
+                ponds.push(None);
+                continue;
+            };
+            let part = Window {
+                x: x as usize,
+                y: y as usize,
+                width: 1,
+                height: 1,
+            };
+            let go_on = &mut |_| std::ops::ControlFlow::Continue(());
+            let cell = self.picture(water, runoff, Some(part), 1, go_on)?;
+            let (pools, within) =
+                pools.get_or_insert_with(|| runoff.tree.pools(&runoff.tree.full()));
+            let is_wet = !cell.depths(pools, within)[0].is_nan();
+            ponds.push(is_wet.then(|| cell.ponds[0] as usize - 1));
+        }
+        Ok(ponds)
     }
 }
 

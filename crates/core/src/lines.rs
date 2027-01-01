@@ -72,6 +72,8 @@ pub(crate) enum Field {
     Whole(i32),
     Number(f64),
     Text(&'static str),
+    /// A text of the user.
+    Words(String),
     /// Nothing is known.
     Empty,
 }
@@ -298,10 +300,11 @@ impl LineFile {
             }
             let mut feature = Feature::new(layer.defn())?;
             for (index, field) in fields.iter().enumerate() {
-                match *field {
-                    Field::Whole(value) => feature.set_field_integer(index, value)?,
-                    Field::Number(value) => feature.set_field_double(index, value)?,
+                match field {
+                    Field::Whole(value) => feature.set_field_integer(index, *value)?,
+                    Field::Number(value) => feature.set_field_double(index, *value)?,
                     Field::Text(value) => feature.set_field_string(index, value)?,
+                    Field::Words(value) => feature.set_field_string(index, value)?,
                     Field::Empty => feature.set_field_null(index)?,
                 }
             }
