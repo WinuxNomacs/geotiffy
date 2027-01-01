@@ -348,11 +348,11 @@ fn a_photo_in_the_report_is_only_its_pixels_and_one_that_is_gone_is_said() {
             ..FindingsReport::default()
         })
         .unwrap();
-    let together = report.blocks.iter().filter_map(|block| match block {
+    let mut together = report.blocks.iter().filter_map(|block| match block {
         Block::Together(blocks) => Some(blocks),
         _ => None,
     });
-    let of_second = together.skip(1).next().unwrap();
+    let of_second = together.nth(1).unwrap();
     let [.., Block::Photo(photo), Block::Text(gone)] = &of_second[..] else {
         panic!("{of_second:?}");
     };
