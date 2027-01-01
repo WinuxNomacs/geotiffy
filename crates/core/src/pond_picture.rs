@@ -40,7 +40,7 @@ impl RainSurface {
         most: usize,
         on_progress: OnProgress,
     ) -> Result<PondPicture> {
-        let info = self.surface.info();
+        let info = &self.info;
         let part = part.unwrap_or(Window {
             x: 0,
             y: 0,
@@ -59,7 +59,8 @@ impl RainSurface {
         let rows: Vec<usize> = (0..height)
             .map(|at| part.y + middle(at, part.height))
             .collect();
-        let heights = (&self.surface, self.band);
+        let heights = self.open()?;
+        let heights = (&*heights, self.band);
         let (hollows, heights) =
             (water.field).pick(heights, &runoff.tree, (&columns, &rows), on_progress)?;
         let ponds = (hollows.iter())

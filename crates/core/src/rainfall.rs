@@ -103,7 +103,7 @@ impl RainSurface {
     /// Finds where the water of every place runs to. `water` are the ponds of this surface.
     pub fn runoff(&self, water: &StandingWater, on_progress: OnProgress) -> Result<Runoff> {
         let tree =
-            (water.field).rain_tree(&self.surface, self.band, self.unit, &mut *on_progress)?;
+            (water.field).rain_tree(&*self.open()?, self.band, self.unit, &mut *on_progress)?;
         let ponds = tree.ponds(water.deepest())?;
         let volume = if water.in_metres() { self.unit } else { 1.0 };
         let mut holds = vec![0.0; water.ponds().len() + 1];
@@ -145,10 +145,10 @@ impl RainSurface {
                 &found
             }
         };
-        let soft = marked(&self.surface, marks, &self.cells, &|_| true)?;
+        let soft = marked(&*self.open()?, marks, &self.cells, &|_| true)?;
         let (wide, high) = self.cells.pixels;
         let columns = self.cells.size.0;
-        let (width, height) = (self.surface.info().width, self.surface.info().height);
+        let (width, height) = (self.info.width, self.info.height);
         let around = &self.around;
         let is_soft = |(x, y): (usize, usize)| {
             let (column, row) = (x / wide, y / high);
@@ -236,7 +236,8 @@ impl Runoff {
             .iter()
             .map(|&name| (name, kind_of(name)))
             .collect();
-        let heights = (&surface.surface, surface.band);
+        let heights = surface.open()?;
+        let heights = (&*heights, surface.band);
         (water.field)
             .write_outlines(
                 (result, &all, overwrite),

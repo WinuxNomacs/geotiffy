@@ -538,6 +538,26 @@ fn a_picture_over_tiles_shows_a_pond_whole_and_none_that_is_not_in_the_list() {
 }
 
 #[test]
+fn a_survey_is_not_kept_open_between_questions() {
+    let (_folder, at) = folder();
+    let (file, moved) = (at("basins.tif"), at("moved.tif"));
+    basins(&file, 1.0);
+    let ground = RainSurface::new(&Raster::open(&file).unwrap(), 1, None, &mut go_on).unwrap();
+    let small = SmallPonds::default();
+    let water = ground.standing_water(&[], small, &mut go_on).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    // Windows lets nobody move a file that is open.
+    fs::rename(&file, &moved).unwrap();
+    assert!(ground.standing_water(&[], small, &mut go_on).is_err());
+    fs::rename(&moved, &file).unwrap();
+    assert!(
+        ground
+            .picture(&water, &runoff, None, 100, &mut go_on)
+            .is_ok()
+    );
+}
+
+#[test]
 fn a_drain_in_a_pond_takes_the_rain_that_would_stand_there() {
     let (_folder, at) = folder();
     let file = at("basins.tif");
