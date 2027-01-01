@@ -77,6 +77,7 @@ mod page;
 mod parts;
 mod patches;
 mod pdf;
+mod photos;
 mod picture;
 mod pieces;
 mod pixels;
@@ -244,6 +245,10 @@ pub use overviews::{NewOverviews, TemporaryOverviews};
 pub use package::{Contents, FileRaster};
 pub use page::{DrawIn3d, PrintedItem, PrintedPdf, Printing};
 pub use patches::Patches;
+pub use photos::{
+    LARGEST_PHOTO, LONGEST_PHOTO_PICTURE, PhotoFacts, keep_photo, photo_facts, photo_folder,
+    photo_picture,
+};
 pub use picture::Picture;
 pub use pixels::{Blank, NewRaster, Stored};
 pub use placed::{Area, Drawing, PlacedRaster};

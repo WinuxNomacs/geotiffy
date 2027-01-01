@@ -802,6 +802,7 @@ impl App {
             arranged.ground = said.and_then(|layer| find(&entries, &Read::Layer(layer)));
         }
         arranged.bookmarks = self.bookmarks.clone();
+        arranged.findings = self.findings.file().map(Path::to_owned);
         arranged.decorations = self.decorating.decorations.clone();
         let layers = entries.into_iter().zip(places).zip(shades);
         let layers = layers.map(|((entry, places), shade)| {
@@ -1070,6 +1071,7 @@ impl App {
         self.waiting_scene = None;
         self.waiting_other_scene = None;
         self.waiting_ground = None;
+        self.findings.close();
         self.here.scene = None;
         // A new map starts in one view.
         if let Some(other) = self.second.as_ref().map(|second| second.other.number) {
@@ -1128,6 +1130,10 @@ impl App {
         self.decorating.set(saved.arranged.decorations.clone());
         self.waiting_scene = next.project.scene;
         self.waiting_ground = saved.arranged.ground;
+        if let Some(file) = &saved.arranged.findings {
+            self.findings.open(file);
+            self.panels[super::FINDINGS].is_open = true;
+        }
         self.open_views(&saved.views, saved.view);
         // Empty at first: the layers go into them as they open.
         for group in &saved.arranged.groups {

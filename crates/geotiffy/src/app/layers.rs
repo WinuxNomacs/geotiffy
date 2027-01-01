@@ -107,6 +107,8 @@ pub enum Action {
     OpenFindings,
     /// Puts a finding into the list of the panel "Findings", whose place is in this coordinate system.
     AddFinding(Box<geotiffy_core::Finding>, Option<Crs>),
+    /// Asks for photos, for the panel "Findings": of a visit, to be offered to the findings by their places, or for the chosen finding.
+    AddPhotos(bool),
     /// Moves the map so that a place of it is in sight, as near as it is now.
     GoTo((f64, f64)),
     /// Adds marks that a job has written for the user to correct.

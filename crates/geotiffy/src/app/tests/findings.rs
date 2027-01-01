@@ -432,3 +432,41 @@ fn another_file_of_findings_is_opened_with_what_it_has() {
     assert_eq!(app(&mut window).findings.file(), Some(file.as_path()));
     window.get_by_label("Finding 1: Loose tiles");
 }
+
+#[test]
+fn a_project_comes_back_with_its_file_of_findings_and_says_when_that_is_gone() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    assert_eq!(app(&mut window).current_project().arranged.findings, None);
+    let file = start(&mut window, folder.path());
+    add_at(&mut window, 60.0, 40.0);
+    let project = app(&mut window).current_project();
+    assert_eq!(project.arranged.findings.as_deref(), Some(file.as_path()));
+    let kept = folder.path().join("site.geotiffy");
+    project.save(&kept, false).unwrap();
+    drop(window);
+
+    // The panel is open with it, as it was left.
+    let mut again = open(&[&kept]);
+    wait(&mut again, "the project", is_quiet);
+    again.run_steps(4);
+    assert_eq!(app(&mut again).findings.file(), Some(file.as_path()));
+    again.get_by_label("Finding 1: Finding 1");
+    assert!(!app(&mut again).project_has_changes());
+    // A new map has no findings, and the file stays as it is.
+    let context = again.ctx.clone();
+    app(&mut again).new_map(&context);
+    again.run_steps(4);
+    assert_eq!(app(&mut again).findings.file(), None);
+    assert_eq!(count(&file), 1);
+    drop(again);
+
+    // Gone: said, and not made anew, since the findings may lie elsewhere.
+    std::fs::remove_file(&file).unwrap();
+    let mut gone = open(&[&kept]);
+    wait(&mut gone, "the project", is_quiet);
+    gone.run_steps(4);
+    gone.get_by_label_contains("The file of findings of the project is not there");
+    assert_eq!(app(&mut gone).findings.file(), None);
+    assert!(!file.exists());
+}

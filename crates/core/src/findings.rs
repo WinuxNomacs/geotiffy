@@ -310,6 +310,12 @@ impl Findings {
         Ok(self.all.remove(index))
     }
 
+    /// A finding, counted from 0.
+    pub(crate) fn finding(&self, index: usize) -> Result<&Finding> {
+        self.there_is(index)?;
+        Ok(&self.all[index])
+    }
+
     fn there_is(&self, index: usize) -> Result<()> {
         match index < self.all.len() {
             true => Ok(()),
@@ -734,7 +740,7 @@ fn date(text: &str, what: &str) -> Result<String> {
 }
 
 /// The name of a photo, which lies in the folder of photos and nowhere else: a name from a file could otherwise lead out of it.
-fn plain_name(name: &str) -> Result<String> {
+pub(crate) fn plain_name(name: &str) -> Result<String> {
     let name = name.trim();
     let is_plain = !name.is_empty()
         && name.chars().count() <= 255

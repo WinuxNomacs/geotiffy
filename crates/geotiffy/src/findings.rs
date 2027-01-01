@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use clap::Args;
 use geotiffy_core::{
     Crs, Finding, FindingState, Findings, LimitIs, MeasuredBy, SurveyFacts, convert_points,
+    photo_facts, photo_folder,
 };
 use serde_json::{Value, json};
 
@@ -28,8 +29,8 @@ pub struct Arguments {
     /// For --new: take its place when the file is there already
     #[arg(long, requires = "new")]
     overwrite: bool,
-    /// Add a finding, at --at and with --title
-    #[arg(long, requires_all = ["at", "title"], conflicts_with_all = ["change", "remove"])]
+    /// Add a finding, at --at or --at-photo and with --title
+    #[arg(long, requires = "title", conflicts_with_all = ["change", "remove"])]
     add: bool,
     /// Change a finding, by its number in the list: what is given takes the place of what it has
     #[arg(long, value_name = "NUMBER", conflicts_with = "remove")]
@@ -43,6 +44,17 @@ pub struct Arguments {
     /// The EPSG code of the coordinate system that --at is given in, if it is another than that of the file
     #[arg(long, value_name = "EPSG", value_parser = epsg, requires = "at")]
     at_crs: Option<u32>,
+    /// Where the finding is, as a photo that says where it was taken. The finding gets the photo, as with --photo, and
+    /// with --add the day of the photo unless --found says another
+    #[arg(long, value_name = "PHOTO", conflicts_with = "at")]
+    at_photo: Option<PathBuf>,
+    /// A photo of the finding, a JPEG or PNG picture: it is copied into the folder beside the file, and the original
+    /// stays as it is. Can be given several times
+    #[arg(long, value_name = "PHOTO")]
+    photo: Vec<PathBuf>,
+    /// Take a photo from the finding, by its name in the list. Its copy stays in the folder. Can be given several times
+    #[arg(long, value_name = "NAME", requires = "change")]
+    remove_photo: Vec<String>,
     #[arg(long, value_name = "TEXT")]
     title: Option<String>,
     /// What kind of thing it is, such as water or thermal, in your own words
@@ -159,6 +171,8 @@ impl Arguments {
     /// Whether anything is given that a finding has.
     fn has_fields(&self) -> bool {
         self.at.is_some()
+            || self.at_photo.is_some()
+            || !self.photo.is_empty()
             || self.title.is_some()
             || self.kind.is_some()
             || self.level.is_some()
@@ -272,9 +286,34 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         }
         (at, _) => at,
     };
+    let mut taken = None;
+    let place = match &arguments.at_photo {
+        Some(photo) => {
+            let facts = photo_facts(photo)?;
+            let Some(at) = facts.place else {
+                return Err(format!("{} does not say where it was taken", photo.display()).into());
+            };
+            taken = facts.taken.split(' ').next().map(str::to_owned);
+            let converted = match findings.crs() {
+                Some(own) => convert_points(&Crs::from_epsg(4326)?, own, &[at])?[0],
+                None => Some(at),
+            };
+            Some(converted.ok_or("the photo has no place in the coordinate system of the file")?)
+        }
+        None => place,
+    };
+    if arguments.add && place.is_none() {
+        wrong("--add needs the place of the finding: --at, or --at-photo");
+    }
     let mut done = None;
+    let mut changed = None;
     if arguments.add {
-        let number = findings.add(arguments.over(Finding::default(), place))?;
+        let mut new = arguments.over(Finding::default(), place);
+        if arguments.found.is_none() {
+            new.found = taken.filter(|day| !day.is_empty()).unwrap_or_default();
+        }
+        let number = findings.add(new)?;
+        changed = Some(number);
         done = Some(format!("Added finding {}", number + 1));
     }
     if let Some(number) = arguments.change {
@@ -282,7 +321,16 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         // The engine says how many there are.
         let had = findings.all().get(index).cloned().unwrap_or_default();
         findings.change(index, arguments.over(had, place))?;
+        changed = Some(index);
         done = Some(format!("Changed finding {number}"));
+    }
+    if let Some(index) = changed {
+        for name in &arguments.remove_photo {
+            findings.remove_photo(index, name)?;
+        }
+        for photo in arguments.at_photo.iter().chain(&arguments.photo) {
+            findings.add_photo(index, &arguments.file, photo)?;
+        }
     }
     if let Some(number) = arguments.remove {
         let index = number.checked_sub(1).ok_or("findings are counted from 1")?;
@@ -418,13 +466,21 @@ fn as_text(arguments: &Arguments, findings: &Findings) -> String {
         line("Who", &finding.who);
         line("Found", &finding.found);
         line("Note", &finding.note);
-        line("Photos", &finding.photos.join(", "));
+        let folder = photo_folder(&arguments.file);
+        let photos: Vec<String> = (finding.photos.iter())
+            .map(|name| match folder.join(name).is_file() {
+                true => name.clone(),
+                false => format!("{name} (gone)"),
+            })
+            .collect();
+        line("Photos", &photos.join(", "));
     }
     text
 }
 
 /// The names are documented in docs/command-line.md.
 fn as_json(arguments: &Arguments, findings: &Findings) -> Value {
+    let folder = photo_folder(&arguments.file);
     let all = findings.all().iter().enumerate().map(|(index, finding)| {
         json!({
             "number": index + 1,
@@ -447,6 +503,9 @@ fn as_json(arguments: &Arguments, findings: &Findings) -> Value {
             "note": finding.note,
             "new_page": finding.new_page,
             "photos": finding.photos,
+            "photos_gone": (finding.photos.iter())
+                .filter(|name| !folder.join(name).is_file())
+                .collect::<Vec<_>>(),
         })
     });
     let survey = findings.survey();
@@ -460,6 +519,7 @@ fn as_json(arguments: &Arguments, findings: &Findings) -> Value {
             "conditions": survey.conditions,
         },
         "not_kept": findings.not_kept(),
+        "photo_folder": folder,
         "findings": all.collect::<Vec<Value>>(),
     })
 }

@@ -2,7 +2,9 @@
 
 import dataclasses
 import json
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 import geotiffy
@@ -126,3 +128,45 @@ def test_a_file_typed_elsewhere_names_the_columns_that_are_not_kept(tmp_path):
     assert findings.not_kept == ()
     with pytest.raises(geotiffy.Error, match="it has no layer findings"):
         geotiffy.Findings.open(tmp_path / "typed.geojson")
+
+
+def test_a_photo_says_where_it_was_taken_and_is_copied_beside_the_findings(tmp_path):
+    from conftest import write_photo
+
+    (tmp_path / "phone").mkdir()
+    photo = tmp_path / "phone" / "IMG_1.jpg"
+    # On the equator at the middle of UTM zone 31, looking south-east.
+    write_photo(photo, place=(3.0, 0.0), direction=135, taken="2026:08:26 10:11:12")
+    said = geotiffy.read_photo(photo)
+    assert said.place == pytest.approx((3.0, 0.0), abs=1e-7)
+    assert (said.direction, said.taken, said.size, said.orientation) == (135.0, "2026-08-26 10:11:12", (32, 24), 1)
+    assert (said.height, said.camera) == (None, "")
+    bare = tmp_path / "bare.jpg"
+    write_photo(bare)
+    assert (geotiffy.read_photo(bare).place, geotiffy.read_photo(bare).direction) == (None, None)
+
+    file = tmp_path / "site.gpkg"
+    findings = geotiffy.Findings(crs=32631)
+    assert findings.nearest(*said.place) is None
+    findings.findings += [geotiffy.Finding(500000, 40, "Far"), geotiffy.Finding(500000, 10, "Near")]
+    near, metres = findings.nearest(*said.place)
+    # A metre of the map is 0.9996 of one on the ground there.
+    assert (near.title, metres) == ("Near", pytest.approx(10, abs=0.1))
+    original = photo.read_bytes()
+    near.photos.append(geotiffy.Findings.keep_photo(file, photo))
+    # Twice is one copy.
+    assert geotiffy.Findings.keep_photo(file, photo) == "IMG_1.jpg"
+    findings.save(file)
+    folder = Path(geotiffy.Findings.photo_folder(file))
+    assert folder == tmp_path / "site-photos"
+    assert [it.name for it in folder.iterdir()] == ["IMG_1.jpg"]
+    assert (folder / "IMG_1.jpg").read_bytes() == original == photo.read_bytes()
+    assert geotiffy.Findings.open(file).findings[1].photos == ["IMG_1.jpg"]
+
+    geotiffy.write(tmp_path / "map.tif", np.zeros((4, 4), "float32"), crs=32631, bounds=(0, 0, 4, 4))
+    with pytest.raises(geotiffy.Error, match="photos are JPEG or PNG pictures"):
+        geotiffy.Findings.keep_photo(file, tmp_path / "map.tif")
+    assert [it.name for it in folder.iterdir()] == ["IMG_1.jpg"]
+    (tmp_path / "phone.heic").write_bytes(b"ftypheic")
+    with pytest.raises(geotiffy.Error, match="is a HEIC picture, which Geotiffy does not read"):
+        geotiffy.read_photo(tmp_path / "phone.heic")

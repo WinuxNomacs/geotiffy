@@ -532,6 +532,20 @@ def test_a_project_keeps_the_3d_view_of_the_window_with_the_layer_of_its_heights
     assert "scene" not in kept and kept["geotiffy_project"] == 2
 
 
+def test_a_project_keeps_its_file_of_findings(hills, tmp_path):
+    file = tmp_path / "site.geotiffy"
+    geotiffy.Project([geotiffy.Layer(hills)]).save(file)
+    assert "findings" not in json.loads(file.read_text("utf-8"))
+    assert geotiffy.open_project(file).findings is None
+    findings = tmp_path / "found" / "site.gpkg"
+    project = geotiffy.Project([geotiffy.Layer(hills)], findings=findings)
+    project.save(file, overwrite=True)
+    document = json.loads(file.read_text("utf-8"))
+    # Named from the folder of the project, so that both move together. Programs before it read 12 at most.
+    assert (document["findings"], document["geotiffy_project"]) == ("found/site.gpkg", 13)
+    assert os.path.normpath(geotiffy.open_project(file).findings) == str(findings)
+
+
 def test_a_project_keeps_the_ground_that_was_said_in_the_window(hills, island, tmp_path):
     file = tmp_path / "site.geotiffy"
     geotiffy.Project([geotiffy.Layer(island), geotiffy.Layer(hills)]).save(file)

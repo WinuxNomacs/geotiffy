@@ -551,6 +551,7 @@ class Project:
         bookmarks: Mapping[str, Bookmark] | None = None,
         decorations: Decorations | None = None,
         layouts: Mapping[str, Layout] | None = None,
+        findings: str | os.PathLike[str] | None = None,
     ) -> None:
         """
         layers: from the top down, and groups of them. `layers` is then the list of all layers, also those in groups, and
@@ -564,6 +565,8 @@ class Project:
         bookmarks: places by their names, as `bookmarks` keeps them.
         decorations: what is drawn over the map, as `decorations` keeps it.
         layouts: pages to print by their names, as `layouts` keeps them.
+        findings: the file of the findings of the site, as `findings` keeps it: the one that the panel "Findings" of the
+            window shows with the project, and that `geotiffy.Findings.open` reads.
         """
         self.layers: list[Layer] = []
         self.groups: list[Group] = []
@@ -577,6 +580,7 @@ class Project:
         self.bookmarks: dict[str, Bookmark] = dict(bookmarks or {})
         self.decorations: Decorations = Decorations() if decorations is None else decorations
         self.layouts: dict[str, Layout] = dict(layouts or {})
+        self.findings: str | os.PathLike[str] | None = findings
         # The file it was read from or last written to, whose name a text of a layout can show.
         self._file: str | None = None
         self._crs = None if crs is None else to_crs(crs)
@@ -776,6 +780,7 @@ class Project:
             "layers": [layer._given(layers) for layer in layers],
             "scene": scene,
             "ground": ground,
+            "findings": None if self.findings is None else os.path.abspath(os.fspath(self.findings)),
             "groups": [(str(group.name), bool(group.visible), not group.folded) for group in groups],
             "rows": rows,
             "themes": [to_theme(name, theme, layers, groups) for name, theme in self.themes.items()],
@@ -956,6 +961,7 @@ def open_project(path: Path, *, other_computers: bool = False) -> Project:
             layer._shade_band = about["shade"]["band"]
     if loaded["ground"] is not None:
         project._ground = project.layers[loaded["ground"]]
+    project.findings = loaded["findings"]
     if loaded["scene"] is not None:
         heights, camera, exaggeration, light = loaded["scene"]
         project._scene = (project.layers[heights], camera, exaggeration, light)

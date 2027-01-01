@@ -100,7 +100,10 @@ After a change to the panel "Findings", `findings.ps1` with the same site (`-Fil
 findings in `findings.gpkg`, adds two with clicks on the map, says that the second is a "Safety hazard" with a measurement beyond its limit (`findings-two.png`: two
 numbered marks, the second red with a ring, and its fields below the list), chooses the first by its mark (`findings-first.png`), and takes a pond as the third
 (`findings-pond.png`: "Standing water" in the list, and its mark at the pond). Expect "findings.gpkg exists: True", "fails: True", "first chosen by its mark: True",
-the three findings listed by the command at the end, and "exit code 0x0".
+the three findings listed by the command at the end, and "exit code 0x0". With `-Photos` and the folder that `make_photos.py` wrote (run as `make_sample.py` is,
+with the folder as its argument), it then takes two photos of a visit by their places: `findings-offer.png` has both, "crack.jpg" offered to finding 3, the pond in the middle, at 3 m and
+"gate.jpg" as a new finding, with a mark and a wedge on the map for each; `findings-photos.png` has "Added 2 photos, 1 of them as new findings." and finding 4, "gate",
+with its small picture; `findings-large.png` shows that photo large. Expect "copies: crack.jpg, gate.jpg".
 
 After a change to the job "Find standing water", `ponds.ps1` with the site of `make_ponds.py` (run as `make_sample.py` is, `-File` the site): it finds the ponds
 (`ponds-full.png`: a hollow in the middle, a small one to the south-west, and the roof of the building in blue, with a list that fits the panel), lets
