@@ -38,13 +38,18 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **A file of findings:** `geotiffy findings site.gpkg` keeps what was found on a site in one GeoPackage, a layer of points that every program for maps opens: each
   finding with its place, how serious it is, what is to be done about it, who does it, and a measurement against a limit that you name. The levels are your own words
   (`--levels`), and a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". `--add`, `--change` and `--remove` change it, and `--json` lists it for scripts.
-  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. Photos and the report follow.
+  In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same. The report follows.
 - **The panel "Findings"** (menu "View") keeps such a file in the window, and writes it with every change. "Add a finding" and a click on the map put one there,
   as a numbered mark whose colour says how serious it is: grey once it is fixed, green once it was checked again. A click on a mark or on its row shows the finding,
   to say what to do about it and who does it, and to type a measurement and its limit, which then says whether it passes. "Levels" takes your own words for how serious,
   and "The survey" its date, equipment and conditions. In the job "Find standing water", "Add to findings" puts the chosen pond into the list, with its depth, measured
   on site where it was, its note, and that it is a place for ice when it is on a path. A project keeps its file of findings (`project.findings` in Python),
   and comes back with it. Earlier versions of Geotiffy refuse a project that has one.
+- **Photos of findings:** "Add photos" under a finding copies JPEG or PNG pictures into a folder beside the file of findings, and leaves the originals as they are. The finding
+  shows them small, and one large on a click. "Add photos by their place" takes the photos of a visit and offers each to the finding nearest to where it was taken, or
+  makes a new finding there, after you have seen where each goes. Where the photos of the chosen finding were taken is on the map, with where the camera looked.
+  On the command line, `geotiffy findings --photo`, `--remove-photo` and `--at-photo`, which puts a finding where a photo was taken. In Python, `geotiffy.read_photo`,
+  `Findings.keep_photo` and `findings.nearest`. HEIC pictures are not read: save them as JPEG first.
 
 ## 0.2.0 - 2026-12-31
 

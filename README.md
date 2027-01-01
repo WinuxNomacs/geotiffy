@@ -292,6 +292,12 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   at a place is yours to say.
 - "Levels" holds the words for how serious, which are your own: a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". "The survey"
   keeps its date, the equipment and the conditions with the findings.
+- "Add photos" under a finding takes JPEG or PNG pictures of it. Each is copied into a folder beside the file of findings (`site-photos` for `site.gpkg`), and
+  the original stays as it is. The finding shows them small, a click shows one large, and "Take away" takes one from the finding. Where a photo was taken is
+  on the map while its finding is chosen, with where the camera looked, when the photo says so. A phone that saves HEIC has to be set to JPEG ("Most Compatible" on an iPhone).
+- "Add photos by their place" takes the photos of a visit: each is offered to the finding nearest to where it was taken, when that is within 15 m, and makes a new
+  finding at its place otherwise. A photo that says no place is offered to the chosen finding. Nothing is added before you have seen the list, where each photo
+  can go elsewhere or be left out. `geotiffy findings --photo` and `--at-photo`, and `read_photo` in Python, do the same in scripts.
 - In the job "Find standing water", "Add to findings" under "On site" puts the chosen pond into the list, with its depth, its note, and that it is
   a place for ice when it is on a path.
 

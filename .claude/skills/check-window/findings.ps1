@@ -1,7 +1,7 @@
 # The panel "Findings" on the site of make_ponds.py: opens the panel, keeps the findings in a new file, adds two with clicks on the map,
 # says how serious the second is and gives it a measurement beyond its limit, chooses the first by its mark, and takes a pond of the job
-# "Find standing water" as a third. Captures each step, and lists the file with the command at the end. Run from the repository root.
-param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [int]$Wait=60)
+# "Find standing water" as a third. With -Photos, the folder of make_photos.py, it adds the two photos of a visit by their places. Captures each step, and lists the file with the command at the end. Run from the repository root.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [string]$Photos, [int]$Wait=60)
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 function Is-Shown($n){ $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); $null -ne $w.FindFirst($T::Descendants,$shown) }
 function Wait-For($n){ $since=Get-Date
@@ -25,5 +25,13 @@ try {
   Press 'Jobs'; Press 'Find standing water'; Start-Sleep 1; Press 'Find the ponds'; Wait-For 'Every low spot full'; Start-Sleep 2
   Press 'Pond 2'; Start-Sleep 1; ClickOn (Find 'Confirmed'); Start-Sleep 1; Press 'On a path'; Start-Sleep 1
   Press 'Add to findings'; Wait-For 'Finding 3: Standing water'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-pond.png")
+  # Photos of a visit, when make_photos.py has written them: one near the first finding, and one far from all.
+  if($Photos){ $crack=Join-Path (Resolve-Path $Photos) 'crack.jpg'; $gate=Join-Path (Resolve-Path $Photos) 'gate.jpg'
+    Press 'Add photos by their place'; Start-Sleep -Seconds 2
+    if(-not [Shot]::SaveAs('Add photos', "`"$crack`" `"$gate`"")){ throw 'no dialog to choose the photos with' }
+    Wait-For '2 photos'; Start-Sleep 1; [Shot]::Save($h,"$Out\findings-offer.png")
+    Press 'Add them'; Wait-For 'Added 2 photos, 1 of them as new findings.'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-photos.png")
+    "copies: $((Get-ChildItem "$Out\findings-photos" | ForEach-Object Name) -join ', ')"
+    Press 'Photo gate.jpg'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-large.png") }
 } catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
 & (Join-Path $PWD 'target\release\geotiffy.exe') findings "$Out\findings.gpkg"

@@ -2197,7 +2197,14 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 3. **In work on the branch `findings-3` (2027-01-01).** Built: a project keeps its file of findings (`findings` in the project file, version 13 only with one; `Arranged::findings` in
    `crates/core/src/project.rs`, a test in `tests/projects.rs`; `project.findings` in Python; the window opens the panel with it, and says when the file is gone instead of making it anew:
    a test in `app/tests/findings.rs`). Checked (2027-01-01): GDAL as we build it gives the EXIF of a JPEG (place, height, direction, time and camera), so no new library is needed for it.
-   Next: photos. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
+   Photos, built: the engine (`crates/core/src/photos.rs`, tests in `tests/photos.rs`): `photo_facts` (place, height, direction, time, camera and orientation from GDAL's EXIF, a drone's direction from
+   its XMP; JPEG and PNG only, HEIC refused with what to do), `keep_photo` (a copy in `site-photos` beside `site.gpkg`; the same picture twice is one copy, another picture of the same name gets `-2`),
+   `photo_picture` (reduced and upright), `Findings::add_photo`, `remove_photo` and `nearest`. The command (`--photo`, `--remove-photo`, `--at-photo`; the list says "(gone)", the JSON `photos_gone` and
+   `photo_folder`). Python (`read_photo`, `Photo`, `Findings.keep_photo`, `Findings.photo_folder`, `findings.nearest`, an example in the guide that its test runs). The window
+   (`app/findings/photos.rs`, tests in `app/tests/finding_photos.rs`): "Add photos" under a finding, small pictures, one large on a click, "Take away" (the copy stays), "Add photos by their place"
+   (each offered to the nearest finding within 15 m, else a new finding at its place, and one without a place to the chosen finding; nothing is added before "Add them"), and marks on the map with
+   the direction of the camera. Decided while building, not asked: 15 m for "near", 500 photos at most at once, 512 MB at most for one.
+   Not built here, and for the later parts: photos in the report and the pack lose their hidden place (parts 4 and 5); drawing and blurring (part 6).
 4. The report with its pages, and the CSV.
 5. "Pack to share".
 6. Drawing on photos and blurring by hand.
