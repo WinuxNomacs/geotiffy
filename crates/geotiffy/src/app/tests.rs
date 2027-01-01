@@ -28,6 +28,7 @@ mod editing;
 mod every_stop;
 mod exporting;
 mod file_layers;
+mod finding_photos;
 mod findings;
 mod ground;
 mod groups;
@@ -135,6 +136,8 @@ fn is_quiet(app: &App) -> bool {
         && app.picturing.is_none()
         && app.finding.is_none()
         && app.asking_findings.is_none()
+        && !app.findings.is_busy_with_photos()
+        && app.findings.has_read_photos()
         && app.to_find.is_empty()
         && !app.styling.histograms.is_counting()
         && !app.styling.limits.is_measuring()

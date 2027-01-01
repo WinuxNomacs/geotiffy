@@ -1303,6 +1303,7 @@ impl App {
         self.receive_feature_edits(context);
         self.receive_styles(context);
         self.receive_findings();
+        self.findings.receive_photos(context);
         self.receive_ranges(context);
         self.receive_made(context);
         self.receive_projects(context);
@@ -1966,6 +1967,16 @@ impl App {
                         open_dialog::ask_where_to_save(dialog, "Keep the findings in", &folders)
                     }
                 });
+            }
+            Action::AddPhotos(by_place) => {
+                let mut dialog =
+                    rfd::FileDialog::new().add_filter("Photos", &["jpg", "jpeg", "png"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                let ask = move || open_dialog::ask(dialog, "Add photos", &folders);
+                self.findings.ask_for_photos(context, by_place, ask);
             }
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::AboutFile(layer) => self.open_about_file(layer),

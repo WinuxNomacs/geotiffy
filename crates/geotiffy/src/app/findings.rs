@@ -15,6 +15,8 @@ use super::layers::{Action, note, warning};
 use super::panels::{name, name_field};
 use super::view::Placing;
 
+mod photos;
+
 /// A click this near to a mark, in points of the window, chooses its finding.
 const REACH: f32 = 11.0;
 
@@ -67,6 +69,7 @@ pub struct Listing {
     version: u64,
     /// Where the findings are on the map, for this coordinate system of it and this version.
     on_map: Option<OnMap>,
+    photos: photos::Photos,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -133,7 +136,7 @@ impl Listing {
 
     /// Whether the next click on the map is for it.
     pub fn takes_click(&self) -> bool {
-        self.placing.is_some() && self.kept.is_some()
+        self.placing.is_some() && self.kept.is_some() && !self.photos.is_busy()
     }
 
     /// Chooses the finding whose mark was clicked. A question about deleting another one is over with it.
@@ -142,6 +145,18 @@ impl Listing {
             self.deleting = false;
         }
         self.chosen = Some(index);
+    }
+
+    /// Whether photos are asked for or copied.
+    #[cfg(test)]
+    pub fn is_busy_with_photos(&self) -> bool {
+        self.photos.is_busy()
+    }
+
+    /// Whether every picture of a photo that was asked for is read.
+    #[cfg(test)]
+    pub fn has_read_photos(&self) -> bool {
+        self.photos.is_read()
     }
 
     pub fn stop_placing(&mut self) {
@@ -382,6 +397,7 @@ impl Listing {
         if let Some(chosen) = chosen.filter(|chosen| *chosen < places.len()) {
             draw(chosen);
         }
+        self.draw_photos(painter, window, placing, map);
     }
 
     /// The panel. `map` is the coordinate system of the map, and `has_map` whether there is anything on it to click on.
@@ -394,6 +410,10 @@ impl Listing {
     ) {
         if let Some(problem) = &self.problem {
             warning(ui, problem);
+        }
+        if self.photos.is_busy() {
+            // The copies are for the findings as they are now.
+            ui.disable();
         }
         let Some(kept) = &self.kept else {
             self.placing = None;
@@ -463,6 +483,7 @@ impl Listing {
         if self.placing == Some(Placed::New) {
             note(ui, "Click the place on the map. Esc gives up.");
         }
+        self.show_photo_tools(ui, actions);
         if let Some(index) = self.chosen {
             ui.separator();
             self.show_chosen(ui, index, map, actions);
@@ -702,6 +723,7 @@ impl Listing {
                 Err(error) => self.problem = Some(format!("Not taken yet: {error}.")),
             }
         }
+        self.show_photos(ui, index, actions);
         ui.horizontal_wrapped(|ui| {
             let is_moving = self.placing == Some(Placed::Chosen);
             let moved = ui
