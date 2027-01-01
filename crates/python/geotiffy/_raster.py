@@ -69,8 +69,8 @@ from ._results import (
     Pond,
     PondAfterRain,
     Ponds,
-    Rain,
     Profile,
+    Rain,
     RouteClearance,
     Sample,
     SampleSummary,
@@ -1432,12 +1432,12 @@ class Raster:
         drains: places where water leaves, in the coordinates of the file or in those of `crs`. Each counts for the lowest place
             within 30 cm.
         least_depth, least_area: smaller ones are only counted, in metres and square metres.
-        rain: how much falls, in millimetres, all of it at once. Each pond says what stands in it then, and the file gets a polygon
-            around each body of water in place of the full ponds.
+        rain: how much falls, in millimetres, all of it at once. Each pond says what stands in it then, and the file gets a
+            polygon around each body of water in place of the full ponds.
         soaks: how much of the rain on soft ground soaks in, in percent. It is your own estimate, which depends on the soil and on
             how wet it is. Where the ground is soft is said by one of the next two.
-        picture: a picture in colour, such as the orthophoto of the survey: soft ground is where it is green, as `Raster.soft_ground`
-            finds it. Roofs are never soft.
+        picture: a picture in colour, such as the orthophoto of the survey: soft ground is where it is green, as
+            `Raster.soft_ground` finds it. Roofs are never soft.
         soft: a raster that has data other than 0 where the ground is soft, such as a corrected one of `Raster.soft_ground`.
         """
         if path is None and overwrite:

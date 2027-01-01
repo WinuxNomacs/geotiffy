@@ -579,7 +579,7 @@ def test_ponds_are_found_with_what_holds_them_and_a_drain_empties_one(tmp_path):
 
 
 def test_rain_fills_ponds_in_part_and_soaks_into_what_is_green(tmp_path):
-    """Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide. Its southern half is a lawn."""
+    """Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide, half of it lawn."""
     ground = np.tile(np.arange(300, dtype="float32") * 0.001, (160, 1))
     ground[60:100, 40:80] = 0.04 - 0.3
     place = {"crs": 32631, "bounds": (WEST, NORTH - 16, WEST + 30, NORTH)}

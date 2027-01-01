@@ -78,6 +78,7 @@ __all__ = [
     "sections",
     "select_by_location",
     "sieve",
+    "soft_ground",
     "stats",
     "suggested_radius",
     "terrain",
@@ -88,7 +89,6 @@ __all__ = [
     "volumes",
     "water",
     "zones",
-    "soft_ground",
 ]
 
 _Window = tuple[int, int, int, int]
@@ -519,9 +519,7 @@ def not_ground(
     options: _Options,
     progress: _Progress | None,
 ) -> str | None: ...
-def soft_ground(
-    raster: Raster, result: str, green: float, overwrite: bool, progress: _Progress | None
-) -> None: ...
+def soft_ground(raster: Raster, result: str, green: float, overwrite: bool, progress: _Progress | None) -> None: ...
 def bare_ground(
     raster: Raster,
     result: str,
