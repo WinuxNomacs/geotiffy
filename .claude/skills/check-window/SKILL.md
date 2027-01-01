@@ -99,8 +99,10 @@ ring with how far it has come, unless the file is so small that it was done by t
 After a change to the job "Find standing water", `ponds.ps1` with the site of `make_ponds.py` (run as `make_sample.py` is, `-File` the site): it finds the ponds
 (`ponds-full.png`: a hollow in the middle, a small one to the south-west, and the roof of the building in blue, with a list that fits the panel), lets
 less rain fall (`ponds-rain.png`: the roof's water only along its west side, and "Fell", "Stands here" and "Ran off"), shows a pond (`ponds-one.png`), sets a drain
-in the middle hollow, whose water goes (`ponds-drain.png`), shows the building in orange (`ponds-kinds.png`), the water in 3D (`ponds-3d.png`) and the saved
-outlines (`ponds-saved.png`). Expect "groups: ground True, roof True", "drain taken away: True", "ponds.gpkg exists: True" and "exit code 0x0".
+in the middle hollow, whose water goes (`ponds-drain.png`), shows the building in orange (`ponds-kinds.png`), the water in 3D (`ponds-3d.png`), says what was
+seen on site (`ponds-seen.png`: the hollow in the middle with a white outline and a yellow triangle, the small one faded, "On site" below the list), shows the saved
+outlines (`ponds-saved.png`) and the step "The report" (`ponds-report.png`), and saves the report: open `ponds-report.html` in a browser, or read its map.
+Expect "groups: ground True, roof True", "drain taken away: True", "seen: confirmed True", "ponds.gpkg exists: True", "report exists: True" and "exit code 0x0".
 After a change to the ground of the map, `ground.ps1` takes a project of a photo over its surface model, made with the Python of `crates/python/.venv`:
 `geotiffy.Project([geotiffy.Layer(photo, name="photo"), geotiffy.Layer(surface, name="surface")]).save(f"{out}/site.geotiffy")`, run with `-File`, `-Photo photo
 -Surface surface`, and `-X` and `-Y` in the middle of it. Expect the photo with the shape of the ground (`ground-3d.png`: "Heights from:" shows "surface"), the same with the
