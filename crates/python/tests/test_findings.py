@@ -170,3 +170,59 @@ def test_a_photo_says_where_it_was_taken_and_is_copied_beside_the_findings(tmp_p
     (tmp_path / "phone.heic").write_bytes(b"ftypheic")
     with pytest.raises(geotiffy.Error, match="is a HEIC picture, which Geotiffy does not read"):
         geotiffy.read_photo(tmp_path / "phone.heic")
+
+
+def test_findings_are_written_as_a_report_to_print_and_as_a_table_for_a_spreadsheet(tmp_path):
+    from conftest import write_photo
+
+    file = tmp_path / "site.gpkg"
+    (tmp_path / "phone").mkdir()
+    write_photo(tmp_path / "phone" / "IMG_1.jpg")
+    findings = geotiffy.Findings(crs=32631)
+    findings.findings += [
+        geotiffy.Finding(
+            500010,
+            20,
+            "A crack",
+            level="Urgent",
+            photos=[geotiffy.Findings.keep_photo(file, tmp_path / "phone" / "IMG_1.jpg")],
+        ),
+        geotiffy.Finding(500020, 30, "=SUM(A1)", note="a, b"),
+        geotiffy.Finding(500030, 40, "A loose tile"),
+    ]
+    findings.save(file)
+    geotiffy.write(tmp_path / "hills.tif", np.ones((8, 8), "float32"), crs=32631, bounds=(500000, 0, 500040, 40))
+
+    def report(name, **how):
+        findings.save_report(tmp_path / name, **how)
+        return (tmp_path / name).read_text("utf-8")
+
+    fit = report("fit.html", file=file, title="The yard")
+    assert "<title>The yard</title>" in fit and "3 findings: 3 open" in fit
+    # The photo is in the page itself, and a page break only before the first finding.
+    assert fit.count("data:image/jpeg;base64,") == 1 and fit.count("new-page") - fit.count(".new-page") == 1
+    one = report("one.html", file=file, per_page=1)
+    assert one.count("new-page") - one.count(".new-page") == 3
+    two = report("two.html", file=file, per_page=2)
+    assert two.count("new-page") - two.count(".new-page") == 2
+    # Without the file of findings a photo is only named, and a raster lies under the map.
+    bare = report("bare.html")
+    assert "Photo: IMG_1.jpg" in bare and "data:image/jpeg" not in bare
+    under = report("under.html", under=geotiffy.open(tmp_path / "hills.tif"))
+    assert under != bare and report("path.html", under=tmp_path / "hills.tif") == under
+
+    findings.save_csv(tmp_path / "list.csv")
+    rows = (tmp_path / "list.csv").read_bytes().decode("utf-8-sig").split("\r\n")
+    assert rows[0].startswith("number,title,kind,level,state,") and len(rows) == 5
+    assert rows[1].startswith("1,A crack,,Urgent,open,") and rows[1].endswith(",IMG_1.jpg")
+    assert rows[2].startswith("2,'=SUM(A1),") and ',"a, b",' in rows[2]
+
+    with pytest.raises(geotiffy.Error, match='page holds, "3" is none of 1, 2 and "fit"'):
+        findings.save_report(tmp_path / "three.html", per_page=3)
+    with pytest.raises(geotiffy.Error, match=r"its name must end in \.html"):
+        findings.save_report(tmp_path / "report.pdf")
+    with pytest.raises(geotiffy.Error, match=r"its name must end in \.csv"):
+        findings.save_csv(tmp_path / "list.txt")
+    with pytest.raises(geotiffy.Error, match="exists"):
+        findings.save_csv(tmp_path / "list.csv")
+    findings.save_csv(tmp_path / "list.csv", overwrite=True)

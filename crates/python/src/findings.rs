@@ -1,9 +1,10 @@
 //! Findings: what was found on a site, read from their file and written to it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
-    Finding, FindingState, Findings, LimitIs, MeasuredBy, PhotoFacts, SurveyFacts,
+    Finding, FindingState, Findings, FindingsReport, LimitIs, MeasuredBy, PerPage, PhotoFacts,
+    Raster, SurveyFacts,
 };
 use pyo3::prelude::*;
 
@@ -136,6 +137,20 @@ pub fn write_findings(
     all: Vec<Told>,
     overwrite: bool,
 ) -> PyResult<ToldFindings> {
+    let findings = built(py, crs, levels, survey, all)?;
+    py.detach(|| findings.save(&file, overwrite))
+        .map_err(failed)?;
+    read_findings(py, file)
+}
+
+/// Findings as the engine holds them, which says what it cannot hold.
+fn built(
+    py: Python,
+    crs: Option<String>,
+    levels: Vec<String>,
+    survey: ToldSurvey,
+    all: Vec<Told>,
+) -> PyResult<Findings> {
     let mut findings = Findings::new(read(crs)?);
     findings.set_levels(&levels).map_err(failed)?;
     let (surveyed, equipment, conditions) = survey;
@@ -151,9 +166,60 @@ pub fn write_findings(
             Error::new_err(format!("finding {}: {}", index + 1, error.value(py)))
         })?;
     }
-    py.detach(|| findings.save(&file, overwrite))
-        .map_err(failed)?;
-    read_findings(py, file)
+    Ok(findings)
+}
+
+/// The findings themselves: their coordinate system, levels, survey and all of them.
+type Whole = (Option<String>, Vec<String>, ToldSurvey, Vec<Told>);
+
+/// Writes the report of findings as a page for a browser. `file` is their file, beside which the photos are, `under` a raster for
+/// the map, and `per_page` how many a printed page holds: "1", "2" or "fit".
+#[pyfunction]
+#[expect(clippy::too_many_arguments)]
+pub fn write_findings_report(
+    py: Python,
+    whole: Whole,
+    result: PathBuf,
+    file: Option<PathBuf>,
+    under: Option<PathBuf>,
+    per_page: &str,
+    title: &str,
+    overwrite: bool,
+) -> PyResult<()> {
+    let (crs, levels, survey, all) = whole;
+    let findings = built(py, crs, levels, survey, all)?;
+    let per_page = one_of(
+        per_page,
+        PerPage::named,
+        "how many findings a page holds,",
+        "1, 2 and \"fit\"",
+    )?;
+    py.detach(|| {
+        let raster = under.as_ref().map(Raster::open).transpose()?;
+        let report = findings.report(&FindingsReport {
+            title,
+            file: file.as_deref(),
+            under: raster.as_ref(),
+            per_page,
+        })?;
+        let sources: Vec<&Path> = file.iter().chain(&under).map(PathBuf::as_path).collect();
+        report.save(&result, &sources, overwrite)
+    })
+    .map_err(failed)
+}
+
+/// Writes findings as a table of text for a spreadsheet.
+#[pyfunction]
+pub fn write_findings_csv(
+    py: Python,
+    whole: Whole,
+    result: PathBuf,
+    overwrite: bool,
+) -> PyResult<()> {
+    let (crs, levels, survey, all) = whole;
+    let findings = built(py, crs, levels, survey, all)?;
+    py.detach(|| findings.save_csv(&result, &[], overwrite))
+        .map_err(failed)
 }
 
 /// Whether a measurement keeps its limit, on the side that is named.
