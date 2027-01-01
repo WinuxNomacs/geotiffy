@@ -305,6 +305,12 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
   can go elsewhere or be left out. `geotiffy findings --photo` and `--at-photo`, and `read_photo` in Python, do the same in scripts.
 - In the job "Find standing water", "Add to findings" under "On site" puts the chosen pond into the list, with its depth, its note, and that it is
   a place for ice when it is on a path.
+- "Pack to share" in the menu "File" puts all of it into one place to hand over: the project, the files of all its layers with what belongs to them, the
+  pictures of its layouts, and the findings with their photos. It makes a folder, or one zip file with "As one zip file", and the project in it opens wherever
+  the pack lies. The panel lists what goes in and how large it is, and says what does not: a basemap is drawn from the internet where the pack is opened too.
+  "With the report" puts the report of the findings and their table beside the project, for who has no Geotiffy. Nothing is changed where it lies, and a folder
+  that holds anything is never written into. **Photos go as they are, with what they say of their place, their time and the camera:** take out of a finding
+  what should not leave. `geotiffy pack` and `project.pack` in Python do the same in scripts.
 
 ### Correct it, and make new files
 
@@ -491,6 +497,7 @@ geotiffy ponds dsm.tif ponds.gpkg       # every place where water stands after r
 geotiffy ponds dsm.tif water.gpkg --rain 25 --soaks 50 --picture ortho.tif   # the same after 25 mm of rain, half of which soaks into what is green
 geotiffy ponds dsm.tif --report ponds.html --checked seen.gpkg --picture ortho.tif   # a report with a map, and what was seen on site at each pond
 geotiffy findings site.gpkg --add --at 391500,5817500 --title "A step at the joint" --level Urgent   # what was found on a site, kept in one file
+geotiffy pack site.geotiffy "To share" --report   # the project with all its files, its findings and their report in one folder; site.zip for one file
 geotiffy contours ground.tif contours.dxf --interval 1   # or .geojson, .shp, .gpkg
 geotiffy polygons classes.tif areas.gpkg --smallest 10   # a polygon around each patch of one value
 geotiffy buffer roads.gpkg verges.gpkg --distance 5 --where "kind = 'main'"   # also dissolve, hull, centroids, simplify, densify, fix, outlines, parts
