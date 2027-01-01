@@ -256,7 +256,8 @@ fn what_is_hidden_cannot_be_worked_out_from_what_is_left() {
 
     // The same pixels in another order within a square give the same square: only their mean is left.
     let mut shuffled = before.clone();
-    let (one, other) = ((100 * 400 + 150) * 4, (95 * 400 + 125) * 4);
+    // The first pixel of the first square, and one from its middle.
+    let (one, other) = ((60 * 400 + 100) * 4, (80 * 400 + 120) * 4);
     for part in 0..4 {
         shuffled.rgba.swap(one + part, other + part);
     }
