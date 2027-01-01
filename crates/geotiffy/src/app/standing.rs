@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, pos2, vec2};
 use geotiffy_core::{
-    AfterRain, Area, Crs, GREEN, GroundFilter, LayerId, Measures, PlacedRaster, Pond, PondPicture,
-    PondPlace, Rain, RainSurface, RainedPond, Runoff, Shapes3d, SmallPonds, Soft, StandingWater,
-    Window, convert_points,
+    AfterRain, Area, Crs, GREEN, GroundFilter, LayerId, Measure, Measures, PlacedRaster, Pond,
+    PondPicture, PondPlace, Rain, RainSurface, RainedPond, Runoff, Shapes3d, SmallPonds, Soft,
+    StandingWater, Window, convert_points,
 };
 
 use super::jobs::{Job, Progress};
@@ -651,6 +651,23 @@ pub fn water_text(measures: Measures, volume: f64, in_metres: bool) -> String {
     }
     let unit = measures.water();
     let count = unit.of(volume);
+    let decimals = usize::from(count > 0.0 && count < 10.0);
+    format!("{count:.decimals$} {}", unit.name)
+}
+
+/// An area for a list: no survey tells that of a pond more closely.
+pub fn short_area(measures: Measures, area: f64, in_metres: bool) -> String {
+    if !in_metres {
+        return sizes::area_text(
+            measures,
+            Some(Measure {
+                value: area,
+                in_metres,
+            }),
+        );
+    }
+    let unit = measures.area();
+    let count = unit.of(area);
     let decimals = usize::from(count > 0.0 && count < 10.0);
     format!("{count:.decimals$} {}", unit.name)
 }

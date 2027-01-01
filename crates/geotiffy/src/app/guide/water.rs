@@ -11,7 +11,9 @@ use super::super::making::Around;
 use super::super::panels::{name, name_field};
 use super::super::sizes::{self, Differences, Typed, area_text, rounded};
 use super::super::sources::{Candidate, Source};
-use super::super::standing::{Asked, DARKEST, Found, SoftFrom, Standing, depth_text, water_text};
+use super::super::standing::{
+    Asked, DARKEST, Found, SoftFrom, Standing, depth_text, short_area, water_text,
+};
 use super::super::styling::{choice, labelled};
 use super::ground::why_not;
 use super::pond_tools::PondTools;
@@ -373,8 +375,9 @@ impl ForWater {
         let (depth, area) = (measures.depth(), measures.area());
         self.least_depth.show_in(depth);
         self.least_area.show_in(area);
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Hide smaller than:");
+        // On a line of their own: beside the label, the unit of the area went to the next line.
+        ui.label("Hide smaller than:");
+        ui.horizontal(|ui| {
             for (typed, unit, usual, what) in [
                 (
                     &mut self.least_depth,
@@ -657,7 +660,21 @@ fn show_list(
                                 }
                             }
                             Some(Row::Group(place, count)) => {
-                                ui.strong(format!("{} ({count})", group_title(*place)));
+                                // Across the row, so that it does not widen the column of the numbers.
+                                let (cell, _) = ui.allocate_exact_size(
+                                    egui::vec2(1.0, height),
+                                    egui::Sense::hover(),
+                                );
+                                let across = egui::Rect::from_min_size(
+                                    cell.min,
+                                    egui::vec2(ui.clip_rect().right() - cell.left(), height),
+                                );
+                                let mut title = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(across)
+                                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                                );
+                                title.strong(format!("{} ({count})", group_title(*place)));
                             }
                             Some(&Row::Pond(index)) => {
                                 let now = found.now(index);
@@ -670,13 +687,7 @@ fn show_list(
                                     clicked = Some(index);
                                 }
                                 ui.label(found.depth_text(measures, index));
-                                ui.label(area_text(
-                                    measures,
-                                    Some(Measure {
-                                        value: now.area,
-                                        in_metres: found.in_metres,
-                                    }),
-                                ));
+                                ui.label(short_area(measures, now.area, found.in_metres));
                                 ui.label(water_text(measures, now.volume, found.in_metres));
                                 ui.label(format!("{:.0} %", now.share * 100.0));
                                 ui.weak(match found.is_mostly_unseen(index) {
@@ -695,6 +706,14 @@ fn show_list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_gives_the_area_of_a_pond_no_more_closely_than_a_survey_tells_it() {
+        assert_eq!(short_area(Measures::Metric, 53.437, true), "53 m²");
+        assert_eq!(short_area(Measures::Metric, 2.26, true), "2.3 m²");
+        assert_eq!(short_area(Measures::Us, 53.437, true), "575 ft²");
+        assert_eq!(short_area(Measures::Metric, 0.0, true), "0 m²");
+    }
 
     #[test]
     fn the_slider_of_rain_stops_at_round_amounts_and_then_fills_every_hollow() {

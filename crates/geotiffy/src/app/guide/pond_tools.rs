@@ -56,15 +56,24 @@ impl Marked {
 
     /// The ground is seen through what is not marked.
     fn look(self) -> Style {
+        Style::from(Colours::Values(self.colours()))
+    }
+
+    fn colours(self) -> UniqueValues {
         let mut values = UniqueValues::new(1);
         values.others = [0; 4];
         for &(value, text, colour) in self.values().iter().filter(|it| it.2[3] > 0) {
             values.add(value, None);
-            if let Some(last) = values.values_mut().last_mut() {
-                (last.name, last.colour) = (text.to_owned(), colour);
+            // They are kept in the order of their values, so the new one is not the last.
+            let new = values
+                .values_mut()
+                .iter_mut()
+                .find(|it| it.value() == value);
+            if let Some(new) = new {
+                (new.name, new.colour) = (text.to_owned(), colour);
             }
         }
-        Style::from(Colours::Values(values))
+        values
     }
 }
 
@@ -451,5 +460,23 @@ impl PondTools {
             }
         }
         self.seen = now;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_mark_has_its_own_name_and_colour() {
+        let mut kinds = Marked::Kinds.colours();
+        let shown: Vec<_> = kinds
+            .values_mut()
+            .iter()
+            .map(|it| (it.value(), it.name.clone(), it.colour))
+            .collect();
+        let tree = (1.0, "Tree".to_owned(), [30, 130, 60, 150]);
+        let building = (2.0, "Building".to_owned(), [235, 130, 20, 150]);
+        assert_eq!(shown, [tree, building]);
     }
 }
