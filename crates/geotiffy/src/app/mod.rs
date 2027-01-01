@@ -59,6 +59,7 @@ mod shaping;
 mod shutdown;
 mod sizes;
 mod sources;
+mod standing;
 mod status;
 mod styling;
 mod summing;
@@ -794,6 +795,7 @@ impl App {
         }
         if !self.panels_open[JOB] {
             self.guide.stop_correcting();
+            self.guide.settle_marks(&mut actions);
             self.editing.lend(None);
         }
         if !self.is_analysing() {
@@ -950,10 +952,10 @@ impl App {
                 layers.any(|it| it.id() == layer && matches!(it.data, LayerData::Raster(_)));
             self.analysing.opened(layer, file);
             self.guide.opened(layer, is_raster, file);
-            if let Some(replaced) = self.guide.take_replaced()
-                && self.map.layer(replaced).is_some()
-            {
-                self.remove_chosen(replaced);
+            while let Some(replaced) = self.guide.take_replaced() {
+                if self.map.layer(replaced).is_some() {
+                    self.remove_chosen(replaced);
+                }
             }
         }
     }
@@ -1046,11 +1048,11 @@ impl App {
                 let marks = self.guide.correcting();
                 let blocked = marks.and_then(|marks| self.why_not_to_edit(marks));
                 let on_map = self.guide.is_page().then(|| self.on_map());
-                let had_brush = self.editing.has_lent();
+                let took_map = self.editing.has_lent() || self.guide.sets_drains();
                 let tools = (&mut self.analysing, &mut self.editing);
                 let job = (blocked.as_deref(), on_map.as_ref());
                 (self.guide).show(ui, tools, job, around, actions);
-                if !had_brush && self.editing.has_lent() {
+                if !took_map && (self.editing.has_lent() || self.guide.sets_drains()) {
                     self.stop_drawing_but(Some(JOB));
                 }
                 return;
@@ -2029,6 +2031,10 @@ impl App {
             Action::SaveEditsAs(layer) => self.ask_where_to_save_edits(layer, context, frame),
             Action::Write(maker) => self.ask_where_to_write(maker, context, frame),
             Action::FindNotGround => self.find_not_ground(context),
+            Action::OpenMarks(file, look) => {
+                self.looks_waiting.insert(file.clone(), *look);
+                self.waiting.push_back(file);
+            }
             Action::SetVisible(layer, is_visible) => {
                 if let Some(layer) = self.map.layer_mut(layer) {
                     layer.is_visible = is_visible;
@@ -2173,6 +2179,23 @@ impl App {
                 let folders = self.folders.clone();
                 self.write_flow_found(found, context, move || {
                     open_dialog::ask_where_to_save(dialog, "Make a file", &folders)
+                });
+            }
+            Action::SavePonds => {
+                let Some(name) = self.name_for_ponds() else {
+                    return;
+                };
+                let mut dialog = rfd::FileDialog::new()
+                    .set_file_name(name)
+                    .add_filter("GeoPackage", &["gpkg"])
+                    .add_filter("GeoJSON", &["geojson", "json"])
+                    .add_filter("Shapefile", &["shp"]);
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.save_ponds(context, move || {
+                    open_dialog::ask_where_to_save(dialog, "Save the ponds", &folders)
                 });
             }
             Action::ChangeStyle(layer, style) => self.change_style(layer, *style),
@@ -2578,6 +2601,37 @@ impl App {
         });
     }
 
+    /// With the rain that they were found with, in the unit shown.
+    fn name_for_ponds(&self) -> Option<String> {
+        let found = self.analysing.standing.found()?;
+        let source = found.asked.source.file.path();
+        let name = source.file_stem().unwrap_or_default().to_string_lossy();
+        let unit = self.measures().rain();
+        let rain = found.asked.rain.map(|rain| {
+            let amount = (unit.of(rain.depth) * 100.0).round() / 100.0;
+            format!("-{amount}{}", unit.name)
+        });
+        let rain = rain.unwrap_or_default();
+        Some(saving::possible_name(&format!("{name}-ponds{rain}.gpkg")))
+    }
+
+    /// Writes the ponds as polygons, which then become a layer.
+    fn save_ponds(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        let Some(found) = self.analysing.standing.found() else {
+            return;
+        };
+        let write = self.analysing.standing.ponds_writer(found);
+        let mut look = VectorStyle::nth(0);
+        look.colour = [30, 90, 200];
+        look.width = 2.0;
+        let name = |chosen| saving::lines_name(chosen, LineFile::GeoPackage);
+        self.write_found(context, ask, name, Some(look), write);
+    }
+
     /// Writes what a tool found into a file named by `name`, which then becomes a layer, looking like `look` when it holds
     /// points, lines or polygons.
     fn write_found(
@@ -2759,9 +2813,8 @@ impl App {
     /// Where a raster layer lies on the map, and how large its pixels are there.
     /// What the job "Make a page to print" knows of the map. The marks of another job are on no page.
     fn on_map(&self) -> guide::OnMap {
-        let marks = self.guide.marks();
         let layers = self.map.layers().iter();
-        let layers = layers.filter(|layer| layer.is_visible && Some(layer.id()) != marks);
+        let layers = layers.filter(|layer| layer.is_visible && !self.guide.is_marks(layer.id()));
         let placed = layers.filter_map(|layer| {
             let id = layer.id();
             let raster = self.position(id).map(|position| position.extent);
@@ -3439,6 +3492,7 @@ impl App {
         }
         self.reloading.clear();
         self.shown.clear();
+        self.analysing.standing.close();
         self.guide.delete_files();
         // Nothing of these writes, so there is nothing to wait for.
         self.give_up_vector();

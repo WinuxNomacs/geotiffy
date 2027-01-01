@@ -96,6 +96,11 @@ brown lines every 10 over the grey hills at 1:95000, the heavier ones every 50 w
 After a change to water, `water.ps1` (same arguments, best on a large file, with `-X` and `-Y` inside a dark hollow) fills a hollow (`water.png`: a line around the
 water, or a ring where it is too small to see), zooms to it (`water-near.png`), shows it in 3D (`water-3d.png`), and asks where water flows: `flow-ring.png` has the
 ring with how far it has come, unless the file is so small that it was done by then, and `flow.png` the way.
+After a change to the job "Find standing water", `ponds.ps1` with the site of `make_ponds.py` (run as `make_sample.py` is, `-File` the site): it finds the ponds
+(`ponds-full.png`: a hollow in the middle, a small one to the south-west, and the roof of the building in blue, with a list that fits the panel), lets
+less rain fall (`ponds-rain.png`: the roof's water only along its west side, and "Fell", "Stands here" and "Ran off"), shows a pond (`ponds-one.png`), sets a drain
+in the middle hollow, whose water goes (`ponds-drain.png`), shows the building in orange (`ponds-kinds.png`), the water in 3D (`ponds-3d.png`) and the saved
+outlines (`ponds-saved.png`). Expect "groups: ground True, roof True", "drain taken away: True", "ponds.gpkg exists: True" and "exit code 0x0".
 After a change to the ground of the map, `ground.ps1` takes a project of a photo over its surface model, made with the Python of `crates/python/.venv`:
 `geotiffy.Project([geotiffy.Layer(photo, name="photo"), geotiffy.Layer(surface, name="surface")]).save(f"{out}/site.geotiffy")`, run with `-File`, `-Photo photo
 -Surface surface`, and `-X` and `-Y` in the middle of it. Expect the photo with the shape of the ground (`ground-3d.png`: "Heights from:" shows "surface"), the same with the

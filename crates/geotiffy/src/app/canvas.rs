@@ -194,6 +194,20 @@ impl App {
                 let show = self.analysing.viewing.show;
                 looked.drawn(show).picture.draw(&painter, window, view);
             }
+            // It would hide the marks that are being corrected.
+            if self.standing_shown().is_some() && self.guide.correcting().is_none() {
+                let seen = view.area(window);
+                // Two maps would take it from each other again and again.
+                if self.second.is_none() {
+                    self.analysing.standing.sharpen(&context, seen);
+                }
+                let standing = &self.analysing.standing;
+                match (standing.sharper(seen), standing.found()) {
+                    (Some(sharper), _) => sharper.draw(&painter, window, view),
+                    (None, Some(found)) => found.draw_picture(&painter, window, view),
+                    _ => {}
+                }
+            }
             if let Some(found) = self.flow_shown() {
                 found.draw_picture(&painter, window, view);
             }
@@ -313,11 +327,43 @@ impl App {
                 context.request_repaint();
             }
             self.use_escape(context, has_keys);
+        } else if self.guide.sets_drains()
+            && let Some(found) = self.standing_shown()
+        {
+            if map.hovered() {
+                context.set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if map.clicked()
+                && let Some(pointer) = map.interact_pointer_pos()
+                && let Some((place, _)) = placing.clicked(window, pointer)
+            {
+                let drains = self.guide.drains();
+                let nearest = super::standing::drain_at(drains, window, placing, pointer);
+                let has_ground = found.has_ground(place);
+                self.guide.click_drain(place, nearest, has_ground);
+                // The panel was drawn before this.
+                context.request_repaint();
+            }
+            if has_keys && context.input(|input| input.key_pressed(Key::Escape)) {
+                self.guide.put_brush_down();
+                context.request_repaint();
+            }
         } else if map.clicked()
             && let Some(pointer) = map.interact_pointer_pos()
             && let Some((place, scale)) = placing.clicked(window, pointer)
         {
-            self.identify(place, scale, context);
+            match self
+                .standing_shown()
+                .and_then(|it| it.pond_at(place, scale))
+            {
+                Some(pond) => {
+                    self.analysing.standing.chosen = Some(pond);
+                    self.identified = None;
+                    // The panel was drawn before this.
+                    context.request_repaint();
+                }
+                None => self.identify(place, scale, context),
+            }
         } else {
             self.use_escape(context, has_keys);
         }
@@ -383,6 +429,10 @@ impl App {
         }
         if let Some(found) = self.flow_shown() {
             found.draw(&painter, window, placing);
+        }
+        if let Some(found) = self.standing_shown() {
+            found.draw(&painter, window, placing, self.analysing.standing.chosen);
+            super::standing::draw_drains(&painter, window, placing, self.guide.drains());
         }
         if let Some(checked) = self.survey_shown() {
             checked.draw(&painter, window, placing, self.analysing.surveying.chosen);
@@ -591,6 +641,12 @@ impl App {
     pub(super) fn flow_shown(&self) -> Option<&super::flowing::Found> {
         let found = self.analysing.flowing.found()?;
         (self.is_analysing() && self.analysing.asks_flow()).then_some(&**found)
+    }
+
+    /// Where water stands, while the job that finds it is open.
+    pub(super) fn standing_shown(&self) -> Option<&super::standing::Found> {
+        let found = self.analysing.standing.found()?;
+        (self.panels_open[super::JOB] && self.guide.is_water()).then_some(&**found)
     }
 
     /// The points that a surface is checked against, while the tool for it is in use.

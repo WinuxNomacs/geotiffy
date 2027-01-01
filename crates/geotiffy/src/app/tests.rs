@@ -45,6 +45,7 @@ mod settings;
 mod shading;
 mod shape_tools;
 mod shapes;
+mod standing;
 mod styling;
 mod table;
 mod tables;

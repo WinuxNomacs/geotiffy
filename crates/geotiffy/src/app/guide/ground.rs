@@ -409,7 +409,7 @@ impl CleanGround {
 }
 
 /// Why the ground cannot be made from a layer. It is written as a copy of the file, so the file has to hold what is seen.
-fn why_not(raster: &Candidate) -> Option<&'static str> {
+pub(super) fn why_not(raster: &Candidate) -> Option<&'static str> {
     let file = &raster.source.file;
     if file.is_live() {
         Some(

@@ -1,6 +1,8 @@
 //! Where water stands after rain: the surface that rain runs over, which is that of a survey without its trees and with its
 //! buildings, and every hollow of it once full.
 
+use std::fs;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -11,13 +13,17 @@ use crate::error::{Error, Result};
 use crate::flow::{FlowField, Least, NEAR_BUILDING, Pond, Ponds, ROOF, Surroundings, UNSEEN};
 use crate::ground::{BUILDING_MARK, Cells, Disk, spread};
 use crate::job::OnProgress;
-use crate::raster::Raster;
+use crate::new_file::NewFile;
+use crate::raster::{Raster, RasterInfo};
 use crate::relief::metres_of;
 use crate::task::{Task, compute};
 use crate::{ConvertOptions, Named};
 
 /// How wide the cells are on which it is kept what stands around, in metres.
 const CELL: f64 = 0.25;
+/// How wide the cells of marks are where nothing was found, in metres, unless the pixels are larger.
+const MARKED: f64 = 0.1;
+const KINDS: &str = "kinds.tif";
 /// So near to the edge of a survey its heights are weak, in metres.
 const EDGE: f64 = 2.0;
 /// Water so near to a building stands against it, in metres.
@@ -46,15 +52,33 @@ impl Default for SmallPonds {
 
 /// The surface that rain runs over, and what stands around on it. Its files are deleted with it.
 pub struct RainSurface {
-    // Closed before its folder goes.
-    pub(crate) surface: Raster,
-    source: PathBuf,
+    // Closed before its folder goes. `None` when it is the survey itself, which is opened when it is read: others may have to
+    // replace it meanwhile.
+    surface: Option<Raster>,
+    pub(crate) info: RasterInfo,
     pub(crate) band: usize,
     /// From the unit of the heights to metres.
     pub(crate) unit: f64,
     pub(crate) around: Surroundings,
     pub(crate) cells: Cells,
     _folder: Option<TempDir>,
+}
+
+/// The heights of a [`RainSurface`], for as long as they are read.
+pub(crate) enum Opened<'a> {
+    Kept(&'a Raster),
+    Again(Box<Raster>),
+}
+
+impl Deref for Opened<'_> {
+    type Target = Raster;
+
+    fn deref(&self) -> &Raster {
+        match self {
+            Opened::Kept(raster) => raster,
+            Opened::Again(raster) => raster,
+        }
+    }
 }
 
 /// Every place where water stands.
@@ -80,11 +104,14 @@ impl RainSurface {
     ) -> Result<RainSurface> {
         let unit = metres_of(surface.number_band(band)?.height_unit())?;
         let cells = Cells::at_most(surface, CELL)?;
-        let path = surface.info().path.clone();
+        let info = surface.info();
         let as_it_is = |around| {
             Ok(RainSurface {
-                surface: surface.again()?,
-                source: path.clone(),
+                surface: match surface.is_plain() {
+                    true => None,
+                    false => Some(surface.again()?),
+                },
+                info: info.clone(),
                 band,
                 unit,
                 around,
@@ -104,7 +131,7 @@ impl RainSurface {
         let marks = match standing {
             Standing::Marked(marks) => marks,
             Standing::Found(filter) => {
-                let kinds = folder.path().join("kinds.tif");
+                let kinds = folder.path().join(KINDS);
                 let named = [Named {
                     name: "surface",
                     raster: surface,
@@ -146,13 +173,46 @@ impl RainSurface {
             on_progress(0.5 + done * 0.5)
         })?;
         Ok(RainSurface {
-            surface: Raster::open(&bare)?,
-            source: path.clone(),
+            surface: Some(Raster::open(&bare)?),
+            info: info.clone(),
             band,
             unit,
             around,
             cells,
             _folder: Some(folder),
+        })
+    }
+
+    /// Writes the marks of the trees and buildings that were found, as [`Task::Standing`] makes them, so that they can be corrected
+    /// and given to [`RainSurface::new`]. Where none was found, all of it is marked as ground. Not for a surface that came with marks.
+    pub fn write_kinds(&self, result: &Path, overwrite: bool) -> Result<()> {
+        let write = || {
+            let new = NewFile::create(result, &[&self.info.path], overwrite)?;
+            let kinds = (self._folder.as_ref()).map(|folder| folder.path().join(KINDS));
+            match kinds {
+                Some(kinds) => {
+                    fs::copy(&kinds, new.path())
+                        .map_err(|error| Error::new(format!("cannot copy the marks: {error}")))?;
+                }
+                None => {
+                    let surface = self.open()?;
+                    let cells = Cells::at_most(&surface, MARKED)?;
+                    cells.write_marks(vec![0; cells.count()], &surface, new.path())?;
+                }
+            }
+            new.finish()
+        };
+        write().map_err(|error| error.context(format_args!("cannot write {}", result.display())))
+    }
+
+    /// The heights, to read them.
+    pub(crate) fn open(&self) -> Result<Opened<'_>> {
+        Ok(match &self.surface {
+            Some(surface) => Opened::Kept(surface),
+            None => Opened::Again(Box::new(Raster::open_layer(
+                &self.info.path,
+                self.info.layer.as_deref(),
+            )?)),
         })
     }
 
@@ -170,29 +230,28 @@ impl RainSurface {
                 "the least depth and the least area of a pond are 0 or more",
             ));
         }
-        let field = self
-            .surface
-            .flow_field_with_drains(self.band, drains, DRAIN, &mut |done| {
-                on_progress(done * 0.7)
-            })?;
+        let surface = self.open()?;
+        let field = surface.flow_field_with_drains(self.band, drains, DRAIN, &mut |done| {
+            on_progress(done * 0.7)
+        })?;
         let least = Least {
             depth: small.depth / self.unit,
             area: small.area,
         };
         let ponds = field.ponds(
-            &self.surface,
+            &surface,
             self.band,
             self.unit,
             least,
             &self.around,
             &mut |done| on_progress(0.7 + done * 0.3),
         )?;
-        let unit = self.surface.number_band(self.band)?.height_unit();
+        let unit = surface.number_band(self.band)?.height_unit();
         Ok(StandingWater {
             field,
             ponds,
             least,
-            source: self.source.clone(),
+            source: self.info.path.clone(),
             unit: unit.map(str::to_owned),
         })
     }

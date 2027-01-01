@@ -649,6 +649,16 @@ impl RainTree {
         }
     }
 
+    /// As much water as there is room for.
+    pub(crate) fn full(&self) -> Fallen {
+        Fallen {
+            fell: 0.0,
+            soaked: 0.0,
+            left: 0.0,
+            water: self.holds().collect(),
+        }
+    }
+
     /// Where the water of some rain stands, and for each hollow the pool it lies in, as its place in the list.
     pub(crate) fn pools(&self, fallen: &Fallen) -> (Vec<Pool>, Vec<Option<u32>>) {
         let mut pools = Vec::new();
@@ -672,6 +682,17 @@ impl RainTree {
             });
         }
         (pools, within)
+    }
+
+    /// For some cells of a tile, the lowest hollow that the water of each runs to. One without, or without a height, gives 0.
+    pub(super) fn lowest(&self, tile: usize, cells: &[usize]) -> Result<Vec<u32>> {
+        let names = self.names(tile)?;
+        Ok((cells.iter())
+            .map(|&cell| match names[cell] {
+                NO_HEIGHT => OUTSIDE,
+                name => name,
+            })
+            .collect())
     }
 
     /// For each cell of a tile, the pool that covers it, counted from 1, or 0.

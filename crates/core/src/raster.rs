@@ -262,6 +262,11 @@ impl Raster {
         self.tiled.as_ref()
     }
 
+    /// Whether its path and its name are all that it takes to open it again.
+    pub(crate) fn is_plain(&self) -> bool {
+        self.tiled.is_none() && self.tie.is_none() && self.info.format != COMPUTED
+    }
+
     /// Opens the same raster once more, as each thread that reads one needs its own.
     pub(crate) fn again(&self) -> Result<Raster> {
         match (&self.tiled, &self.tie) {

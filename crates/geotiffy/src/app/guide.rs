@@ -5,8 +5,10 @@ mod accuracy;
 mod cad;
 mod ground;
 mod page;
+mod pond_tools;
 mod stockpiles;
 mod surveys;
+mod water;
 
 use std::path::{Path, PathBuf};
 
@@ -28,11 +30,13 @@ use page::ToPrint;
 pub use page::{OnMap, file_name};
 use stockpiles::Stockpiles;
 use surveys::TwoSurveys;
+use water::ForWater;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum SurveyJob {
     Accuracy,
     Stockpiles,
+    Water,
     Surveys,
     Ground,
     Cad,
@@ -40,9 +44,10 @@ pub enum SurveyJob {
 }
 
 impl SurveyJob {
-    pub const ALL: [SurveyJob; 6] = [
+    pub const ALL: [SurveyJob; 7] = [
         SurveyJob::Accuracy,
         SurveyJob::Stockpiles,
+        SurveyJob::Water,
         SurveyJob::Surveys,
         SurveyJob::Ground,
         SurveyJob::Cad,
@@ -53,6 +58,7 @@ impl SurveyJob {
         match self {
             SurveyJob::Accuracy => "Check accuracy",
             SurveyJob::Stockpiles => "Measure stockpiles",
+            SurveyJob::Water => "Find standing water",
             SurveyJob::Surveys => "Compare two surveys",
             SurveyJob::Ground => "Clean to bare ground",
             SurveyJob::Cad => "Contours and sections for CAD",
@@ -70,6 +76,9 @@ impl SurveyJob {
             }
             SurveyJob::Stockpiles => {
                 "How much is in each pile, in cubic metres and tonnes, with a report to hand over"
+            }
+            SurveyJob::Water => {
+                "Where rain stands on a site and on its roofs, how deep, and what holds it there"
             }
             SurveyJob::Ground => {
                 "The ground without the buildings, trees and machines on it, from the surface of a flight"
@@ -101,6 +110,7 @@ pub struct Guide {
     steps: Steps,
     accuracy: Accuracy,
     stockpiles: Stockpiles,
+    water: ForWater,
     surveys: TwoSurveys,
     ground: CleanGround,
     cad: ForCad,
@@ -114,6 +124,7 @@ impl Guide {
             steps: Steps::default(),
             accuracy: Accuracy::default(),
             stockpiles: Stockpiles::default(),
+            water: ForWater::default(),
             surveys: TwoSurveys::default(),
             ground: CleanGround::default(),
             cad: ForCad::default(),
@@ -131,6 +142,9 @@ impl Guide {
 
     /// The user opened a file, perhaps since a step asked for one.
     pub fn opened(&mut self, layer: LayerId, is_raster: bool, file: &Path) {
+        if self.water.tools.marks_opened(layer, file) {
+            return;
+        }
         if self.ground.marks_opened(layer, file) {
             // The user can have gone to another job meanwhile.
             if self.job == Some(SurveyJob::Ground) {
@@ -141,6 +155,7 @@ impl Guide {
         let is_answer = match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.opened(layer, is_raster),
             Some(SurveyJob::Stockpiles) => self.stockpiles.opened(layer, is_raster),
+            Some(SurveyJob::Water) => self.water.opened(layer, is_raster),
             Some(SurveyJob::Surveys) => self.surveys.opened(layer, is_raster, file),
             Some(SurveyJob::Ground) => self.ground.opened(layer, is_raster),
             Some(SurveyJob::Cad) => self.cad.opened(layer, is_raster),
@@ -168,20 +183,20 @@ impl Guide {
         self.ground.made(file)
     }
 
-    /// The layer with the marks of the job "Clean to bare ground". Its file goes when the window closes, so it belongs to no
+    /// Whether a layer holds marks that a job made for the user to correct. Its file goes when the window closes, so it belongs to no
     /// project.
-    pub fn marks(&self) -> Option<LayerId> {
-        self.ground.marks()
+    pub fn is_marks(&self, layer: LayerId) -> bool {
+        self.ground.marks() == Some(layer) || self.water.tools.is_marks(layer)
     }
 
     /// Those marks, while the user corrects them.
     pub fn correcting(&self) -> Option<LayerId> {
-        self.ground.correcting()
+        self.ground.correcting().or(self.water.tools.correcting())
     }
 
     /// Marks that others have taken the place of, whose layer goes.
     pub fn take_replaced(&mut self) -> Option<LayerId> {
-        self.ground.take_replaced()
+        (self.ground.take_replaced()).or_else(|| self.water.tools.take_replaced())
     }
 
     pub fn place_for_marks(&mut self, name: &str) -> Result<PathBuf, String> {
@@ -190,22 +205,30 @@ impl Guide {
 
     /// Whether a job wrote it for itself.
     pub fn is_own_file(&self, file: &Path) -> bool {
-        self.ground.is_own_file(file)
+        self.ground.is_own_file(file) || self.water.tools.is_own_file(file)
     }
 
     /// Deletes the files that jobs wrote for themselves, which nothing has open any more.
     pub fn delete_files(&mut self) {
         self.ground.delete_files();
+        self.water.tools.delete_files();
     }
 
     /// Another tool takes the clicks on the map.
     pub fn put_brush_down(&mut self) {
         self.ground.put_brush_down();
+        self.water.tools.put_down();
     }
 
     /// The panel is closed.
     pub fn stop_correcting(&mut self) {
         self.ground.stop_correcting();
+        self.water.tools.put_down();
+    }
+
+    /// Hides the marks that are no longer corrected.
+    pub fn settle_marks(&mut self, actions: &mut Vec<Action>) {
+        self.water.tools.settle(actions);
     }
 
     /// The panel is closed and nothing is being written, so no file is expected any more.
@@ -225,9 +248,32 @@ impl Guide {
         self.job == Some(SurveyJob::Page)
     }
 
+    /// Whether the job at hand shows where water stands, on the map too.
+    pub fn is_water(&self) -> bool {
+        self.job == Some(SurveyJob::Water)
+    }
+
+    /// Whether a click on the map sets a drain, or takes one away.
+    pub fn sets_drains(&self) -> bool {
+        self.is_water() && self.water.tools.sets_drains()
+    }
+
+    /// Where the user says that water leaves, on the map, while that job is at hand.
+    pub fn drains(&self) -> &[(f64, f64)] {
+        match self.is_water() {
+            true => self.water.tools.drains(),
+            false => &[],
+        }
+    }
+
+    /// `nearest` is the drain that the click is meant for, if any.
+    pub fn click_drain(&mut self, place: (f64, f64), nearest: Option<usize>, has_ground: bool) {
+        self.water.tools.click_drain(place, nearest, has_ground);
+    }
+
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.surveys.is_idle()
+        self.surveys.is_idle() && self.water.tools.is_idle()
     }
 
     /// A step asks for a file, as with its button "Open a file", whose dialog no test can answer.
@@ -236,6 +282,7 @@ impl Guide {
         match self.job {
             Some(SurveyJob::Accuracy) => self.accuracy.asks_for_file = true,
             Some(SurveyJob::Stockpiles) => self.stockpiles.asks_for_file = true,
+            Some(SurveyJob::Water) => self.water.asks_for_file = true,
             Some(SurveyJob::Surveys) => self.surveys.ask_for_earlier(),
             Some(SurveyJob::Ground) => self.ground.asks_for_file = true,
             Some(SurveyJob::Cad) => self.cad.asks_for_file = true,
@@ -263,6 +310,10 @@ impl Guide {
                 self.ground.rest();
             }
         }
+        if self.job != Some(SurveyJob::Water) {
+            self.water.tools.put_down();
+            self.water.tools.settle(actions);
+        }
         if self.job != Some(SurveyJob::Cad) && !is_writing {
             self.cad.rest();
         }
@@ -272,6 +323,10 @@ impl Guide {
             Some(SurveyJob::Accuracy) => self.accuracy.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Stockpiles) => {
                 (self.stockpiles).show(ui, steps, analysing, around, actions);
+            }
+            Some(SurveyJob::Water) => {
+                let tools = (analysing, &*editing);
+                brush = (self.water).show(ui, steps, tools, blocked, around, actions);
             }
             Some(SurveyJob::Surveys) => self.surveys.show(ui, steps, analysing, around, actions),
             Some(SurveyJob::Ground) => {

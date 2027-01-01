@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 
 use gdal::vector::LayerAccess;
 use geotiffy_core::{
-    GREEN, GroundFilter, Holding, POND_COLUMNS, Pond, PondPlace, RAINED_COLUMNS, Rain, RainSurface,
-    Raster, Result, SmallPonds, Soft, Standing, StandingWater, Window, write_soft_ground,
+    GREEN, GroundFilter, Holding, POND_COLUMNS, Pond, PondPicture, PondPlace, RAINED_COLUMNS, Rain,
+    RainSurface, Raster, Result, SmallPonds, Soft, Standing, StandingWater, Window,
+    write_soft_ground,
 };
 use tempfile::TempDir;
 
@@ -428,6 +429,135 @@ fn after_all(runoff: &geotiffy_core::Runoff) -> Vec<geotiffy_core::RainedPond> {
 }
 
 #[test]
+fn a_picture_shows_the_water_of_any_rain_as_deep_as_it_is() {
+    let (_folder, at) = folder();
+    let file = at("basins.tif");
+    basins(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let water = (ground.standing_water(&[], SmallPonds::default(), &mut go_on)).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    // How many cells of each pond are wet, and the deepest.
+    let measure = |picture: &PondPicture, depths: &[f32]| {
+        let mut ponds = [(0, 0.0_f64); 3];
+        for (&pond, &depth) in picture.ponds.iter().zip(depths) {
+            if !depth.is_nan() {
+                let (count, deepest) = &mut ponds[pond as usize];
+                *count += 1;
+                *deepest = deepest.max(f64::from(depth));
+            }
+        }
+        ponds
+    };
+    let every = ground
+        .picture(&water, &runoff, None, 1000, &mut go_on)
+        .unwrap();
+    assert_eq!((every.width, every.height), (300, 100));
+    let full = measure(&every, &every.when_full(&runoff));
+    assert_eq!(full[0].0, 0);
+    for pond in water.ponds() {
+        let (count, deepest) = full[pond.number as usize];
+        // Areas are those on the ground, which UTM draws 0.08 % smaller here.
+        near(f64::from(count) * 0.01, pond.area, 0.001);
+        near(deepest, pond.depth, 1e-5);
+    }
+    for depth in [0.0, 2.0, 10.0, 30.0] {
+        let after = runoff.after(rain(depth, 0.0)).unwrap();
+        let shown = measure(&every, &every.after(&after));
+        assert_eq!(shown[0].0, 0);
+        for (pond, &(count, deepest)) in after.ponds.iter().zip(&shown[1..]) {
+            near(f64::from(count) * 0.01, pond.area, 0.001);
+            near(deepest, pond.depth, 1e-5);
+        }
+    }
+
+    // A quarter as many cells along each side, each with what its middle has.
+    let coarse = ground
+        .picture(&water, &runoff, None, 75, &mut go_on)
+        .unwrap();
+    assert_eq!((coarse.width, coarse.height), (75, 25));
+    for (index, &pond) in coarse.ponds.iter().enumerate() {
+        let (x, y) = (index % 75 * 4 + 2, index / 75 * 4 + 2);
+        assert_eq!(pond, every.ponds[y * 300 + x]);
+        assert_eq!(coarse.heights[index], every.heights[y * 300 + x]);
+    }
+    near(coarse.transform[1], 0.4, 1e-9);
+
+    // The west of the survey, where the large one lies. What lies so near to the edge is not seen.
+    let part = Window {
+        x: 30,
+        y: 10,
+        width: 60,
+        height: 80,
+    };
+    let west = (ground.picture(&water, &runoff, Some(part), 1000, &mut go_on)).unwrap();
+    assert_eq!((west.width, west.height), (60, 80));
+    near(west.transform[0], CORNER.0 + 3.0, 1e-12);
+    near(west.transform[3], CORNER.1 - 1.0, 1e-12);
+    let shown = measure(&west, &west.when_full(&runoff));
+    assert_eq!((shown[1], shown[2].0), (full[1], 0));
+    assert!(west.unseen[5 * 60 + 30] && !west.unseen[40 * 60 + 30]);
+
+    let outside = Window { x: 290, ..part };
+    let error = ground.picture(&water, &runoff, Some(outside), 1000, &mut go_on);
+    assert!(
+        error
+            .unwrap_err()
+            .to_string()
+            .contains("does not lie in the survey")
+    );
+}
+
+#[test]
+fn a_picture_over_tiles_shows_a_pond_whole_and_none_that_is_not_in_the_list() {
+    let (_folder, at) = folder();
+    let file = at("long.tif");
+    // A basin of 3 x 2 m over the edge of a tile, which is at column 1024, and one of 1 x 1 m east of it.
+    let is_within = |x: usize, y: usize, left: usize, size: (usize, usize)| {
+        (left..left + size.0).contains(&x) && (20..20 + size.1).contains(&y)
+    };
+    test_files::write_heights(&file, (1200, 60), CORNER, 0.1, |x, y| {
+        let deep = is_within(x, y, 1010, (30, 20)) || is_within(x, y, 1100, (10, 10));
+        x as f32 * 0.001 - if deep { 0.3 } else { 0.0 }
+    });
+    let surface = Raster::open(&file).unwrap();
+    let ground = RainSurface::new(&surface, 1, None, &mut go_on).unwrap();
+    let small = SmallPonds {
+        depth: 0.02,
+        area: 3.0,
+    };
+    let water = ground.standing_water(&[], small, &mut go_on).unwrap();
+    assert_eq!((water.ponds().len(), water.smaller()), (1, 1));
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    let picture = (ground.picture(&water, &runoff, None, 2000, &mut go_on)).unwrap();
+    for (index, depth) in picture.when_full(&runoff).into_iter().enumerate() {
+        let (x, y) = (index % 1200, index / 1200);
+        let is_wet = is_within(x, y, 1010, (30, 20));
+        assert_eq!(!depth.is_nan(), is_wet, "{x}, {y}: {depth}");
+    }
+}
+
+#[test]
+fn a_survey_is_not_kept_open_between_questions() {
+    let (_folder, at) = folder();
+    let (file, moved) = (at("basins.tif"), at("moved.tif"));
+    basins(&file, 1.0);
+    let ground = RainSurface::new(&Raster::open(&file).unwrap(), 1, None, &mut go_on).unwrap();
+    let small = SmallPonds::default();
+    let water = ground.standing_water(&[], small, &mut go_on).unwrap();
+    let runoff = ground.runoff(&water, &mut go_on).unwrap();
+    // Windows lets nobody move a file that is open.
+    fs::rename(&file, &moved).unwrap();
+    assert!(ground.standing_water(&[], small, &mut go_on).is_err());
+    fs::rename(&moved, &file).unwrap();
+    assert!(
+        ground
+            .picture(&water, &runoff, None, 100, &mut go_on)
+            .is_ok()
+    );
+}
+
+#[test]
 fn a_drain_in_a_pond_takes_the_rain_that_would_stand_there() {
     let (_folder, at) = folder();
     let file = at("basins.tif");
@@ -608,4 +738,25 @@ fn rain_that_cannot_be_is_refused_and_the_work_can_be_stopped() {
             "{stop_at}"
         );
     }
+}
+
+#[test]
+fn the_trees_and_buildings_that_were_found_can_be_written_and_given_back() {
+    let (_folder, at) = folder();
+    let (file, kinds) = (at("yard.tif"), at("kinds.tif"));
+    yard::write(&file, 1.0);
+    let surface = Raster::open(&file).unwrap();
+    let found = RainSurface::new(&surface, 1, FOUND, &mut go_on).unwrap();
+    found.write_kinds(&kinds, false).unwrap();
+    let error = found.write_kinds(&kinds, false).unwrap_err().to_string();
+    assert!(error.contains("kinds.tif"), "{error}");
+    let marks = Raster::open(&kinds).unwrap();
+    let marked = Standing::Marked(&marks);
+    let again = RainSurface::new(&surface, 1, Some(marked), &mut go_on).unwrap();
+    let ponds = |surface: &RainSurface| {
+        let water = surface.standing_water(&[], SmallPonds::default(), &mut go_on);
+        water.unwrap().ponds().to_vec()
+    };
+    assert_eq!(ponds(&found).len(), 2);
+    assert_eq!(ponds(&found), ponds(&again));
 }

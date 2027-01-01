@@ -1965,7 +1965,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 ### Plan of the ponding map: the job "Find standing water" (2026-12-31)
 
-A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is next, and is planned with the user first.
+A job in the panel "Job", beside "Measure stockpiles". Parts 1 to 3 are done and merged (2026-12-31). Part 4, the window, is done and merged (2026-12-31): the picture in the core (`crates/core/src/pond_picture.rs`), the job with the ponds on the map and in its list (`crates/geotiffy/src/app/standing.rs`, `guide/water.rs`), the two sliders, drains and the brushes (`guide/pond_tools.rs`), saving as a layer, a sharper picture of what is in view, and the water in 3D. Tests: `app/tests/standing.rs`, two in `app/tests/every_stop.rs`, and `crates/core/tests`. Checked on Windows (2,124 passed, Python 285) and in the el9 container (2,118 and Python 298 before the last fixes, then the program's own tests again), and in the real window with the new `ponds.ps1` of the skill `check-window`, which showed three things the tests had not: the list was wider than the panel (its areas are whole numbers now, and the titles of the groups lie across the row), the unit after "Hide smaller than:" went to the next line, and buildings were shown in the colour and under the name of trees while corrected. All three are fixed. Not timed yet on the trial files: the picture and the slider in the window. Next: part 5 (confirming, the report, the guide), planned with the user first.
 
 **Decided by the user (2026-12-31)**
 
@@ -2025,6 +2025,46 @@ the ground of the map are used as they are.
      stands, soaked in and left. The command takes 8 to 12 s there, most of it to find the ground, the buildings and the ponds.
 4. **The window:** the job, the ponds on the map and in 3D, the list, the sliders, the clicks.
 5. **Confirming, the report,** the guide and the README.
+
+**Plan of part 4, the window (drafted 2026-12-31, branch `standing-water-4`)**
+
+What the user does, in the panel "Job", under "Find standing water":
+
+1. **"The surface":** chosen as in the other jobs, and the only one with heights is taken at once. The button "Find standing water" starts the work, with its progress and "Stop".
+2. **"Where water stands":** the result, and where the user stays.
+   - **On the map:** the water in blues by its depth, on one scale for all ponds, so that the dark ones are the deep ones. The largest have their number and depth, the others when they are chosen. Hatched where
+     the ground was not seen.
+   - **In 3D:** the same water, each pond flat at its own level.
+   - **"Rain:"** a slider whose right end is "Every low spot full", where it starts. Left of that it has an amount, from 0 to 100 mm or 4 inches, in round stops, with more than half of them for the first 25 mm or inch, where most of the change is.
+     An amount can also be typed. Beside it stands "All at once: this says nothing about how long it takes".
+   - **"Soaks into soft ground:"** 0 to 100 %, there once an amount of rain is set, and called "your own estimate". It takes a picture in colour that lies over the surface, and says which. "Show soft ground" puts it on the map in green, and the brush
+     paints "Soft" or "Paved".
+   - **One line on the water:** how much fell, stands, soaked in and ran off.
+   - **The list,** in the three groups, each with its count: number, depth, area, volume and how full. A click goes to the pond, and a click on the map chooses it in the list. Below it stands all about the chosen one: what holds the water, where it runs over,
+     how much land drains to it, and how much of it was not seen.
+   - **"Hide smaller than:"** depth and area, from 2 cm and 0.25 m2. It says how many are hidden.
+   - **"Water can leave here":** then a click on the map sets a drain, and another one on it takes it away. The ponds are found again, which takes about 1 s on the trial.
+   - **"Correct trees and buildings":** shows what was found on the map in two colours. A brush paints "Building", "Tree" or "Ground", with undo, as in "Clean to bare ground". "Find the ponds again" then does so.
+   - **"Save the ponds as a layer":** polygons with their columns, full or after the rain that is set.
+
+How it is built:
+
+- **The slider does not read the raster again.** The engine gives a picture of the area once (at most 2048 cells along a side): for each cell its hollow and its height. Any rain then colours it from the tree, which takes milliseconds. Zoomed in, a sharper
+  one is made of what is in view. Numbers never come from the picture.
+- New in the core: that picture, the pond at a place, and the water in 3D. All else is in `standing_water.rs` and `rainfall.rs`. New in the program: `app/guide/water.rs` for the steps, and `app/standing.rs` for the work in the background and the drawing.
+- Everything that is worked out belongs to one surface, its version and its marks. When one changes, the old ponds go at once. The work can be stopped, and only the newest answer counts.
+- Marks and soft ground are files of the job, as in "Clean to bare ground": they go when Geotiffy closes, and belong to no project. Kept results are the saved layer, and in part 5 the confirmed ponds.
+- Sizes are metric or US, as everywhere. All of it works with the keyboard, and has names for those who hear the window.
+
+Measured on the trial (8 million pixels): 4.4 s for all of it, 0.9 s for what a new drain repeats, 3 ms for each amount of rain. The time of the picture is not measured yet. 36 of the 114 ponds lie mostly where the ground was not seen, with 30% of the water.
+
+In steps, each tested and committed: (a) the picture and the pond at a place in the core; (b) the job with the surface, the ponds on the map, the list and the clicks; (c) the two sliders with soft ground; (d) drains and correcting; (e) 3D, saving, the keyboard and a look at
+the real window. Confirming, the report and the guide are part 5.
+
+Decided by the user (2026-12-31):
+
+- **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
+- **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
 **What can go wrong (each gets a test)**
 
