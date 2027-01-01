@@ -9725,3 +9725,120 @@ fn pack_puts_a_project_with_its_files_and_findings_into_a_folder_or_a_zip() {
     );
     assert!(!Path::new(&at("other")).exists());
 }
+
+#[test]
+fn marks_draws_on_a_photo_beside_it_and_saves_a_picture_with_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let photo = at("door.jpg");
+    let exif = [
+        ("EXIF_GPSLatitude", "(0) (0) (0)"),
+        ("EXIF_Model", "Model 5"),
+    ];
+    test_files::write_photo(Path::new(&photo), (640, 480), &exif, None);
+    let before = fs::read(&photo).unwrap();
+    assert_eq!(
+        run(&["marks", &photo]),
+        (Some(0), "No marks\n".to_owned(), String::new())
+    );
+
+    let drawn = run(&[
+        "marks",
+        &photo,
+        "--arrow",
+        "0.25,0.75,0.75,0.75",
+        "--blur",
+        "0, 0, 0.5, 2",
+        "--text",
+        "0.1,0.1,A step, 2 cm",
+        "--colour",
+        "yellow",
+    ]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    assert_eq!(
+        drawn.1,
+        "  1  arrow, yellow, from 0.250, 0.750 to 0.750, 0.750\n  2  blur, from 0.000, 0.000 to 0.500, 1.000\n  3  text, yellow, at 0.100, 0.100: A step, 2 cm\n3 marks\n"
+    );
+    assert!(Path::new(&at("door.jpg.marks")).is_file());
+    assert_eq!(fs::read(&photo).unwrap(), before);
+
+    // One more in another colour, one taken away by its number, and the picture of it all.
+    let sent = at("sent.jpg");
+    let changed = run(&[
+        "marks",
+        &photo,
+        "--remove",
+        "3",
+        "--circle",
+        "0.6,0.1,0.9,0.4",
+        "--save",
+        &sent,
+        "--longest",
+        "320",
+        "--json",
+    ]);
+    assert_eq!(changed.0, Some(0), "{}", changed.2);
+    let said: Value = serde_json::from_str(&changed.1).unwrap();
+    assert_eq!(
+        said["marks"],
+        json!([
+            {"kind": "arrow", "from": [0.25, 0.75], "to": [0.75, 0.75], "words": null, "colour": "yellow"},
+            {"kind": "blur", "from": [0.0, 0.0], "to": [0.5, 1.0], "words": null, "colour": null},
+            {"kind": "circle", "from": [0.6, 0.1], "to": [0.9, 0.4], "words": null, "colour": "red"},
+        ])
+    );
+    assert_eq!(said["saved"], json!(sent));
+    let about: Value = run_json(&["info", &sent, "--json"]);
+    assert_eq!(
+        (about["width"].as_u64(), about["height"].as_u64()),
+        (Some(320), Some(240)),
+        "{about}"
+    );
+    assert!(
+        !fs::read(&sent)
+            .unwrap()
+            .windows(7)
+            .any(|it| it == b"Model 5")
+    );
+    let again = run(&["marks", &photo, "--save", &sent]);
+    assert_eq!(again.0, Some(1));
+    assert!(again.2.contains("it exists already"), "{}", again.2);
+    assert_eq!(
+        run(&["marks", &photo, "--save", &sent, "--overwrite"]).0,
+        Some(0)
+    );
+
+    // What cannot be: nothing is changed by any of it.
+    for (arguments, reason) in [
+        (vec!["--remove", "4"], "has no mark 4"),
+        (vec!["--remove", "0"], "has no mark 0"),
+        (vec!["--text", "0.5,0.5, "], "a text on a photo needs words"),
+    ] {
+        let refused = run(&[&["marks", &photo], &arguments[..]].concat());
+        assert_eq!(refused.0, Some(1), "{arguments:?}");
+        assert!(refused.2.contains(reason), "{}", refused.2);
+    }
+    for arguments in [
+        vec!["--arrow", "0.1,0.2,0.3"],
+        vec!["--blur", "0,0,1,nan"],
+        vec!["--text", "0.5,words"],
+        vec!["--colour", "green", "--arrow", "0,0,1,1"],
+        vec!["--longest", "100"],
+    ] {
+        let refused = run(&[&["marks", &photo], &arguments[..]].concat());
+        assert_eq!(refused.0, Some(2), "{arguments:?}: {}", refused.2);
+    }
+    assert!(run(&["marks", &photo]).1.ends_with("3 marks\n"));
+    let cleared = run(&["marks", &photo, "--clear", "--arrow", "0,0,1,1"]);
+    assert_eq!(
+        cleared.1,
+        "  1  arrow, red, from 0.000, 0.000 to 1.000, 1.000\n1 mark\n"
+    );
+    assert_eq!(run(&["marks", &photo, "--clear"]).1, "No marks\n");
+    assert!(!Path::new(&at("door.jpg.marks")).exists());
+}
