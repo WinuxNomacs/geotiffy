@@ -1943,6 +1943,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 
 1. **Ponding map:** where water stands, where it flows, a slider for rain, and a check for ice on paths.
 2. **Findings:** one list of what was found, with a report, and "Pack to share".
+   - **Then ["Geotiffy for AI agents"](#geotiffy-for-ai-agents-asked-2027-01-01), parts 1 to 3** (the user, 2027-01-01), after the release.
    - **Then release 0.3.0** (the user, 2027-01-01), before "Create a map from photos": with all seven parts of "Findings" done, it is a whole inspection for water, from the survey
      to the client's report. The tag and the release need the user's yes, as always. [What its review has to cover](#before-030).
 3. **Create a map from photos,** with ODX as the optional download.
@@ -1956,8 +1957,7 @@ Drone surveyors who are no survey engineers have to find these tools easy, and e
 10. **Thermal maps.**
 11. **Point clouds** ([planned](#planning-point-clouds)).
 
-Two phases asked for on 2027-01-01 have no place in this order yet, which is the user's to say: ["Geotiffy for AI agents"](#geotiffy-for-ai-agents-asked-2027-01-01) and,
-after it, ["The README and the splash image"](#the-readme-and-the-splash-image-asked-2027-01-01).
+["The README and the splash image"](#the-readme-and-the-splash-image-asked-2027-01-01), asked for on 2027-01-01, comes some time after "Geotiffy for AI agents": its place is the user's to say.
 
 ### Before 0.3.0
 
@@ -1994,7 +1994,9 @@ MCP server is for agents that cannot run commands (chat apps on the desktop), an
 3. The instructions: a skill (and what other agents read) that `geotiffy` itself can write out or install, kept in step with the commands by a test, as the guide's examples are.
 4. Only if part 1 says so: `geotiffy mcp`. Files an agent names are untrusted input as they are now; what it may write and where needs rules (never over a source file, as everywhere).
 
-**Open decisions (the user's):** where it goes in the order (my recommendation: parts 1 to 3 right after 0.3.0, since they are small and every later phase then comes out ready for agents; it no longer rests on agents being most of the users); whether the window gets anything of it, or
+**Decided by the user (2027-01-01):** parts 1 to 3 come right after 0.3.0, before "Create a map from photos", since they are small and every later phase then comes out ready for agents. Part 4 as the research says.
+
+**Open decisions (the user's):** whether the window gets anything of it, or
 stays the place to look at what an agent made; a new dependency for MCP needs the user's agreement, as every one does.
 
 ### The README and the splash image (asked 2027-01-01)
