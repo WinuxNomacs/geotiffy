@@ -346,7 +346,7 @@ fn now() -> String {
 }
 
 /// The date of today where this computer is, as `2026-12-22`: a report made in the evening does not bear the date of tomorrow.
-pub(crate) fn today() -> String {
+pub fn today() -> String {
     let seconds = (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0, |it| it.as_secs());
     let mut local = std::mem::MaybeUninit::zeroed();
     // SAFETY: GDAL reads the number of seconds and writes the parts of the date, both of which outlive the call. All of them are

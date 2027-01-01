@@ -121,6 +121,14 @@ impl Panel {
         }
     }
 
+    /// One that opens on the left when it is needed, and can be closed again.
+    pub fn closed_left(name: &'static str) -> Self {
+        Panel {
+            place: Place::Left,
+            ..Panel::closed(name)
+        }
+    }
+
     /// One that opens below the map, and can be closed again.
     pub fn for_chart(name: &'static str) -> Self {
         Panel {

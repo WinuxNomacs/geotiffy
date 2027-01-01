@@ -160,6 +160,12 @@ places! {
         click(window, "Add");
     };
     tab_goes_around_two_maps: "Split", |window| from_menu(window, "Split", "Beside");
+    tab_goes_around_the_findings: "New file of findings", |window| from_menu(window, "View", "Findings");
+    tab_goes_around_a_finding: "Starts a new page in the report", |window| {
+        let folder = tempfile::tempdir().unwrap();
+        super::findings::start(window, folder.path());
+        super::findings::add_at(window, 20.0, 10.0);
+    };
     tab_goes_around_the_bookmarks: "Close the panel Bookmarks", |window| from_menu(window, "View", "Bookmarks");
     tab_goes_around_the_map_tiles: "Close the panel Map tiles", |window| from_menu(window, "File", "Save map tiles");
     tab_goes_around_the_decorations: "Close the panel Decorations", |window| from_menu(window, "View", "Decorations");

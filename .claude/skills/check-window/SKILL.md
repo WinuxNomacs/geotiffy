@@ -96,6 +96,12 @@ brown lines every 10 over the grey hills at 1:95000, the heavier ones every 50 w
 After a change to water, `water.ps1` (same arguments, best on a large file, with `-X` and `-Y` inside a dark hollow) fills a hollow (`water.png`: a line around the
 water, or a ring where it is too small to see), zooms to it (`water-near.png`), shows it in 3D (`water-3d.png`), and asks where water flows: `flow-ring.png` has the
 ring with how far it has come, unless the file is so small that it was done by then, and `flow.png` the way.
+After a change to the panel "Findings", `findings.ps1` with the same site (`-File` the site of `make_ponds.py`): it opens the panel (`findings-empty.png`), keeps the
+findings in `findings.gpkg`, adds two with clicks on the map, says that the second is a "Safety hazard" with a measurement beyond its limit (`findings-two.png`: two
+numbered marks, the second red with a ring, and its fields below the list), chooses the first by its mark (`findings-first.png`), and takes a pond as the third
+(`findings-pond.png`: "Standing water" in the list, and its mark at the pond). Expect "findings.gpkg exists: True", "fails: True", "first chosen by its mark: True",
+the three findings listed by the command at the end, and "exit code 0x0".
+
 After a change to the job "Find standing water", `ponds.ps1` with the site of `make_ponds.py` (run as `make_sample.py` is, `-File` the site): it finds the ponds
 (`ponds-full.png`: a hollow in the middle, a small one to the south-west, and the roof of the building in blue, with a list that fits the panel), lets
 less rain fall (`ponds-rain.png`: the roof's water only along its west side, and "Fell", "Stands here" and "Ran off"), shows a pond (`ponds-one.png`), sets a drain

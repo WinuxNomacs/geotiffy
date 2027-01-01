@@ -1,0 +1,29 @@
+# The panel "Findings" on the site of make_ponds.py: opens the panel, keeps the findings in a new file, adds two with clicks on the map,
+# says how serious the second is and gives it a measurement beyond its limit, chooses the first by its mark, and takes a pond of the job
+# "Find standing water" as a third. Captures each step, and lists the file with the command at the end. Run from the repository root.
+param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File, [int]$Wait=60)
+. (Join-Path $PSScriptRoot 'drive-window.ps1')
+function Is-Shown($n){ $shown=New-Object Windows.Automation.PropertyCondition($A::NameProperty,$n); $null -ne $w.FindFirst($T::Descendants,$shown) }
+function Wait-For($n){ $since=Get-Date
+  while(-not (Is-Shown $n)){ if(((Get-Date)-$since).TotalSeconds -gt $Wait){ throw "no $n" }; Start-Sleep -Milliseconds 100 }
+  "$n after {0:n1} s" -f ((Get-Date)-$since).TotalSeconds }
+# A place on the map, as fractions of the part of the window between the panels.
+function At($across,$down){ $r=(Find 'Map').Current.BoundingRectangle; [Shot]::Inside($h,[int]($r.X+$r.Width*$across),[int]($r.Y+$r.Height*$down)) }
+try {
+  Start-Sleep -Seconds 3
+  Press 'View'; Press 'Findings'; Wait-For 'New file of findings'; [Shot]::Save($h,"$Out\findings-empty.png")
+  Remove-Item "$Out\findings.gpkg" -ErrorAction SilentlyContinue; Press 'New file of findings'; Start-Sleep -Seconds 2
+  if(-not [Shot]::SaveAs('Keep the findings in', (Join-Path (Resolve-Path $Out) 'findings'))){ throw 'no dialog to keep the findings with' }
+  Wait-For 'None yet.'; "findings.gpkg exists: $(Test-Path "$Out\findings.gpkg")"
+  Press 'Add a finding'; Wait-For 'Click the place on the map. Esc gives up.'; $to=At 0.5 0.5; Click $to.X $to.Y; Wait-For 'Finding 1: Finding 1'
+  Press 'Add a finding'; $to=At 0.3 0.7; Click $to.X $to.Y; Wait-For 'Finding 2: Finding 2'; Start-Sleep 1
+  Choose 'How serious:' 'Safety hazard'; Start-Sleep 1
+  Enter-Number 'Measured' '3.5'; Enter-Number 'Limit' '2'; [Shot]::Key($h, 0x0D); Start-Sleep 1
+  "fails: $(Is-Shown 'It fails: the measurement is beyond the limit.')"; [Shot]::Save($h,"$Out\findings-two.png")
+  # The mark of the first one chooses it.
+  $to=At 0.5 0.5; Click $to.X $to.Y; Start-Sleep 1; "first chosen by its mark: $(Is-Shown 'Finding 1')"; [Shot]::Save($h,"$Out\findings-first.png")
+  Press 'Jobs'; Press 'Find standing water'; Start-Sleep 1; Press 'Find the ponds'; Wait-For 'Every low spot full'; Start-Sleep 2
+  Press 'Pond 2'; Start-Sleep 1; ClickOn (Find 'Confirmed'); Start-Sleep 1; Press 'On a path'; Start-Sleep 1
+  Press 'Add to findings'; Wait-For 'Finding 3: Standing water'; Start-Sleep 2; [Shot]::Save($h,"$Out\findings-pond.png")
+} catch { $failed=$true; "FAILED: $_"; [Shot]::Save($h,"$Out\failed.png") } finally { Stop-It }
+& (Join-Path $PWD 'target\release\geotiffy.exe') findings "$Out\findings.gpkg"

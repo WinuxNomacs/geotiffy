@@ -19,6 +19,7 @@ mod feature_copying;
 mod feature_editing;
 mod file_layers;
 mod files;
+mod findings;
 mod flowing;
 mod ground;
 mod guide;
@@ -451,6 +452,10 @@ struct App {
     /// Places kept under names, which the project keeps.
     bookmarks: Vec<geotiffy_core::Bookmark>,
     bookmark_renaming: bookmarks::BookmarkRenaming,
+    /// What was found on the site, of the panel "Findings".
+    findings: findings::Listing,
+    /// The file for them that the user is asked for, and whether it is one to open.
+    asking_findings: Option<new_layer::MakingLayer>,
     /// Pages to print, which the project keeps.
     layouts: Vec<geotiffy_core::PrintLayout>,
     whole_map: whole_map::WholeMap,
@@ -531,7 +536,7 @@ struct WritingDepths {
     look: Option<VectorStyle>,
 }
 
-const PANELS: usize = 13;
+const PANELS: usize = 14;
 
 /// The places of some panels among the others.
 const LAYERS: usize = 0;
@@ -547,6 +552,7 @@ const WHOLE_MAP: usize = 9;
 const DECORATIONS: usize = 10;
 const JOB: usize = 11;
 const MAP_TILES: usize = 12;
+const FINDINGS: usize = 13;
 
 /// What gives up the edits of layers.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -696,6 +702,7 @@ impl App {
                 Panel::closed("Decorations"),
                 Panel::closed("Job"),
                 Panel::closed("Map tiles"),
+                Panel::closed_left("Findings"),
             ],
             panels_open: [false; PANELS],
             focus: keyboard::Focus::default(),
@@ -727,6 +734,8 @@ impl App {
             theme_renaming: None,
             bookmarks: Vec::new(),
             bookmark_renaming: None,
+            findings: findings::Listing::default(),
+            asking_findings: None,
             layouts: Vec::new(),
             whole_map: whole_map::WholeMap::default(),
             decorating: decorating::Decorating::default(),
@@ -810,6 +819,10 @@ impl App {
         if !self.panels_open[MAP_TILES] {
             self.map_tiles.rest();
         }
+        if !self.panels_open[FINDINGS] {
+            self.findings.stop_placing();
+        }
+        self.findings.settle(&context);
         if !self.panels_open[WHOLE_MAP] {
             self.whole_map.forget();
         }
@@ -1062,6 +1075,16 @@ impl App {
             WHOLE_MAP => return self.show_whole_map(ui),
             DECORATIONS => return self.show_decorations(ui),
             MAP_TILES => return self.show_map_tiles(ui),
+            FINDINGS => {
+                let crs = self.shown_crs().cloned();
+                let has_map = self.here.view.is_some() || self.here.scene.is_some();
+                let took_map = self.findings.takes_click();
+                (self.findings).show(ui, crs.as_ref(), has_map, actions);
+                if !took_map && self.findings.takes_click() {
+                    self.stop_drawing_but(Some(FINDINGS));
+                }
+                return;
+            }
             TABLE => {
                 let was_picking = self.table.is_picking();
                 (self.table).show(ui, &self.map, &mut self.vectors, actions);
@@ -1279,6 +1302,7 @@ impl App {
         self.receive_edits(context);
         self.receive_feature_edits(context);
         self.receive_styles(context);
+        self.receive_findings();
         self.receive_ranges(context);
         self.receive_made(context);
         self.receive_projects(context);
@@ -1918,6 +1942,31 @@ impl App {
                 }
             }
             Action::ShowPlace(area, crs) => self.show_place(area, crs.as_ref()),
+            Action::GoTo(place) => self.go_to(place),
+            Action::AddFinding(finding, crs) => {
+                if !self.panels[FINDINGS].is_open {
+                    self.panels[FINDINGS].is_open = true;
+                }
+                self.findings.add(*finding, crs.as_ref());
+            }
+            Action::NewFindings | Action::OpenFindings => {
+                let opens = matches!(action, Action::OpenFindings);
+                let mut dialog = rfd::FileDialog::new().add_filter("GeoPackage", &["gpkg"]);
+                if !opens {
+                    dialog = dialog.set_file_name("findings.gpkg");
+                }
+                if let Some(frame) = frame {
+                    dialog = dialog.set_parent(frame);
+                }
+                let folders = self.folders.clone();
+                self.ask_for_findings(context, move || match opens {
+                    true => open_dialog::ask(dialog, "Open findings", &folders)
+                        .map(|files| files.into_iter().next()),
+                    false => {
+                        open_dialog::ask_where_to_save(dialog, "Keep the findings in", &folders)
+                    }
+                });
+            }
             Action::ActualSize(layer) => self.show_actual_size(layer, context),
             Action::AboutFile(layer) => self.open_about_file(layer),
             Action::MoveRow(row, to) => {
@@ -2839,6 +2888,42 @@ impl App {
     }
 
     /// The part of the map that a layer of a file covers, whatever kind of file it is.
+    /// Moves the flat map so that a place of it is in sight, as near as it is now. One that is in sight stays where it is.
+    fn go_to(&mut self, place: (f64, f64)) {
+        let canvas = self.here.canvas;
+        if let Some(view) = &mut self.here.view
+            && !canvas.shrink(20.0).contains(view.to_window(canvas, place))
+        {
+            view.centre = place;
+        }
+    }
+
+    /// Asks for the file of the findings, in a thread of its own: one to open, or the name of a new one.
+    fn ask_for_findings(
+        &mut self,
+        context: &egui::Context,
+        ask: impl FnOnce() -> Result<Option<PathBuf>, String> + Send + 'static,
+    ) {
+        if self.asking_findings.is_none() {
+            self.asking_findings = Some(Job::start(context, ask));
+        }
+    }
+
+    fn receive_findings(&mut self) {
+        let Some(result) = (self.asking_findings.as_ref()).and_then(|job| job.result()) else {
+            return;
+        };
+        self.asking_findings = None;
+        match result {
+            Some(Ok(Some(file))) => {
+                let crs = self.shown_crs().cloned();
+                self.findings.keep_in(&file, crs.as_ref());
+            }
+            Some(Ok(None)) | None => {}
+            Some(Err(problem)) => self.messages.push(problem),
+        }
+    }
+
     /// Shows an area of `crs`, and some of what lies around it.
     fn show_place(&mut self, area: Area, crs: Option<&Crs>) {
         let corners = [
@@ -3493,6 +3578,7 @@ impl App {
         self.reloading.clear();
         self.shown.clear();
         self.analysing.standing.close();
+        self.findings.save_now();
         self.guide.delete_files();
         // Nothing of these writes, so there is nothing to wait for.
         self.give_up_vector();

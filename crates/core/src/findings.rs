@@ -384,9 +384,16 @@ impl Findings {
             who: text(&finding.who, "who does it")?,
             measured: number(finding.measured, "the measurement")?,
             unit: word(&finding.unit, "the unit")?,
-            measured_by: finding.measured_by,
+            // How it was measured belongs to a measurement, and the side to a limit: the file has neither without its number.
+            measured_by: match finding.measured {
+                Some(_) => finding.measured_by,
+                None => MeasuredBy::default(),
+            },
             limit: number(finding.limit, "the limit")?,
-            limit_is: finding.limit_is,
+            limit_is: match finding.limit {
+                Some(_) => finding.limit_is,
+                None => LimitIs::default(),
+            },
             limit_from: text(&finding.limit_from, "where the limit is from")?,
             found: date(&finding.found, "the day it was found")?,
             note: text(&finding.note, "the note")?,

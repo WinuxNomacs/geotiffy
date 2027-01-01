@@ -256,6 +256,9 @@ impl App {
         if panel != Some(crate::app::TABLE) {
             self.table.picking = None;
         }
+        if panel != Some(crate::app::FINDINGS) {
+            self.findings.stop_placing();
+        }
     }
 
     pub(in crate::app) fn edit(&mut self, layer: LayerId, step: Step, context: &egui::Context) {
