@@ -2066,6 +2066,48 @@ Decided by the user (2026-12-31):
 - **Water first:** one press shows the ponds. The job does not stop to have trees and buildings checked; they are corrected when a pond looks wrong.
 - **What was not seen stays in its group, marked:** after those that were seen, with "mostly not seen", and hatched on the map.
 
+**Plan of part 5, confirming and the report (drafted 2027-01-01, branch `standing-water-5`; not started)**
+
+What the user does, in the panel "Job", under "Find standing water":
+
+1. **Below the list, for the chosen pond, "On site":**
+   - "Not checked", "Confirmed" or "Not there". A pond starts as "Not checked".
+   - "Depth measured:", a size as everywhere (cm or inches), empty until typed. The list then shows it in place of the survey's depth, marked as measured, and the text below gives both.
+   - "On a path", a tick: a place for ice. A pond on a path that a step holds is named as a place to trip too.
+   - "Note:", one line of text.
+   - The keys Up and Down go through the list, so that a sheet from the site can be typed in without the mouse.
+2. **On the map:** a confirmed pond has a firm outline, one that is not there is faded, and one on a path has a mark. The list has a column for the state, and its groups count what is confirmed.
+3. **A new step, "The report",** as in "Measure stockpiles": a title, and "Save the report". One HTML file that loads nothing from elsewhere:
+   - a map of the ponds with their numbers, over the picture of the site where there is one, else over the shaded surface;
+   - what was set: the rain and what soaks in, or "every low spot full", the drains, and what is hidden as too small;
+   - a table for each group: number, depth (the survey's, and the measured one), area, volume, how full, what holds it, the state and the note;
+   - "Places for ice": the ponds on a path;
+   - "Not seen from above": how many ponds and how much of the water lie there, and that they need a look on site;
+   - what it is: a look at the shape of the ground, no study of drainage, with the date and the name of the survey. No folder and no user name, as in the other reports.
+
+How it is built:
+
+- **A pond is known again by its place,** not by its number: numbers change with a drain, a correction or another survey. What is confirmed is kept with the deepest point of the pond, and belongs to the pond
+  that holds that point. Two that became one keep both records and show the newer; one that is gone is listed as "No longer found", and never dropped without being shown.
+- **Four new columns in the layer of ponds:** `state`, `measured` (in the unit of the heights), `on_path` and `note`. The layer stays one like any other, which "Findings" can take over later.
+- **The engine makes the report** (`standing_water.rs` with `report.rs`, as `stockpiles.rs` does), so the command line and Python have it too: `geotiffy ponds --report FILE.html`, with `--checked FILE` for
+  a layer of ponds whose states it takes, and `--units`. In Python `report=` and `checked=`. The map in it comes from the picture of cells that the window uses.
+- README, CHANGELOG, `docs/command-line.md` and `docs/python.md`; a place in `every_stop.rs`; and the new step in `ponds.ps1` of the skill `check-window`.
+- Left for "Findings": photos, who does what, and a state over time (open, fixed, checked again).
+
+In steps, each tested and committed: (a) the records and their matching by place in the core, with the columns; (b) "On site" in the job, the list and the map; (c) the report in the core, the command and Python;
+(d) the step "The report" in the window; (e) the documents, and a look at the real window. Before (e), the picture and the slider are timed on the trial files, which part 4 left open.
+
+Decided by the user (2027-01-01):
+
+- **Kept in the layer of ponds.** "Save the ponds as a layer" writes what was confirmed with each pond, and the job takes it back from that layer when it is on the map. Not in the project.
+- **"Not there" stays, faded,** at the end of its group, and its water is out of the totals. The report lists these in a short table of their own.
+- **The report holds all ponds that are shown,** each with its state, so it can be made before the visit to the site too.
+- **"On a path" is a tick on each pond.** No layer of paths.
+
+What can go wrong (each gets a test): a pond confirmed, then split by a drain; two confirmed ones that merge under more rain; a record whose place now lies outside every pond; a layer of ponds from another survey,
+or in another system of coordinates; a note with HTML in it (escaped in the report); a depth typed in inches on a survey in metres; a report with no pond at all; a report of thousands of ponds.
+
 **What can go wrong (each gets a test)**
 
 - A roof cut away and a moat around it; a tree against a wall; a surface without a picture, or with one of another date; trees without leaves; a flat roof with a rim; a car.
