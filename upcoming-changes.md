@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 is next: the project remembers its file of findings, then photos.
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 is next: the report with its pages, and the CSV, after the user has confirmed how the pages are set.
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2194,7 +2194,7 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    to write such a file, and the engine's test covers reading it.
    **Not in this part: a project does not remember its file of findings yet,** so it is opened again with "Open a file of findings" after a restart. That needs a new version of the project file
    (`crates/core/src/project.rs`, now 12), and is the first step of part 3, before the photos, whose folder lies beside the same file.
-3. **In work on the branch `findings-3` (2027-01-01).** Built: a project keeps its file of findings (`findings` in the project file, version 13 only with one; `Arranged::findings` in
+3. **Done and merged (2027-01-01, branch `findings-3`).** Built: a project keeps its file of findings (`findings` in the project file, version 13 only with one; `Arranged::findings` in
    `crates/core/src/project.rs`, a test in `tests/projects.rs`; `project.findings` in Python; the window opens the panel with it, and says when the file is gone instead of making it anew:
    a test in `app/tests/findings.rs`). Checked (2027-01-01): GDAL as we build it gives the EXIF of a JPEG (place, height, direction, time and camera), so no new library is needed for it.
    Photos, built: the engine (`crates/core/src/photos.rs`, tests in `tests/photos.rs`): `photo_facts` (place, height, direction, time, camera and orientation from GDAL's EXIF, a drone's direction from
@@ -2204,6 +2204,9 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    (`app/findings/photos.rs`, tests in `app/tests/finding_photos.rs`): "Add photos" under a finding, small pictures, one large on a click, "Take away" (the copy stays), "Add photos by their place"
    (each offered to the nearest finding within 15 m, else a new finding at its place, and one without a place to the chosen finding; nothing is added before "Add them"), and marks on the map with
    the direction of the camera. Decided while building, not asked: 15 m for "near", 500 photos at most at once, 512 MB at most for one.
+   Checked (2027-01-01): Windows 2,170 tests passed and 5 skipped, Python 292 passed and 14 skipped; the el9 container 2,166 passed and 5 skipped, Python 305 passed and 1 skipped; clippy, fmt, ruff and
+   mypy clean. Each new test was seen failing at the assertion its break aims at. The real window on Windows (`findings.ps1 -Photos`, with the photos of `make_photos.py`): both photos offered with
+   their distances, marks with wedges on the map, "Added 2 photos, 1 of them as new findings.", the copies beside the file, and the photo large; exit code 0x0. Not tried: WSL and macOS, and a real phone's photo.
    Not built here, and for the later parts: photos in the report and the pack lose their hidden place (parts 4 and 5); drawing and blurring (part 6).
 4. The report with its pages, and the CSV.
 5. "Pack to share".
