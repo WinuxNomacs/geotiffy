@@ -675,6 +675,8 @@ def ponds(
     rain: tuple[float, float] | None,
     soft: tuple[_Source, bool] | None,
     result: tuple[str, bool] | None,
+    checked: tuple[str, str | None] | None,
+    report: tuple[str, bool, str | None] | None,
     progress: _Progress | None,
 ) -> dict[str, Any]: ...
 def viewshed(

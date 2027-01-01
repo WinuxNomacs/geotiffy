@@ -578,6 +578,62 @@ def test_ponds_are_found_with_what_holds_them_and_a_drain_empties_one(tmp_path):
         raster.ponds(overwrite=True)
 
 
+def test_what_was_seen_on_site_goes_from_a_layer_to_the_ponds_and_their_report(tmp_path):
+    """Two basins in ground that falls to the west, and a layer that somebody drew with what was seen there."""
+    ground = np.tile(np.arange(300, dtype="float32") * 0.001, (160, 1))
+    ground[60:100, 40:80] = 0.04 - 0.3
+    ground[70:90, 230:250] = 0.23 - 0.1
+    geotiffy.write(tmp_path / "site.tif", ground, units="m", crs=32631, bounds=(WEST, NORTH - 16, WEST + 30, NORTH))
+    raster = geotiffy.open(tmp_path / "site.tif")
+
+    def square(column, row, seen):
+        x, y = WEST + column * 0.1, NORTH - row * 0.1
+        ring = [[x, y], [x + 0.5, y], [x + 0.5, y - 0.5], [x, y - 0.5], [x, y]]
+        return {"type": "Feature", "properties": seen, "geometry": {"type": "Polygon", "coordinates": [ring]}}
+
+    drawn = {
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "EPSG:32631"}},
+        "features": [
+            square(235, 75, {"state": "Confirmed", "measured": 0.04, "on_path": 1, "note": "by the door"}),
+            square(150, 20, {"state": "not there"}),
+        ],
+    }
+    (tmp_path / "seen.geojson").write_text(json.dumps(drawn))
+    found = raster.ponds(
+        tmp_path / "ponds.gpkg", as_is=True, checked=tmp_path / "seen.geojson", report=tmp_path / "ponds.html"
+    )
+    large, small = found.ponds
+    assert (large.seen, found.not_found) == (None, 1)
+    assert small.seen == geotiffy.PondSeen(state="confirmed", measured=0.04, on_path=True, note="by the door")
+    page = (tmp_path / "ponds.html").read_text(encoding="utf-8")
+    assert "<h2>Places for ice</h2>" in page and "4.0 cm, measured on site" in page
+    assert str(tmp_path) not in page
+    # The file of the ponds gives it back.
+    again = raster.ponds(as_is=True, checked=tmp_path / "ponds.gpkg", checked_layer="ponds")
+    assert (again.ponds[1].seen, again.not_found) == (small.seen, 0)
+    assert raster.ponds(as_is=True).ponds[1].seen is None
+
+    with pytest.raises(geotiffy.Error, match="exists"):
+        raster.ponds(as_is=True, report=tmp_path / "ponds.html")
+    raster.ponds(as_is=True, report=tmp_path / "ponds.html", units="us", overwrite=True)
+    assert " gal of water" in (tmp_path / "ponds.html").read_text(encoding="utf-8")
+    with pytest.raises(geotiffy.Error, match="cannot write"):
+        raster.ponds(as_is=True, report=tmp_path / "site.tif", overwrite=True)
+    assert geotiffy.open(tmp_path / "site.tif").read().shape == (160, 300)
+    drawn["features"][0]["properties"]["state"] = "maybe"
+    (tmp_path / "seen.geojson").write_text(json.dumps(drawn))
+    with pytest.raises(geotiffy.Error, match='the state "maybe" of feature 1'):
+        raster.ponds(as_is=True, checked=tmp_path / "seen.geojson")
+    for wrong, message in [
+        ({"units": "us"}, "units"),
+        ({"checked_layer": "ponds"}, "checked_layer"),
+        ({"report": tmp_path / "other.html", "units": "imperial"}, "units"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            raster.ponds(as_is=True, **wrong)
+
+
 def test_rain_fills_ponds_in_part_and_soaks_into_what_is_green(tmp_path):
     """Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide, half of it lawn."""
     ground = np.tile(np.arange(300, dtype="float32") * 0.001, (160, 1))

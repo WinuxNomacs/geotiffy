@@ -84,6 +84,7 @@ mod placed_features;
 mod polygonize;
 mod pond_checks;
 mod pond_picture;
+mod pond_report;
 mod print_files;
 mod profile;
 mod project;
@@ -243,6 +244,7 @@ pub use placed_features::{Found, OnFeature, PlacedFeatures, PointShape, Reach, V
 pub use polygonize::{MOST_POLYGONS, Polygonize, Polygonized, preview_polygons, write_polygons};
 pub use pond_checks::{CHECK_COLUMNS, PondCheck, PondState, read_pond_checks};
 pub use pond_picture::PondPicture;
+pub use pond_report::PondReport;
 pub use print_files::{PrintedFiles, is_of_each_page};
 pub use profile::{LineOfSight, Profile, ProfilePoint, ProfileValues};
 pub use project::{

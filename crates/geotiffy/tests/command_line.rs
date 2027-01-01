@@ -6422,6 +6422,135 @@ fn rain_fills_ponds_in_part_and_soaks_into_soft_ground() {
 }
 
 #[test]
+fn what_was_seen_on_site_goes_from_a_layer_to_the_ponds_their_file_and_the_report() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Two basins with upright sides in ground that falls to the west: 30 cm deep on 4 x 4 m, and 10 cm on 2 x 2 m.
+    let site = at("site.tif");
+    test_files::write_surface(Path::new(&site), (300, 160), 0.1, |column, row| {
+        let within = |left: usize, top: usize, side: usize| {
+            (left..left + side).contains(&column) && (top..top + side).contains(&row)
+        };
+        match () {
+            () if within(40, 60, 40) => 0.04 - 0.3,
+            () if within(230, 70, 20) => 0.23 - 0.1,
+            () => column as f32 * 0.001,
+        }
+    });
+    // Somebody drew a square in the small basin and one on the slope, and typed what was seen.
+    let (west, north) = test_files::GROUND_CORNER;
+    let square = |column: f64, row: f64, seen: &str| {
+        let (x, y) = (west + column * 0.1, north - row * 0.1);
+        let (east, south) = (x + 0.5, y - 0.5);
+        format!(
+            r#"{{"type":"Feature","properties":{{{seen}}},"geometry":{{"type":"Polygon","coordinates":[[[{x},{y}],[{east},{y}],[{east},{south}],[{x},{south}],[{x},{y}]]]}}}}"#
+        )
+    };
+    let seen = at("seen.geojson");
+    let typed = format!(
+        r#"{{"type":"FeatureCollection","crs":{{"type":"name","properties":{{"name":"EPSG:32631"}}}},"features":[{},{}]}}"#,
+        square(
+            235.0,
+            75.0,
+            r#""state":"Confirmed","measured":0.04,"on_path":1,"note":"by the door""#
+        ),
+        square(150.0, 20.0, r#""state":"not there""#),
+    );
+    fs::write(&seen, typed).unwrap();
+    let (result, report) = (at("ponds.gpkg"), at("ponds.html"));
+    let with_checks = ["ponds", &site, "--as-is", "--checked", &seen];
+    let (code, text, errors) =
+        run(&[&with_checks[..], &[&result, "--report", &report, "--json"]].concat());
+    assert_eq!(code, Some(0), "{errors}");
+    assert!(
+        errors.contains("1 of the places that were looked at on site hold no pond now"),
+        "{errors}"
+    );
+    let found: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(found["not_found"], json!(1));
+    assert_eq!(found["ponds"][0]["seen"], Value::Null);
+    let wanted =
+        json!({ "state": "confirmed", "measured": 0.04, "on_path": true, "note": "by the door" });
+    assert_eq!(found["ponds"][1]["seen"], wanted);
+    let page = fs::read_to_string(&report).unwrap();
+    for part in [
+        "<h2>Places for ice</h2>",
+        "4.0 cm, measured on site",
+        "by the door",
+        "1 place that was looked at",
+    ] {
+        assert!(page.contains(part), "{part}: {page}");
+    }
+    assert!(!page.contains(folder.path().to_str().unwrap()));
+    // The file of the ponds says it too, and gives it back.
+    let again = run_json(&["ponds", &site, "--as-is", "--checked", &result, "--json"]);
+    assert_eq!(
+        (&again["ponds"][1]["seen"], &again["not_found"]),
+        (&wanted, &json!(0))
+    );
+    // Without a layer of checks the JSON is as it was.
+    let plain = run_json(&["ponds", &site, "--as-is", "--json"]);
+    assert!(plain.get("not_found").is_none() && plain["ponds"][1].get("seen").is_none());
+
+    // A report is replaced only when asked, in the units asked for, and the survey never.
+    let (code, _, errors) = run(&["ponds", &site, "--as-is", "--report", &report]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("exists"), "{errors}");
+    let us = [
+        "ponds",
+        &site,
+        "--as-is",
+        "--report",
+        &report,
+        "--overwrite",
+        "--units",
+        "us",
+    ];
+    assert_eq!(run(&us).0, Some(0));
+    let page = fs::read_to_string(&report).unwrap();
+    assert!(
+        page.contains(" gal of water") && !page.contains("Places for ice"),
+        "{page}"
+    );
+    let survey = fs::read(&site).unwrap();
+    let (code, _, errors) = run(&["ponds", &site, "--as-is", "--report", &site, "--overwrite"]);
+    assert_eq!(code, Some(1), "{errors}");
+    assert!(fs::read(&site).unwrap() == survey);
+    // Nor the layer that says what was seen, which a report named like it would replace.
+    let checks = fs::read(&seen).unwrap();
+    let onto = [
+        "ponds",
+        &site,
+        "--as-is",
+        "--checked",
+        &seen,
+        "--report",
+        &seen,
+        "--overwrite",
+    ];
+    assert_eq!(run(&onto).0, Some(1));
+    assert!(fs::read(&seen).unwrap() == checks);
+    // Options that belong to nothing are refused.
+    for wrong in [
+        &["--overwrite"][..],
+        &["--picture", &site],
+        &["--units", "us"],
+        &["--checked-layer", "ponds"],
+    ] {
+        let (code, _, errors) = run(&[&["ponds", &site, "--as-is"], wrong].concat());
+        assert_eq!(code, Some(2), "{wrong:?}: {errors}");
+    }
+    let (code, _, errors) = run(&["ponds", &site, "--as-is", "--checked", &site]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("cannot open"), "{errors}");
+}
+
+#[test]
 fn ponds_are_listed_and_drawn_and_a_drain_empties_one() {
     let folder = tempfile::tempdir().unwrap();
     let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
