@@ -55,9 +55,10 @@ pub const MOST_LAYERS: usize = 1000;
 /// hold it, which the programs before the later ones read: 1 without basemaps, 2 without vector layers, 3 without live
 /// layers, 4 without a 3D view, 5 without curvature, terrain over a distance or statistics around each pixel, 6
 /// without the scales of layers, groups, map themes, a second view and bookmarks, 7 without decorations, 8 without
-/// layouts to print, 9 without what the heights of a raster count from, 10 without folders of tiles, and 11 without the
-/// ground of the map.
-const VERSION: u32 = 12;
+/// layouts to print, 9 without what the heights of a raster count from, 10 without folders of tiles, 11 without the
+/// ground of the map, and 12 without a file of findings.
+const VERSION: u32 = 13;
+const VERSION_WITHOUT_FINDINGS: u32 = 12;
 const VERSION_WITHOUT_GROUND: u32 = 11;
 const VERSION_WITHOUT_TILES: u32 = 10;
 const VERSION_WITHOUT_SAID_HEIGHTS: u32 = 9;
@@ -163,6 +164,8 @@ pub struct Arranged {
     /// The raster whose heights the 3D view and the tools of the window use, by its place among the layers, when the user has
     /// said it.
     pub ground: Option<usize>,
+    /// The file of the findings of the site, which the panel "Findings" of the window keeps.
+    pub findings: Option<PathBuf>,
 }
 
 /// A map theme of a project: its layers by their places in the list, and its groups by their places among the groups, each
@@ -1312,8 +1315,10 @@ impl Project {
         });
         Ok(ProjectFile {
             // Where the 3D view draws features is said in the version that has the 3D view.
-            geotiffy_project: if self.arranged.ground.is_some() {
+            geotiffy_project: if self.arranged.findings.is_some() {
                 VERSION
+            } else if self.arranged.ground.is_some() {
+                VERSION_WITHOUT_FINDINGS
             } else if has(|content| match content {
                 LayerContent::File { file, tiles, .. } => tiles.is_some() || file.is_dir(),
                 _ => false,
@@ -1381,6 +1386,14 @@ impl Project {
                 })
                 .collect(),
             ground: self.arranged.ground.map(|place| place + 1),
+            findings: (self.arranged.findings.as_ref())
+                .map(|file| match relative(file, folder) {
+                    Some(name) => Ok(name),
+                    None => (file.to_str()).map(str::to_owned).ok_or_else(|| {
+                        Error::new(format!("the name {} is not text", file.display()))
+                    }),
+                })
+                .transpose()?,
             decorations: (!self.arranged.decorations.is_empty())
                 .then(|| self.arranged.decorations.clone()),
             layouts: (self.arranged.layouts.iter())
@@ -2114,6 +2127,11 @@ fn parse(text: &[u8], folder: &Path) -> Result<Project> {
         }
         arranged.ground = Some(place);
     }
+    if let Some(name) = &document.findings {
+        let file = resolve(name, folder)
+            .ok_or_else(|| Error::new("its file of findings cannot be named"))?;
+        arranged.findings = Some(file);
+    }
     let scene = document
         .scene
         .map(|entry| entry.scene(&layers))
@@ -2659,6 +2677,9 @@ struct ProjectFile {
     /// Counted from the top, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ground: Option<usize>,
+    /// The file of findings, named from the folder of the project where it lies in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    findings: Option<String>,
 }
 
 /// A bookmark in a project file.

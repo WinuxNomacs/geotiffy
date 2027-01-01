@@ -2194,7 +2194,10 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    to write such a file, and the engine's test covers reading it.
    **Not in this part: a project does not remember its file of findings yet,** so it is opened again with "Open a file of findings" after a restart. That needs a new version of the project file
    (`crates/core/src/project.rs`, now 12), and is the first step of part 3, before the photos, whose folder lies beside the same file.
-3. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
+3. **In work on the branch `findings-3` (2027-01-01).** Built: a project keeps its file of findings (`findings` in the project file, version 13 only with one; `Arranged::findings` in
+   `crates/core/src/project.rs`, a test in `tests/projects.rs`; `project.findings` in Python; the window opens the panel with it, and says when the file is gone instead of making it anew:
+   a test in `app/tests/findings.rs`). Checked (2027-01-01): GDAL as we build it gives the EXIF of a JPEG (place, height, direction, time and camera), so no new library is needed for it.
+   Next: photos. Photos: copies beside the file, place and direction from the photo, on the map, offered to the nearest finding.
 4. The report with its pages, and the CSV.
 5. "Pack to share".
 6. Drawing on photos and blurring by hand.

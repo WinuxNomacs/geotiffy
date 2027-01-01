@@ -773,6 +773,8 @@ grouped.save("survey.geotiffy")
   another) and, when it was seen in 3D, its 3D view. In 3D, a longer side given as `size` is the width and the height two thirds of it,
   and the sky around the ground is see-through. Decorations are left out of a picture in 3D, with an `IncompletePicture` warning. It is
   drawn on a graphics card or else a software adapter; without either, it is a `geotiffy.Error` that says so.
+- `project.findings` is the file of the findings of the site, which the panel "Findings" of the window shows with the project: `None`, or a path that
+  `geotiffy.Findings.open` reads. Earlier versions of Geotiffy refuse a project that has one.
 - `project.decorations` is what is drawn over the map, as the panel "Decorations" of the window draws it, and the project keeps it. See
   below.
 - A project that the window saved with two views keeps them when Python saves it again: a view whose theme is no longer in

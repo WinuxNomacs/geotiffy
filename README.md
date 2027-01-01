@@ -283,7 +283,8 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 
 - "Findings" in the menu "View" is the list of what was found on a site, whatever found it: each finding with its place, how serious it is, what
   to do about it and who does it. "New file of findings" asks where to keep them, a GeoPackage of points that every program for maps opens and that
-  `geotiffy findings` and Python read and change as well. It is written with every change, so nothing has to be saved.
+  `geotiffy findings` and Python read and change as well. It is written with every change, so nothing has to be saved. A project keeps which
+  file it is, and opens the panel with it again.
 - "Add a finding", then a click on the map, puts one there as a numbered mark: orange to red by how serious it is, grey once it is "Fixed" and green
   once it was "Checked again". A click on a mark or on its row shows the finding below the list, "Move it" gives it another place, and "Delete" asks twice.
 - "Measured:" takes a number and its unit, "On the survey" or "On site" says where it was measured, and "Limit:" what it may be at most or has to

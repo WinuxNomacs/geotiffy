@@ -43,7 +43,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   as a numbered mark whose colour says how serious it is: grey once it is fixed, green once it was checked again. A click on a mark or on its row shows the finding,
   to say what to do about it and who does it, and to type a measurement and its limit, which then says whether it passes. "Levels" takes your own words for how serious,
   and "The survey" its date, equipment and conditions. In the job "Find standing water", "Add to findings" puts the chosen pond into the list, with its depth, measured
-  on site where it was, its note, and that it is a place for ice when it is on a path.
+  on site where it was, its note, and that it is a place for ice when it is on a path. A project keeps its file of findings (`project.findings` in Python),
+  and comes back with it. Earlier versions of Geotiffy refuse a project that has one.
 
 ## 0.2.0 - 2026-12-31
 

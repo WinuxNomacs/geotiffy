@@ -37,6 +37,8 @@ pub struct Given {
     decorations: Option<String>,
     /// The place of the layer that is the ground, when the user of the window has said it.
     ground: Option<usize>,
+    /// The file of findings.
+    findings: Option<PathBuf>,
     /// Each as [`ProjectLayout::to_json`] writes it.
     layouts: Vec<String>,
 }
@@ -504,6 +506,7 @@ pub struct Loaded {
     decorations: Option<String>,
     /// The place of the layer that is the ground, when the user of the window has said it.
     ground: Option<usize>,
+    findings: Option<PathBuf>,
     layouts: Vec<String>,
 }
 
@@ -719,6 +722,7 @@ impl Given {
                 },
                 layouts,
                 ground,
+                findings: self.findings,
             },
             scene,
             crs: read(self.crs)?,
@@ -847,6 +851,7 @@ pub fn load_project(py: Python, file: PathBuf) -> PyResult<(Loaded, Vec<String>)
         views: views_of(&project.views),
         bookmarks,
         ground: arranged.ground,
+        findings: arranged.findings.clone(),
         decorations: (!arranged.decorations.is_empty()).then(|| arranged.decorations.to_json()),
         layouts: arranged
             .layouts

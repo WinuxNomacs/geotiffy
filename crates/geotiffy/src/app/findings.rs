@@ -123,7 +123,6 @@ fn colour(finding: &Finding, levels: &[String]) -> Color32 {
 }
 
 impl Listing {
-    #[cfg(test)]
     pub fn file(&self) -> Option<&Path> {
         self.kept.as_ref().map(|kept| kept.file.as_path())
     }
@@ -185,6 +184,27 @@ impl Listing {
             }
             Err(error) => self.problem = Some(format!("{error}.")),
         }
+    }
+
+    /// Takes the file of findings of a project that is opened. One that is gone is said, and not made anew: its findings
+    /// may lie elsewhere.
+    pub fn open(&mut self, file: &Path) {
+        self.close();
+        match file.exists() {
+            true => self.keep_in(file, None),
+            false => {
+                self.problem = Some(format!(
+                    "The file of findings of the project is not there: {}.",
+                    file.display()
+                ));
+            }
+        }
+    }
+
+    /// Saves what is not saved yet, and lets go of the file.
+    pub fn close(&mut self) {
+        self.save_now();
+        *self = Listing::default();
     }
 
     /// Writes the file when the findings have changed. What goes wrong is said in the panel, and they stay as they are.

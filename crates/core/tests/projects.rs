@@ -145,7 +145,7 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
             "it is not a project made by Geotiffy",
         ),
         (
-            changed(&|it| it["geotiffy_project"] = 13.into()),
+            changed(&|it| it["geotiffy_project"] = 14.into()),
             "it was made by a later version of Geotiffy",
         ),
         (
@@ -272,6 +272,53 @@ fn damaged_or_hostile_projects_are_refused_with_the_reason() {
     fs::write(&hostile, vec![b' '; 64 * 1024 * 1024 + 1]).unwrap();
     let error = Project::load(&hostile).unwrap_err().to_string();
     assert!(error.ends_with("it is too large for a project"), "{error}");
+}
+
+#[test]
+fn a_project_keeps_its_file_of_findings_by_a_name_that_moves_with_it() {
+    let (folder, file, mut project) = survey();
+    let saved = |file: &Path| -> serde_json::Value {
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    project.save(&file, false).unwrap();
+    assert!(saved(&file).get("findings").is_none());
+    let before = saved(&file)["geotiffy_project"].as_u64().unwrap();
+    assert!(before < 13, "{before}");
+    // Beside the project: named from its folder, so that both can move together.
+    let findings = file.parent().unwrap().join("notes").join("site.gpkg");
+    project.arranged.findings = Some(findings.clone());
+    project.save(&file, true).unwrap();
+    let mut document = saved(&file);
+    // Versions before it read 12 at most.
+    assert_eq!(document["geotiffy_project"], 13);
+    assert_eq!(document["findings"], "notes/site.gpkg");
+    let opened = Project::load(&file).unwrap();
+    assert_eq!(opened.arranged.findings, Some(findings));
+    assert_eq!(opened, project);
+    // Elsewhere: named in full.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let far = elsewhere.path().join("far.gpkg");
+    project.arranged.findings = Some(far.clone());
+    project.save(&file, true).unwrap();
+    assert_eq!(saved(&file)["findings"], far.to_str().unwrap());
+    assert_eq!(Project::load(&file).unwrap().arranged.findings, Some(far));
+
+    let hostile = folder.path().join("hostile.geotiffy");
+    // Windows reaches devices through such names.
+    let device = if cfg!(windows) {
+        "\\\\.\\PhysicalDrive0"
+    } else {
+        ""
+    };
+    for name in ["", device] {
+        document["findings"] = name.into();
+        fs::write(&hostile, document.to_string()).unwrap();
+        let refused = Project::load(&hostile).unwrap_err().to_string();
+        assert!(
+            refused.contains("its file of findings cannot be named"),
+            "{refused}"
+        );
+    }
 }
 
 #[test]
@@ -923,6 +970,7 @@ fn a_map_theme_shows_layers_and_groups_as_it_keeps_them_and_hides_a_layer_it_doe
     // hills [below] .lower
     project.arranged = Arranged {
         ground: None,
+        findings: None,
         groups: vec![ProjectGroup {
             name: "below".into(),
             is_visible: true,
