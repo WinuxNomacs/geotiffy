@@ -9561,3 +9561,167 @@ fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
     assert_eq!(kept["not_kept"], json!([]));
     assert_eq!(kept["findings"][0]["who"], "The crew");
 }
+
+#[test]
+fn pack_puts_a_project_with_its_files_and_findings_into_a_folder_or_a_zip() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    fs::create_dir(at("job")).unwrap();
+    let hills = at("job/hills.tif");
+    test_files::write_hills(
+        Path::new(&hills),
+        32631,
+        (500_000.0, 4_983_000.0),
+        (2.0, -2.0),
+    );
+    test_files::build_overviews(Path::new(&hills), "AVERAGE", &[2], true);
+    // A made-up place: on the equator at the middle of UTM zone 31.
+    let exif = [
+        ("EXIF_GPSLatitude", "(0) (0) (0)"),
+        ("EXIF_GPSLatitudeRef", "N"),
+        ("EXIF_GPSLongitude", "(3) (0) (0)"),
+        ("EXIF_GPSLongitudeRef", "E"),
+        ("EXIF_Model", "Model 5"),
+    ];
+    test_files::write_photo(Path::new(&at("door.jpg")), (32, 24), &exif, None);
+    let site = at("job/site.gpkg");
+    assert_eq!(
+        run(&["findings", &site, "--new", "--crs", "32631"]).0,
+        Some(0)
+    );
+    let added = run(&[
+        "findings",
+        &site,
+        "--add",
+        "--at-photo",
+        &at("door.jpg"),
+        "--title",
+        "A step",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    let relief = json!({"geotiffy_style": 1, "show": {"relief": {"band": 1, "light": {"direction": 315, "height": 45, "exaggeration": 1}}}});
+    let project = json!({
+        "geotiffy_project": 13,
+        "crs": null,
+        "view": null,
+        "layers": [{"file": "hills.tif", "name": "Hills", "shown": true, "opacity": 1.0, "style": relief}],
+        "findings": "site.gpkg",
+    });
+    let map = at("job/map.geotiffy");
+    fs::write(&map, project.to_string()).unwrap();
+
+    // What it would hold, without writing anything.
+    let listed = run(&["pack", &map, "--list"]);
+    assert_eq!(listed.0, Some(0), "{}", listed.2);
+    let lines: Vec<&str> = listed.1.lines().collect();
+    assert_eq!(lines.len(), 5, "{}", listed.1);
+    assert!(
+        lines[0].contains("  files/hills.tif  from "),
+        "{}",
+        listed.1
+    );
+    assert!(lines[4].starts_with("4 files, "), "{}", listed.1);
+    assert_eq!(
+        listed.2,
+        "note: 1 photo goes as it is, with what it says of its place, its time and the camera\n"
+    );
+    let as_json = run_json(&["pack", &map, "--list", "--json"]);
+    let names: Vec<&str> = (as_json["files"].as_array().unwrap().iter())
+        .map(|file| file["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "files/hills.tif",
+            "files/hills.tif.ovr",
+            "findings/site.gpkg",
+            "findings/site-photos/door.jpg"
+        ]
+    );
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+
+    // A folder, with the report.
+    let pack = at("To share");
+    let packed = run_json(&[
+        "pack",
+        &map,
+        &pack,
+        "--report",
+        "--report-title",
+        "The site",
+        "--per-page",
+        "1",
+        "--under",
+        &hills,
+        "--json",
+    ]);
+    assert_eq!(packed["zip"], false, "{packed}");
+    assert_eq!(packed["project"], "To share.geotiffy");
+    assert_eq!(packed["report"], "To share-report.html");
+    assert_eq!(packed["csv"], "To share-findings.csv");
+    assert_eq!(packed["count"], 7);
+    let inside = |name: &str| Path::new(&pack).join(name);
+    for file in as_json["files"].as_array().unwrap() {
+        let name = file["name"].as_str().unwrap();
+        assert_eq!(
+            fs::metadata(inside(name)).unwrap().len(),
+            file["bytes"].as_u64().unwrap(),
+            "{name}"
+        );
+    }
+    let html = fs::read_to_string(inside("To share-report.html")).unwrap();
+    assert!(html.contains("<h1>The site</h1>") && html.contains("A step"));
+    // The pack is a project like any other, with its findings.
+    let moved = at("moved");
+    fs::rename(&pack, &moved).unwrap();
+    let there = Path::new(&moved).join("To share.geotiffy");
+    let picture = run(&["picture", there.to_str().unwrap(), &at("map.png")]);
+    assert_eq!(picture.0, Some(0), "{}", picture.2);
+    let findings = Path::new(&moved).join("findings").join("site.gpkg");
+    let found = run_json(&["findings", findings.to_str().unwrap(), "--json"]);
+    assert_eq!(found["findings"][0]["title"], "A step");
+    assert_eq!(found["findings"][0]["photos_gone"], json!([]));
+
+    // A zip, which is never replaced unasked.
+    let zip = at("site.zip");
+    let packed = run(&["pack", &map, &zip]);
+    assert_eq!(packed.0, Some(0), "{}", packed.2);
+    assert!(packed.1.starts_with("Packed 5 files, "), "{}", packed.1);
+    assert!(packed.1.trim_end().ends_with("site.zip"), "{}", packed.1);
+    let bytes = fs::read(&zip).unwrap();
+    assert!(bytes.starts_with(b"PK\x03\x04"));
+    let has = |name: &str| {
+        bytes
+            .windows(name.len())
+            .any(|part| part == name.as_bytes())
+    };
+    assert!(has("site/site.geotiffy") && has("site/findings/site-photos/door.jpg"));
+    let again = run(&["pack", &map, &zip]);
+    assert_eq!(again.0, Some(1));
+    assert!(
+        again.2.ends_with("site.zip: it exists already\n"),
+        "{}",
+        again.2
+    );
+    assert_eq!(run(&["pack", &map, &zip, "--overwrite"]).0, Some(0));
+
+    // What cannot be.
+    let wrong = run(&["pack", &map]);
+    assert_eq!(wrong.0, Some(2), "{}", wrong.2);
+    let wrong = run(&["pack", &map, &at("other"), "--per-page", "1"]);
+    assert_eq!(wrong.0, Some(2), "{}", wrong.2);
+    fs::remove_file(&hills).unwrap();
+    let gone = run(&["pack", &map, &at("other")]);
+    assert_eq!(gone.0, Some(1));
+    assert!(
+        gone.2.contains("the layer Hills: cannot read "),
+        "{}",
+        gone.2
+    );
+    assert!(!Path::new(&at("other")).exists());
+}

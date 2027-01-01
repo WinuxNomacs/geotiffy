@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5 is next: "Pack to share". After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Next: part 6, drawing on photos and blurring by hand, to be planned with the user. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1966,7 +1966,7 @@ The review before the release branch (skill `package-release`) covers these as w
 - **Two checks of "One ground" that were not done** (merged 2026-12-31, `0369e18`; the user, 2027-01-01):
   1. The real window on Linux (WSL): an orthophoto over its surface model in 3D, and "Fill with water" from it. Only the automated tests ran there; `check-window/ground.ps1` does this on Windows.
   2. The Python test of the ground in `crates/python/tests/test_maps.py` was never seen to fail: break the code that it covers on purpose, see it fail at its own assertion, then restore it.
-- The window of "Findings" in WSL and on macOS, which parts 2 to 4 tried on Windows only, and a real photo of a phone. The report printed from a browser other than Edge.
+- The window of "Findings" in WSL and on macOS, which parts 2 to 5 tried on Windows only, a zip of "Pack to share" opened with Explorer and on a Mac, and a real photo of a phone. The report printed from a browser other than Edge.
 - The upgrade from 0.2.0, with a project and settings written by it.
 
 ### Geotiffy for AI agents (asked 2027-01-01)
@@ -2205,6 +2205,9 @@ One list of what was found on a site, whatever found it (water now, thermal and 
   summary and the map have a page of their own, a choice "On each page:" of one finding, two, or as many as fit, and a tick "Starts a new page" on each finding. Nothing is ever cut across two pages.
   A PDF written by Geotiffy itself is not part of this phase.
 - **A photo that is added is copied** into a folder beside the file of findings. The original stays as it is.
+- **"Pack to share" (2027-01-01):** a folder, and one zip file instead when asked ("Folder, zip on request"). Photos go **as they are**, with what they say of
+  place, time and camera, and the window says so before it packs ("As they are"). The report and the CSV go along with a tick "With the report", for who has no Geotiffy
+  ("Yes, with a tick").
 - **Drawing on photos (arrow, circle, text) and blurring by hand** (a rectangle over homes, cars and signs) are the last part before the documents. The original is never changed. Blurring found by itself is left for later.
 
 **Design**
@@ -2219,7 +2222,7 @@ One list of what was found on a site, whatever found it (water now, thermal and 
 - **Photos:** "Add photos" on a finding. A photo that holds its place is shown on the map with its direction, and offered to the nearest finding.
 - **The report:** "Save the report" in the panel: a summary by level and state, a map with the numbers, then each finding with its photos, the measurement against its limit, what to do and who. A CSV as well.
 - **"Pack to share",** beside "Save project as": the project, every file of its layers, the findings and their photos in one folder or zip that opens on another computer.
-- A limit is typed with its source, and Geotiffy never says which rule applies to a place. Photos that leave the computer (report, CSV, pack) lose their hidden place and other personal data.
+- A limit is typed with its source, and Geotiffy never says which rule applies to a place. Photos in the report lose their hidden place and other personal data; in a pack they go as they are (the user, 2027-01-01).
 
 **Checked in the code (2027-01-01)**
 
@@ -2272,7 +2275,25 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    The real window on Windows (`findings.ps1 -Photos`): the section opened, "Two findings" chosen, report and table saved through their dialogs; that report printed to 4 pages, two findings on each.
    Not tried: WSL and macOS; a real phone's photo; a browser other than Edge. Not built: the project does not keep the title and "On each page:", which start anew with the program.
    Seen on the way, not changed: the first page of the printed report is half empty when the map does not fit under the counts; the numbers on the map sit close to their dots.
-5. "Pack to share".
+5. **Done (2027-01-01):** "Pack to share". The engine (`crates/core/src/pack.rs`, tests in `tests/packing.rs`; the zip is written by
+   `zip_out.rs`, stored and of any size, with no new library): `Project::packing` lists what goes in and what does not, `Packing::save` writes a folder, or a zip when the name
+   ends in `.zip`. In the pack: the project under the name of the pack, `files/` (the file of every layer with what belongs to it: what GDAL names beside it, and what is
+   named after it whole, as its style; a second file of the same name goes to `files/2/`), folders of tiles as folders, `pictures/` of the layouts, `findings/` with the
+   photos that findings name, and the report and CSV when asked. Said, not packed: basemaps, and files that a virtual raster names in other folders. A layer whose file is
+   gone is an error. The command is `geotiffy pack` (`crates/geotiffy/src/pack.rs`, `docs/command-line.md`), Python has `Project.pack_list()` and `Project.pack()`
+   (`tests/test_packing.py`, where Python's `zipfile` reads the zip), and the window the panel "Pack to share", opened from the menu "File" (`app/packing.rs`, tests in
+   `app/tests/packing.rs` and `every_stop.rs`): how many files and how large, the folders they come from, the list "Files", what is not packed, the ticks "As one zip file"
+   and "With the report", which takes the title and "On each page:" of the panel "Findings".
+   A risk, and what is done about it: a project made by somebody else can name any file of the computer as a layer or a picture, and a pack copies it. So the panel says
+   in sight which folders the files come from, the list names each, and beside a layer only what GDAL names in its folder or what carries its whole name goes along.
+   Checked: every new test seen failing once at the line its break aims at (not the test of free space, nor the walk with Tab). Windows: 2,203 Rust tests passed, 5 skipped;
+   Python 296 passed, 14 skipped; clippy, fmt, ruff and mypy clean. In the el9 container: 2,199 Rust tests passed, 5 skipped; Python 309 passed, 1 skipped.
+   By hand: a zip with a made-up file of 4.5 GB and a small one after it, packed in 14 s, read whole by Python's `zipfile`, and listed by Windows' `tar` and .NET. That
+   showed the old date of a zip hours off in programs that read it as local time, so it is written as local time now (the time in UTC is in the extended field).
+   The real window on Windows (`findings.ps1 -Photos`, which now ends with the pack): packed 7 files into a new folder, and `geotiffy pack --list` of the packed project
+   names only files inside that folder.
+   Not tried: WSL and macOS; Explorer itself on the zip; a disk too full (the refusal has no test, since a full disk cannot be made in one); layers on two drives.
+   Seen on the way, not changed: with a job open on the right, the ticks of the panel lie below the fold and need scrolling.
 6. Drawing on photos and blurring by hand.
 7. Documents, and the real window (`check-window`).
 

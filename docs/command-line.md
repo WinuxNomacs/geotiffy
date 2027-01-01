@@ -75,6 +75,7 @@ geotiffy picture areas.geojson map.png [--size ...] [--basemap ...] [--overwrite
 geotiffy picture points.csv map.png [--columns ...] [--separator ...] [--decimal ...] [--crs EPSG] [--size ...]
 geotiffy tiles map.tif tiles.mbtiles|FOLDER [--levels 14-21] [--format png|jpeg|webp] [--quality 1-100] [--tile-size 256|512] [--style ...] [--theme NAME] [--layer NAME] [--crs EPSG] [--other-computers] [--overwrite] [--json]
 geotiffy print map.geotiffy page.pdf [--layout NAME] [--dpi DOTS] [--jpeg QUALITY] [--page NUMBER] [--other-computers] [--overwrite]
+geotiffy pack map.geotiffy FOLDER|pack.zip [--report [--report-title TEXT] [--per-page 1|2|fit] [--under RASTER]] [--list] [--other-computers] [--overwrite] [--json]
 geotiffy licences                        prints the licences of geotiffy and of everything built into it
 geotiffy help convert                    describes a command and its options
 ```
@@ -2235,6 +2236,36 @@ from above in a coordinate system is placed on the earth (a geospatial viewport,
 degrees and its coordinate system), so that readers which know of it give the place under the pointer; of a map partly off the page, the
 part on it. A map with no coordinate system, or seen in 3D, is not placed, and a note says so. The document's title is the layout's
 name, the credits of basemaps are in its information, and it has no date, so the same layout gives the same file.
+
+## pack
+
+Packs a [project](#projects) with everything it is made of into one folder, or into one zip file when the result's name ends in `.zip`, to hand to somebody else. Nothing is
+changed where it lies, and every file goes as it is. The project in the pack has the name of the pack (`site.geotiffy` in the folder `site`, or in `site.zip`, which holds one
+folder `site`), and names its files from its own folder, so it opens wherever the pack lies.
+
+The pack holds:
+
+- `files/`: the file of every layer, hidden ones too, with the files that belong to it: those that its kind consists of (the parts of a Shapefile, a world file, overviews),
+  and those named after it whole, as its style is. A second file of the same name goes to `files/2/`, a third to `files/3/`. A folder of tiles is a folder there, with the
+  tiles that are one raster.
+- `pictures/`: the pictures of its layouts.
+- `findings/`: the file of findings of the project, and in the folder beside it the photos that its findings name. **Photos go as they are, with what they say of their
+  place, their time and the camera**; the report below holds their pixels alone.
+
+Not in the pack, and said in a note: basemaps, which are drawn from the internet where the pack is opened too (a service that was added on this computer only once it is
+added there), and files that a layer names in other folders, as a virtual raster does. A layer whose file is gone is an error, and nothing is written.
+
+- `--report`: puts the report of the findings and their table beside the project, for who has no Geotiffy: `NAME-report.html` and `NAME-findings.csv`, as `--report` and
+  `--csv` of [`findings`](#findings) write them. `--report-title`, `--per-page` and `--under` are those of `findings`. A project without findings is an error.
+- `--list`: only says what the pack would hold, each file with its size and where it lies, and writes nothing. The result may be left out.
+- `--overwrite` replaces a zip file that is there. A folder that holds anything is never replaced, and neither is a file of the project.
+- `--other-computers` as for [`picture`](#picture).
+
+The zip is not compressed, since rasters and photos are packed already, and may be larger than 4 GB, which every current program for zip files reads. The disk must have room
+for all of it, or nothing is written. Stopped with Ctrl+C, it leaves nothing behind.
+
+In JSON: `result`, `zip` (`true` or `false`), `project`, `report` and `csv` (the names in the pack, or `null`), `count` (the files in the pack, with the project), `bytes`,
+`notes`, and `files`, each with its `name` in the pack, `from` where it was read, and its `bytes`. With `--list`, only `files`, `bytes` and `notes`.
 
 ## Projects
 

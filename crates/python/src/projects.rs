@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 
 use geotiffy_core::{
     Arranged, Bookmark, Camera, Channel, Contents, DecimalMark, Decorations, Features, Formula,
-    HeightsFrom, LEAST_SHARE, LayerContent, MapPicture, OnProgress, PointTable, Printing, Project,
-    ProjectGroup, ProjectLayer, ProjectLayout, ProjectRow, ProjectScene, ProjectSplit,
-    ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView, Separator, Shade, Style, Styled,
-    TableColumn, TableReading, ThemeLayer, TileFormat, TileOptions, VectorStyle,
+    HeightsFrom, LEAST_SHARE, LayerContent, MapPicture, OnProgress, PackReport, Packing, PerPage,
+    PointTable, Printing, Project, ProjectGroup, ProjectLayer, ProjectLayout, ProjectRow,
+    ProjectScene, ProjectSplit, ProjectTheme, ProjectViews, Recipe, Rule, Scales, SecondView,
+    Separator, Shade, Style, Styled, TableColumn, TableReading, ThemeLayer, TileFormat,
+    TileOptions, VectorStyle,
 };
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -1011,6 +1012,74 @@ pub fn print_project(
 }
 
 /// A service that a script names, checked.
+/// The files of a pack, each with its name there, where it lies and its bytes, and what who packs should know.
+type Listed = (Vec<(String, PathBuf, u64)>, Vec<String>);
+
+fn listed(packing: &Packing) -> Listed {
+    let files = (packing.files().iter())
+        .map(|file| (file.name.clone(), file.from.clone(), file.bytes))
+        .collect();
+    (files, packing.notes().to_vec())
+}
+
+/// What a pack of the project would hold, as `Project::packing` says.
+#[pyfunction]
+pub fn list_pack(py: Python, project: Given) -> PyResult<Listed> {
+    py.detach(|| {
+        let (project, _) = project.project()?;
+        Ok(listed(&project.packing().map_err(failed)?))
+    })
+}
+
+/// The name of the project in a pack, those of the report and the table, the bytes of all, and what it holds.
+type PackedProject = (String, Option<(String, String)>, u64, Listed);
+
+/// Packs the project as `Packing::save` does. A report is asked for with its title, what a page holds and the raster under
+/// its map.
+#[pyfunction]
+pub fn pack_project(
+    py: Python,
+    project: Given,
+    result: PathBuf,
+    report: Option<(String, String, Option<PathBuf>)>,
+    overwrite: bool,
+    progress: Option<Py<PyAny>>,
+) -> PyResult<PackedProject> {
+    let report = report
+        .map(|(title, per_page, under)| {
+            let per_page = PerPage::named(&per_page).ok_or_else(|| {
+                Error::new_err(format!(
+                    "how many findings a page holds, \"{per_page}\" is none of 1, 2 and \"fit\""
+                ))
+            })?;
+            PyResult::Ok((title, per_page, under))
+        })
+        .transpose()?;
+    py.detach(|| {
+        let (project, _) = project.project()?;
+        let packing = project.packing().map_err(failed)?;
+        let under = (report.as_ref())
+            .and_then(|(_, _, under)| under.as_ref())
+            .map(geotiffy_core::Raster::open)
+            .transpose()
+            .map_err(failed)?;
+        let asked = report.as_ref().map(|(title, per_page, _)| PackReport {
+            title,
+            per_page: *per_page,
+            under: under.as_ref(),
+        });
+        let packed = job::run(progress, |on_progress| {
+            packing.save(&result, asked.as_ref(), overwrite, on_progress)
+        })?;
+        Ok((
+            packed.project,
+            packed.report,
+            packed.bytes,
+            listed(&packing),
+        ))
+    })
+}
+
 #[pyfunction]
 pub fn basemap(name: &str, url: &str, finest_level: u8, credit: &str) -> PyResult<Service> {
     let service = geotiffy_core::Service::own(name, url, finest_level, credit).map_err(failed)?;

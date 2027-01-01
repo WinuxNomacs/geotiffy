@@ -775,6 +775,13 @@ grouped.save("survey.geotiffy")
   drawn on a graphics card or else a software adapter; without either, it is a `geotiffy.Error` that says so.
 - `project.findings` is the file of the findings of the site, which the panel "Findings" of the window shows with the project: `None`, or a path that
   `geotiffy.Findings.open` reads. Earlier versions of Geotiffy refuse a project that has one.
+- `project.pack("site")` packs the project with everything it is made of into the folder `site`, and `project.pack("site.zip")` into one zip file, to hand
+  to somebody else: the file of every layer with those that belong to it, the pictures of the layouts, and the findings with their photos. The project in
+  the pack names them from its own folder, so it opens wherever the pack lies. Nothing is changed where it lies, and photos go as they are, with what
+  they say of their place, their time and the camera. `report=True` puts the report of the findings and their table beside the project, for who has no
+  Geotiffy, with `report_title`, `per_page` and `under` as for `findings.save_report`. The `Pack` that comes back has the `files`, each with its `name` in
+  the pack, its `source` and its `size`, and `notes` of what is not in it, such as basemaps. `project.pack_list()` gives the same without writing
+  anything. `overwrite=True` replaces a zip file; a folder that holds anything is never replaced.
 - `project.decorations` is what is drawn over the map, as the panel "Decorations" of the window draws it, and the project keeps it. See
   below.
 - A project that the window saved with two views keeps them when Python saves it again: a view whose theme is no longer in

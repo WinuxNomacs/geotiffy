@@ -174,6 +174,7 @@ places! {
     };
     tab_goes_around_the_bookmarks: "Close the panel Bookmarks", |window| from_menu(window, "View", "Bookmarks");
     tab_goes_around_the_map_tiles: "Close the panel Map tiles", |window| from_menu(window, "File", "Save map tiles");
+    tab_goes_around_the_pack_to_share: "Close the panel Pack to share", |window| from_menu(window, "File", "Pack to share");
     tab_goes_around_the_decorations: "Close the panel Decorations", |window| from_menu(window, "View", "Decorations");
 }
 

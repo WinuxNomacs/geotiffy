@@ -523,20 +523,24 @@ impl Project {
             }
             let file = std::path::absolute(file).map_err(|error| Error::new(error.to_string()))?;
             let folder = file.parent().unwrap_or(Path::new(""));
-            let text = serde_json::to_string_pretty(&self.document(folder)?)
-                .map_err(|error| Error::new(error.to_string()))?;
+            let text = self.text(folder)?;
             let new = NewFile::create(&file, &self.near_files(&file), overwrite)?;
             File::create_new(new.path())
-                .and_then(|mut file| {
-                    file.write_all(text.as_bytes())?;
-                    file.write_all(b"\n")
-                })
+                .and_then(|mut file| file.write_all(text.as_bytes()))
                 .map_err(|error| Error::new(error.to_string()))?;
             new.finish()
         };
         save().map_err(|error: Error| {
             error.context(format_args!("cannot save the project {}", file.display()))
         })
+    }
+
+    /// What a file of the project in this folder holds: the files in the folder are named from it.
+    pub(crate) fn text(&self, folder: &Path) -> Result<String> {
+        let mut text = serde_json::to_string_pretty(&self.document(folder)?)
+            .map_err(|error| Error::new(error.to_string()))?;
+        text.push('\n');
+        Ok(text)
     }
 
     /// The files of the layers that the project could replace. To look at one on another computer would connect to that

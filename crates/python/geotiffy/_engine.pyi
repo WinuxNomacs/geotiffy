@@ -57,6 +57,7 @@ __all__ = [
     "licences",
     "line_of_sight",
     "line_up",
+    "list_pack",
     "live",
     "load_project",
     "load_vector_style",
@@ -64,6 +65,7 @@ __all__ = [
     "merge_vectors",
     "nearest_finding",
     "not_ground",
+    "pack_project",
     "pair_shapes",
     "photo_facts",
     "photo_folder",
@@ -432,6 +434,14 @@ def save_project_tiles(
     overwrite: bool,
     progress: _Progress | None,
 ) -> tuple[list[tuple[int, int]], int, tuple[float, float, float, float], bool, list[str]]: ...
+def list_pack(project: _Project) -> tuple[list[tuple[str, pathlib.Path, int]], list[str]]: ...
+def pack_project(
+    project: _Project,
+    result: str,
+    report: tuple[str, str, str | None] | None,
+    overwrite: bool,
+    progress: _Progress | None,
+) -> tuple[str, tuple[str, str] | None, int, tuple[list[tuple[str, pathlib.Path, int]], list[str]]]: ...
 def print_project(
     project: _Project,
     layout: str,

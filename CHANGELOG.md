@@ -55,6 +55,11 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   holds: "On each page:" takes as many findings as fit, one or two, a finding can start a page of its own, and none is cut across two pages. The photos go in as pictures
   alone, without the place and the camera that their files name. "Save as CSV" writes a table for a spreadsheet, in which a text that looks like a formula stays text.
   On the command line, `--report`, `--report-title`, `--per-page`, `--under` and `--csv` of `geotiffy findings`; in Python, `findings.save_report` and `findings.save_csv`.
+- **"Pack to share":** in the menu "File", it copies the project, the files of all its layers, the pictures of its layouts and the findings with their photos into one
+  folder, or into one zip file with "As one zip file", to hand to somebody else. The project in the pack opens wherever the pack lies. The panel lists what goes in
+  and says what does not, such as basemaps, which are drawn from the internet. "With the report" puts the report of the findings and their table beside the project,
+  for who has no Geotiffy. Nothing is changed where it lies. **Photos go as they are, with what they say of their place, their time and the camera.** On the command
+  line, `geotiffy pack`; in Python, `project.pack` and `project.pack_list`.
 
 ## 0.2.0 - 2026-12-31
 

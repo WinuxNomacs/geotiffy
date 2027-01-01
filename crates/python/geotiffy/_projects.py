@@ -22,7 +22,7 @@ from ._decorations import Decorations
 from ._layouts import Layout, to_layouts
 from ._looks import Basemap, Style, VectorStyle, to_basemap, to_look, to_service, warn_of
 from ._raster import Raster, Statistic, Terrain, to_over, to_pixels, to_sides, to_within
-from ._results import MapTiles
+from ._results import MapTiles, Pack, PackedFile
 
 
 class Layer:
@@ -692,6 +692,51 @@ class Project:
         """Writes the project to a file, whose name ends in `.geotiffy`. It holds the styles, and the names of the files."""
         _engine.save_project(self._given(), to_path(path), overwrite)
         self._file = to_path(path)
+
+    def pack_list(self) -> Pack:
+        """What `pack` would put into a pack, without writing anything: each file with its name there, where it lies and
+        its size, and the notes. A layer whose file is gone is an error."""
+        files, notes = _engine.list_pack(self._given())
+        packed = [PackedFile(name, source, size) for name, source, size in files]
+        return Pack(packed, notes, sum(file.size for file in packed))
+
+    def pack(
+        self,
+        path: Path,
+        *,
+        report: bool = False,
+        report_title: str = "",
+        per_page: Literal[1, 2, "fit"] = "fit",
+        under: Raster | Path | None = None,
+        overwrite: bool = False,
+        progress: Progress | None = None,
+    ) -> Pack:
+        """Packs the project with everything it is made of into one folder, or one zip file when the path ends in `.zip`,
+        to hand to somebody else. Nothing is changed where it lies, and every file goes as it is.
+
+        The pack holds the project under the name of the pack ("site.geotiffy" in the folder "site"), the file of every
+        layer with those that belong to it in `files`, the pictures of the layouts in `pictures`, and the file of
+        `findings` with the photos that its findings name in `findings`. The project in it names them from its own
+        folder, so it opens wherever the pack lies. Photos go as they are, with what they say of their place, their time
+        and the camera.
+
+        report: puts the report of the findings (.html) and their table (.csv) beside the project, for who has no
+            Geotiffy. `report_title`, `per_page` and `under` are those of `Findings.save_report`.
+        overwrite: replaces a zip file. A folder that holds anything is never replaced.
+
+        The `notes` of the `Pack` that comes back say what is not in it: basemaps, which are drawn from the internet,
+        and files that a layer names in other folders.
+        """
+        asked = None
+        if report:
+            raster = under.path if isinstance(under, Raster) else None if under is None else to_path(under)
+            asked = (str(report_title), str(per_page), raster)
+        name, reported, size, (files, notes) = _engine.pack_project(
+            self._given(), to_path(path), asked, overwrite, progress
+        )
+        packed = [PackedFile(name, source, size) for name, source, size in files]
+        html, csv = reported if reported is not None else (None, None)
+        return Pack(packed, notes, size, name, html, csv)
 
     def print(
         self,

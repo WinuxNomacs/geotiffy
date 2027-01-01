@@ -16,8 +16,8 @@ use super::view::{Placing, View};
 use super::views::Split;
 use super::waiting::Waiting;
 use super::{
-    ANALYSE, App, EDIT, EXPORT, Leaving, MAP_TILES, TABLE, background, guide, labels, measuring,
-    sizes,
+    ANALYSE, App, EDIT, EXPORT, Leaving, MAP_TILES, PACK, TABLE, background, guide, labels,
+    measuring, sizes,
 };
 
 /// Without a raster, all vector layers together are so many pixels of level 0 along their longer side: a few tiles.
@@ -920,6 +920,11 @@ impl App {
         let hint = "Save the map as a new project";
         if item_with(ui, "Save project as", &keys, can_save, hint) {
             self.save_project(true, None, &context, frame);
+        }
+        let hint = "Copy the project, the files of its layers and the findings with their photos to one folder or zip, to hand to somebody else";
+        if item(ui, "Pack to share", has_layers, hint) {
+            self.panels[PACK].is_open = true;
+            self.designer.is_open = false;
         }
         let can_empty = has_layers || self.project.is_some();
         if item(ui, "New", can_empty, "Empty the map, to start again") {

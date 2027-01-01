@@ -41,6 +41,7 @@ mod layouts;
 mod live;
 mod map;
 mod map_tiles;
+mod packing;
 mod projects;
 mod scene3d;
 mod settings;
@@ -167,6 +168,7 @@ fn is_quiet(app: &App) -> bool {
         && app.basemaps.is_idle()
         && app.whole_map.is_idle()
         && app.map_tiles.is_quiet()
+        && app.packing.is_quiet()
         && app.designer.is_idle()
         && !app.here.scene.as_ref().is_some_and(|scene| scene.is_lifting())
         && app.second.as_ref().is_none_or(|second| {
