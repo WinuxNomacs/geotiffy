@@ -281,6 +281,8 @@ rest is in its "..." menu. The list "Tool:" in the panel "Analyse" has a search,
 
 ### Findings
 
+[From a survey to what you hand over](docs/findings.md) goes through all of this once, step by step.
+
 - "Findings" in the menu "View" is the list of what was found on a site, whatever found it: each finding with its place, how serious it is, what
   to do about it and who does it. "New file of findings" asks where to keep them, a GeoPackage of points that every program for maps opens and that
   `geotiffy findings` and Python read and change as well. It is written with every change, so nothing has to be saved. A project keeps which

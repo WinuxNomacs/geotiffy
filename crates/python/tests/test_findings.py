@@ -67,6 +67,18 @@ def test_findings_are_saved_and_read_back_and_open_as_a_layer_like_any_other(tmp
     assert [finding.title for finding in geotiffy.Findings.open(path).findings] == ["A pond"]
 
 
+def test_a_finding_that_is_held_is_the_same_one_after_a_save(tmp_path):
+    findings = geotiffy.Findings(crs=25833)
+    step = geotiffy.Finding(391500, 5817500, "  A step  ", level="urgent")
+    findings.findings.append(step)
+    findings.save(tmp_path / "site.gpkg")
+    # As the file keeps it, and still the one in the list: a change to it is saved.
+    assert (step.title, step.level) == ("A step", "Urgent") and findings.findings[0] is step
+    step.note = "Seen again"
+    findings.save(tmp_path / "site.gpkg", overwrite=True)
+    assert geotiffy.Findings.open(tmp_path / "site.gpkg").findings[0].note == "Seen again"
+
+
 def test_a_measurement_passes_on_the_side_of_its_limit():
     finding = step()
     assert finding.passes is False

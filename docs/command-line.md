@@ -2241,7 +2241,7 @@ name, the credits of basemaps are in its information, and it has no date, so the
 ## pack
 
 Packs a [project](#projects) with everything it is made of into one folder, or into one zip file when the result's name ends in `.zip`, to hand to somebody else. Nothing is
-changed where it lies, and every file goes as it is. The project in the pack has the name of the pack (`site.geotiffy` in the folder `site`, or in `site.zip`, which holds one
+changed where it lies, and every file goes as it is, but a photo with something hidden (below). The project in the pack has the name of the pack (`site.geotiffy` in the folder `site`, or in `site.zip`, which holds one
 folder `site`), and names its files from its own folder, so it opens wherever the pack lies.
 
 The pack holds:
@@ -2260,7 +2260,8 @@ added there), and files that a layer names in other folders, as a virtual raster
 
 - `--report`: puts the report of the findings and their table beside the project, for who has no Geotiffy: `NAME-report.html` and `NAME-findings.csv`, as `--report` and
   `--csv` of [`findings`](#findings) write them. `--report-title`, `--per-page` and `--under` are those of `findings`. A project without findings is an error.
-- `--list`: only says what the pack would hold, each file with its size and where it lies, and writes nothing. The result may be left out.
+- `--list`: only says what the pack would hold, each file with its size and where it lies, and writes nothing. The result may be left out. A photo with something hidden
+  is listed as it lies, since what it becomes is known only when it is written, and so are the marks that stay with it.
 - `--overwrite` replaces a zip file that is there. A folder that holds anything is never replaced, and neither is a file of the project.
 - `--other-computers` as for [`picture`](#picture).
 
@@ -2296,7 +2297,7 @@ reaches beyond the picture ends at its edge. A photo has at most 200 marks.
   it, which is the most). It holds pixels and nothing else: not where the photo was taken, nor when or with what. `--overwrite` replaces a file that is there, never
   the photo itself.
 
-It prints the marks as they are kept, numbered. In JSON: `photo`, `saved` (the file, or `null`), and `marks`, each with its `kind` (`arrow`, `circle`, `text` or `blur`),
+It prints the marks as they are kept, numbered. A photo that is not there is an error. In JSON: `photo`, `saved` (the file, or `null`), and `marks`, each with its `kind` (`arrow`, `circle`, `text` or `blur`),
 `from` and `to` (two numbers each; `to` is `null` for text), `words` (for text, else `null`) and `colour` (`null` for a blur).
 
 ## Projects

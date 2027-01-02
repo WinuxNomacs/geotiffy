@@ -73,6 +73,10 @@ fn colour(text: &str) -> Result<MarkColour, String> {
 
 pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     let photo = &arguments.photo;
+    // A photo that is not there has no marks file either, and would seem to have no marks.
+    if !photo.is_file() {
+        return Err(format!("the photo {} is not there", photo.display()).into());
+    }
     let mut marks = photo_marks(photo)?;
     let before = marks.clone();
     for number in &arguments.remove {

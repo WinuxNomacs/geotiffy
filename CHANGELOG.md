@@ -65,6 +65,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
   (`crack.jpg.marks`), the report shows the photo with them, and "Save a copy" writes it as a picture that holds pixels alone. In a pack to share, a photo with a
   blur is written anew with the blur in its pixels, and says only its place, its direction and its time. On the command line, `geotiffy marks`; in Python,
   `read_photo_marks`, `write_photo_marks` and `save_marked_photo`.
+- **A guide to findings:** [From a survey to what you hand over](docs/findings.md) goes through the list, the photos, the report and the pack once, in the
+  window and in a script.
 
 ## 0.2.0 - 2026-12-31
 
