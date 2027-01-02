@@ -4,6 +4,9 @@ param([Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$File)
 $copy=Join-Path (Resolve-Path $Out) 'edited.tif'; Copy-Item $File $copy -Force; $File=$copy
 . (Join-Path $PSScriptRoot 'drive-window.ps1')
 $hash={ (Get-FileHash $copy).Hash }; $before=& $hash
+# Smoothing takes seconds, more on a busy machine, and "Save" cannot be pressed before it has ended.
+function Wait-Edit { $stop=New-Object Windows.Automation.PropertyCondition($A::NameProperty,'Stop the edit')
+  for($i=0;$i -lt 300 -and $w.FindFirst($T::Descendants,$stop);$i++){ Start-Sleep -Milliseconds 200 }; Start-Sleep 1 }
 try {
   Start-Sleep -Seconds 2
   Press 'Layer edited'; Press 'Edit of edited'; Start-Sleep 1; [Shot]::Save($h,"$Out\edit.png")
@@ -20,7 +23,7 @@ try {
   Choose 'Change:' 'Everything'; Choose 'They are:' 'Spikes filled from around'; Enter-Number 'Within:' '40'; Enter-Number 'Standing out by:' '50'
   Press 'Find them'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-found.png")
   Press 'Change the pixels'; Start-Sleep 3; [Shot]::Save($h,"$Out\edit-spikes-filled.png")
-  Choose 'They are:' 'Smoothed, keeping edges'; Start-Sleep 1; Press 'Change the pixels'; Start-Sleep 4; [Shot]::Save($h,"$Out\edit-kept-edges.png")
+  Choose 'They are:' 'Smoothed, keeping edges'; Start-Sleep 1; Press 'Change the pixels'; Wait-Edit; [Shot]::Save($h,"$Out\edit-kept-edges.png")
   "file untouched before saving: $((& $hash) -eq $before)"
   Press 'Keep the old file'; Press 'Save'; Start-Sleep -Seconds 2; [Shot]::Save($h,"$Out\edit-saved.png")
   "file changed by saving: $((& $hash) -ne $before), old file kept: $(Test-Path "$Out\edited.old.tif")"
