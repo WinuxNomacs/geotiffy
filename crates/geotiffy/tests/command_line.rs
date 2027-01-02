@@ -10088,3 +10088,35 @@ fn pack_says_which_files_come_from_outside_the_folder_of_the_project() {
         packed.2
     );
 }
+
+#[test]
+fn files_that_are_databases_are_named_from_the_current_folder_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let run = |arguments: &[&str]| {
+        let output = (geotiffy().args(arguments).current_dir(folder.path()))
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Findings, which are read back from the file after every change.
+    let made = run(&["findings", "site.gpkg", "--new", "--crs", "32631"]);
+    assert_eq!(made.0, Some(0), "{}", made.2);
+    let added = run(&[
+        "findings",
+        "site.gpkg",
+        "--add",
+        "--title",
+        "A step",
+        "--at",
+        "500100,4982900",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    let listed = run(&["findings", "site.gpkg"]);
+    assert!(listed.1.contains("A step"), "{}{}", listed.1, listed.2);
+    // And map tiles in one file.
+    let grey = test_files::png(256, 256, |_, _| [90, 90, 90]);
+    test_files::write_mbtiles(&folder.path().join("town.mbtiles"), &[], &[(3, 4, 4, grey)]);
+    let about = run(&["info", "town.mbtiles"]);
+    assert_eq!(about.0, Some(0), "{}", about.2);
+}
