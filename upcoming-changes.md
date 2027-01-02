@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is built too. Part 7, documents and the real window, is next. After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is built too. Part 7, documents and the real window, is built as well: the phase is done, and the review before 0.3.0 is next. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -1966,7 +1966,8 @@ The review before the release branch (skill `package-release`) covers these as w
 - **Two checks of "One ground" that were not done** (merged 2026-12-31, `0369e18`; the user, 2027-01-01):
   1. The real window on Linux (WSL): an orthophoto over its surface model in 3D, and "Fill with water" from it. Only the automated tests ran there; `check-window/ground.ps1` does this on Windows.
   2. The Python test of the ground in `crates/python/tests/test_maps.py` was never seen to fail: break the code that it covers on purpose, see it fail at its own assertion, then restore it.
-- The window of "Findings" in WSL and on macOS, which parts 2 to 5 tried on Windows only, a zip of "Pack to share" opened with Explorer and on a Mac, and a real photo of a phone. The report printed from a browser other than Edge.
+- The window of "Findings" on macOS (WSL was done in part 7, with `findings-wsl.sh`), a zip of "Pack to share" opened on a Mac (Explorer was done in part 7), and a real photo of a phone,
+  upright and on its side, which the user offered to take (2027-01-02). The report printed from a browser other than Edge.
 - The upgrade from 0.2.0, with a project and settings written by it.
 
 ### Geotiffy for AI agents (asked 2027-01-01)
@@ -2316,7 +2317,23 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    **Limits:** a blurred photo in a pack is at most 4096 pixels long; a PNG with a blur keeps no place; marks are drawn with the pointer only, and are taken away and
    drawn again, not moved; a mark is chosen in the list, not on the photo. Not tried: WSL and macOS; a printed report with a marked photo (the test reads its pixels);
    negative numbers as values of `geotiffy marks`. Seen, not changed: the photo gets smaller when the lines of the hint and of the marks appear above it.
-7. Documents, and the real window (`check-window`).
+7. **Done (2027-01-02):** documents, and the real window. **Decided by the user (2027-01-02):** a guide page for the whole way, linked from the README; the check
+   on macOS waits for the review before 0.3.0, in one session on the Mac. A real photo of a phone: the user offered to take one and asked what for (answered:
+   orientation, place and time as a phone writes them, and the size); none has come yet, so it stays on the list before 0.3.0.
+   - **The guide** is `docs/findings.md`; a test runs its Python example (`test_readme.py`). Every documented option of `findings`, `marks` and `pack` was run once.
+   - **Found by that, and fixed with tests:** in Python, a finding that one holds was no longer the one in the list after `save`, so a change to it was lost with the
+     next save; `geotiffy marks` said "No marks" of a photo that is not there. The command page said that every file of a pack goes as it is, which a photo with a blur
+     does not.
+   - **Linux:** `check-window/findings-wsl.sh` opens a pack made on Windows with the Linux program in WSL: the project opens with its findings, a click on a mark
+     chooses one, its photo shows large with the blur in its pixels and the marks that came along, and an arrow drawn with a real pointer is kept.
+   - **The zip** of a pack is listed and unpacked by Explorer's own code (`Shell.Application`) and listed by Windows' `tar`.
+   - **The drag of `drive-window.ps1`,** changed in part 6: `compare.ps1`, `edit.ps1` and `view3d.ps1` run again, and their drags work. `edit.ps1` failed for a reason
+     of its own, older than that change: it pressed "Save" while the smoothing still ran. It waits now.
+   - **Checked:** Windows: 2,215 Rust tests passed, 5 skipped; Python 299 passed, 14 skipped; clippy, fmt, ruff and mypy clean. In the el9 container: 2,211 Rust tests
+     passed, 5 skipped; Python 312 passed, 1 skipped.
+   - **Not done:** the report printed from Firefox: as far as I know it prints only through a driver, which is not installed (not looked up). Seen, not changed:
+     `geotiffy findings` lists places with all their decimals ("At 500057.0005578653, ..."); `pack --list` does not name the marks that stay with a blurred photo
+     (the command page says so now); Python's `read_photo_marks` gives an empty list for a photo that is not there.
 
 What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
 a pack whose layers lie on two drives, or whose files have the same name; a pack over an existing folder.

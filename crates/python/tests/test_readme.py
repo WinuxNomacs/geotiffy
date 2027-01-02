@@ -219,3 +219,20 @@ def test_the_examples_in_the_guide_do_what_they_say(folder, capsys, surface, til
     # The survey lies about as far below the surface as the geoid lies above the ellipsoid in Berlin.
     assert "['1', '2', '4']" in printed and "above the ellipsoid here (EGM2008)" in printed
     assert geotiffy.open("photo.tif").format == "GeoTIFF"
+
+
+def test_the_example_in_the_guide_to_findings_does_what_it_says(folder, capsys):
+    # The guide begins without a file of findings.
+    (folder / "site.gpkg").unlink()
+    before = names(folder)
+    run_examples("docs/findings.md", 1)
+    results = ["delivery.zip", "findings.csv", "report.html", "site-photos", "site.geotiffy", "site.gpkg"]
+    assert names(folder) == sorted([*before, *results])
+    # The surface, the findings and the photo, and the blur is said.
+    printed = capsys.readouterr().out
+    assert printed.startswith("3 ") and "what is hidden in its pixels" in printed
+    kept = geotiffy.Findings.open("site.gpkg").findings[0]
+    assert kept.photos == ["IMG_0042.jpg"] and kept.passes is False
+    marks = geotiffy.read_photo_marks(folder / "site-photos" / "IMG_0042.jpg")
+    assert [mark.kind for mark in marks] == ["arrow", "blur"]
+    assert "A step at the joint" in (folder / "report.html").read_text(encoding="utf8")

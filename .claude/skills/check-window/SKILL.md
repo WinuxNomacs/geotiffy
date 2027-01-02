@@ -494,6 +494,12 @@ The 3D view: `view3d-wsl.sh <program> <file.tif> <out folder>` presses through X
 reaches the window as a real mouse would. Expect "still open when its time was up" and: the 2D map (`wsl-2d.png`), the hills in 3D
 (`wsl-3d.png`), the values of a click in "Results" with its mark on the ground (`wsl-3d-values.png`), turned and tilted with "height" in the status bar (`wsl-3d-turned.png`), moved to the left by a drag
 (`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
+The panel "Findings": `findings-wsl.sh <program> <pack folder> <out folder>`, with a folder that "Pack to share" made on Windows (`findings.ps1 -Photos` leaves
+`To share` in its output folder), so that it also shows that a pack opens on another system. Expect the packed project with its findings in the panel and their marks
+on the map (`wsl-findings.png`), the first finding below the list after a click on its mark (`wsl-finding.png`), its photo small (`wsl-photos.png`) and large with the
+marks that came along and the blur in its pixels (`wsl-large.png`), an arrow drawn on it by a drag (`wsl-marked.png`), "still open when its time was up", and the list
+of marks with the new arrow last. Its clicks are at fixed places for a window of 1700 x 1133, the size WSL gave it: when a capture is another size, find them anew.
+
 Then `lifted-wsl.sh <program> <lifted.geotiffy> <out folder>`, with the project that `view3d.ps1 -Lifted` saved: expect "still open when its
 time was up", the project opened in 3D with the features above the ground as in `3d-lifted.png` (`wsl-lifted.png`), and flat on the 2D map
 (`wsl-lifted-flat.png`).

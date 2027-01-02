@@ -203,9 +203,15 @@ class Findings:
         """Writes them to a GeoPackage, which is read back before it takes the place of a file that is there.
 
         Afterwards they are as the file keeps them: texts without spaces around them, and levels as the list spells them.
+        A finding that you hold is the same one afterwards, so that it can be changed and saved again.
         """
         definition, levels, survey, told = self._whole()
+        held = self.findings
         self._take(_engine.write_findings(to_path(path), definition, levels, survey, told, overwrite))
+        # The file keeps them in their order.
+        for finding, kept in zip(held, self.findings, strict=True):
+            vars(finding).update(vars(kept))
+        self.findings = held
 
     def save_report(
         self,

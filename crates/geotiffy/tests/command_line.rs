@@ -9740,6 +9740,10 @@ fn marks_draws_on_a_photo_beside_it_and_saves_a_picture_with_them() {
         ("EXIF_GPSLatitude", "(0) (0) (0)"),
         ("EXIF_Model", "Model 5"),
     ];
+    // A photo that is not there is said to be so, instead of having no marks.
+    let (code, _, errors) = run(&["marks", &photo]);
+    assert_eq!(code, Some(1));
+    assert!(errors.contains("door.jpg is not there"), "{errors}");
     test_files::write_photo(Path::new(&photo), (640, 480), &exif, None);
     let before = fs::read(&photo).unwrap();
     assert_eq!(
