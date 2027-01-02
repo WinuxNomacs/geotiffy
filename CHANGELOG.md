@@ -38,6 +38,7 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **A file of findings:** `geotiffy findings site.gpkg` keeps what was found on a site in one GeoPackage, a layer of points that every program for maps opens: each
   finding with its place, how serious it is, what is to be done about it, who does it, and a measurement against a limit that you name. The levels are your own words
   (`--levels`), and a new file starts with "Watch", "Repair", "Urgent" and "Safety hazard". `--add`, `--change` and `--remove` change it, and `--json` lists it for scripts.
+  A GeoPackage that holds more than findings, such as columns or layers of another program, names them before a change would leave them out.
   In Python, `geotiffy.Findings` and `geotiffy.Finding` do the same.
 - **The panel "Findings"** (menu "View") keeps such a file in the window, and writes it with every change. "Add a finding" and a click on the map put one there,
   as a numbered mark whose colour says how serious it is: grey once it is fixed, green once it was checked again. A click on a mark or on its row shows the finding,
@@ -58,7 +59,8 @@ What changed in each version of Geotiffy. The numbers follow [Semantic Versionin
 - **"Pack to share":** in the menu "File", it copies the project, the files of all its layers, the pictures of its layouts and the findings with their photos into one
   folder, or into one zip file with "As one zip file", to hand to somebody else. The project in the pack opens wherever the pack lies. The panel lists what goes in
   and says what does not, such as basemaps, which are drawn from the internet. "With the report" puts the report of the findings and their table beside the project,
-  for who has no Geotiffy. Nothing is changed where it lies. **Photos go as they are, with what they say of their place, their time and the camera.** On the command
+  for who has no Geotiffy. Nothing is changed where it lies. Beside the file of a layer go its style, its overviews and its mask, and nothing else that lies there;
+  the command says which files come from outside the folder of the project. **Photos go as they are, with what they say of their place, their time and the camera.** On the command
   line, `geotiffy pack`; in Python, `project.pack` and `project.pack_list`.
 - **Drawing on photos, and hiding parts of them:** the large photo of a finding has the tools "Arrow", "Circle", "Text" and "Blur". A blur hides a face, a number
   plate or a sign as large squares that cannot be undone from the result. The photo itself is never changed: the marks are kept in a file beside it

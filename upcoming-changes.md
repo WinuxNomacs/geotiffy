@@ -1980,18 +1980,47 @@ the panel "Findings", and commands, Python and documents. Each point is checked 
   "surface", and "Fill with water" on the photo finds the hollow with "Heights: surface". New script `ground-wsl.sh`; `ground.ps1` passes on Windows with the same sample.
 - Done: the upgrade from 0.2.0 (`upgrade.ps1`, with the zip and the wheel of the release, checksums right): 0.2.0 sets the light theme and 125 % and closes, the new
   program starts with its settings on a project that 0.2.0's Python wrote, shows both layers, and saves the project. Both exit codes 0.
-- Open: the Python test of the ground seen failing; the report printed from another browser than Edge; macOS and the phone photo (the user).
+- Done: the Python test of the ground (`test_a_project_keeps_the_ground_that_was_said_in_the_window`) fails at its own assertion when `open_project` takes the wrong layer
+  for the ground, and passes with the code restored.
+- Open, for the user: the window of "Findings", a zip of a pack and the kinds of files on a Mac; a real photo of a phone; the report printed from another browser than
+  Edge (Firefox and Brave are on this machine, but printing from them without a person needs a local driver that listens, which needs the user's yes; Safari can do it in the Mac session).
 
-**What the reviewers found** (to be checked and corrected; the lists are in the session, the corrections will be in the commits)
-- The panel "Findings": ten points. The worst: a save that failed is not tried again at exit; Ctrl+Z in a field can bring the text of another finding; photos offered by
-  place go to the wrong finding after one is deleted; one refused field holds back all later changes of that finding.
-- Water in the window: five points and some smaller. The worst: a brush stroke on the marks throws the found ponds away; finished overviews or another coordinate system
-  send the job back to its first step and lose drains and checks; "Take what was seen on site" can lose the measured depth of the chosen pond; after "Stop" the sharper
-  picture is asked for in every frame.
-- Commands, Python and documents: fourteen smaller points. No crash, wrong exit code or broken JSON. The worst: `ponds` is missing in the list of commands; the key `findings`
-  of a project is not documented; a change of findings is written before `--report` is refused; `photo_folder` gives a `Path` where the stubs say `str`; on Linux Geotiffy may
-  become the program for `.ndjson`, `.xyz` and CSV.
-- Still reading: the engine for water, the engine for findings, "Pack to share".
+**What the six reviewers found, and what became of it** (48 points; no crash of the program on a damaged file, no wrong exit code, no broken JSON)
+
+Corrected, with tests that were each seen to fail on the code before, at the assertion meant for it (commits `44c7c6c` and those after it). Without a test: the
+sharper picture asked for with every frame and tried again with new ponds, the wording in inches, an empty range of steps in `flow/rain.rs`, and the documents:
+- The engine for water: an endless loop on a surface of more than 25 million pixels whose pixels are coarser than the cells of the work; the water that leaves a pond
+  counted its largest exit only, and is now the sum over all; soft ground from a picture of fewer than three bands says so.
+- Water in the window: a stroke on soft ground dropped the ponds and found them from the beginning; a surface read anew (overviews done) sent the job back to its first step
+  and lost what was seen on site; "Take what was seen on site" lost the depth of the chosen pond; after a finding that was stopped, the sharper picture was asked for with every frame;
+  a part that could not be made sharper is tried again with new ponds; "over the last half metre" is in inches for US units.
+- The engine for findings: another table or layer in the GeoPackage is named in `not_kept`, as columns are; a column of dates is read; photo names that end in a dot are refused;
+  the longitude and latitude of the CSV have 8 decimals; a picture that claims more than 400 million pixels is refused; PNGs with a palette or of 16 bits show their colours;
+  a blur covers its whole box; the marks of a photo are found by any spelling of its name on Windows; a file named as marks are is not taken for a photo.
+- "Pack to share": only the style, overviews and mask of a file go along by name (before, everything that began with its name); a folder of tiles whose name is a number no
+  longer clashes; a blur drawn while the pack is written stops it; a KML that names pictures gets a note; the file of findings counts for "on other computers"; the command notes
+  files from outside the folder of the project.
+- The panel "Findings": a save that failed is tried again at exit, at a pack and with the next change; Ctrl+Z in a field stays with its finding; one field that is refused no
+  longer holds back the others; photos offered by place follow their finding when another is deleted.
+- Commands, Python and documents: a report or table that exists is refused before findings change, and the report of `ponds` before its result is written; `marks` refuses what is
+  no photo, takes places that start with a hyphen, wants `--longest` of 1 or more, and `--clear` takes away marks that are damaged; places are listed to a millimetre;
+  `photo_folder` gives text in Python; `docs/command-line.md` lists `ponds`, the key `findings` of a project and the rule for what goes beside a file.
+
+Left as it is, on purpose (small, or a decision for later):
+- Pack: a layer's file is not checked to be a map file (the note and the list say where files come from); sidecars of the sources of a VRT and `.csvt` do not go along; two names
+  that differ by capitals only clash on Linux.
+- Findings panel: a project whose file of findings is missing loses the link at the next save; the large photo is only drawn while a finding is chosen; renaming a level needs
+  the field to lose the focus; the distance in the list of offered photos is always in metres.
+- Water in the window: a taking that lands on another surface; the slider of a hollow without depth; "Zoom to the water" in 3D; the ground chosen from a layer that is gone.
+- Commands and Python: the kinds of files on a Linux desktop (`text/csv`, `.ndjson`, `.xyz`) are untried on a real desktop; `ponds(picture=)` without `soaks` is ignored;
+  `nearest(nan)`; saving findings under another name leaves the photos behind; `soft-ground` and `marks --save` go by the content they write and not by the ending of the name;
+  the wording of the note for `--rain 0`; a level named `none`; copies left by a `--photo` that failed later; `ponds` has no warning for three bands; two JSON keys undocumented.
+- The engine for water: extremes of Float32 print as Infinity; a depth of `-0.0`.
+
+**Checks** (filled in as they run): see "What is left" below.
+
+**What is left:** the full suites on Windows and in the el9 container, the real window, the merge into `main`. Then the release branch, with the user: the Mac session,
+the phone photo, the tag.
 
 ### Geotiffy for AI agents (asked 2027-01-01)
 

@@ -481,6 +481,13 @@ fn the_table_of_text_has_a_row_for_each_finding_that_no_spreadsheet_runs() {
         (longitude - 3.005).abs() < 0.001 && (latitude - 44.99).abs() < 0.02,
         "{longitude} {latitude}"
     );
+    // To about a millimetre, and not with every decimal that the conversion gives.
+    let decimals = |cell: &str| cell.split_once('.').map_or(0, |(_, after)| after.len());
+    assert!(
+        decimals(cells[18]) <= 8 && decimals(cells[19]) <= 8,
+        "{}",
+        rows[2]
+    );
     // And none where the file does not say what its coordinates are.
     let mut plain = Findings::new(None);
     plain.add(findings.all()[1].clone()).unwrap();
