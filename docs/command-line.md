@@ -63,6 +63,7 @@ geotiffy values-at wells.gpkg new.gpkg --raster FILE [--band N | --all-bands] [-
 geotiffy stats-in fields.gpkg new.gpkg --raster FILE [--stats pixels,sum,mean,median,lowest,highest,range,spread,most-common,shares] [--prefix NAME] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy drape roads.gpkg new.gpkg --raster FILE [--above HEIGHT] [--along-edges] [--nearest] [--band N] [--crs EPSG] [the options of the shape tools]
 geotiffy water ground.tif --at X,Y [--at-crs EPSG] [--level HEIGHT] [--least-depth DEPTH] [--depths depths.tif [--overwrite] [--record]] [--band N] [--json | --csv]
+geotiffy ponds dsm.tif [ponds.gpkg] [--kinds FILE | --as-is] [--drain X,Y ... [--drain-crs EPSG]] [--least-depth METRES] [--least-area M2] [--rain MM [--soaks PERCENT] [--picture FILE] [--soft FILE]] [--checked FILE [--checked-layer NAME]] [--report FILE.html [--units metric|us]] [--band N] [--overwrite] [--json]
 geotiffy findings site.gpkg [--new [--crs EPSG] [--overwrite]] [--add --at X,Y --title TEXT | --change NUMBER | --remove NUMBER] [--level ...] [--state ...] [--measured ...] [--limit ...] [--levels A,B,...] [--rename-level OLD=NEW] [--surveyed DAY] ... [--report FILE.html [--per-page 1|2|fit] [--under RASTER]] [--csv FILE.csv] [--json]
 geotiffy viewshed ground.tif --at X,Y [--at-crs EPSG] [--eye-height HEIGHT] [--target-height HEIGHT] [--as-far-as METRES] [--seen seen.tif] [--heights-needed needed.tif] [--overwrite] [--record] [--band N] [--json]
 geotiffy flow ground.tif [--filled filled.tif] [--directions directions.tif] [--drained drained.tif] [--streams streams.gpkg] [--stream-area HECTARES] [--most-streams N] [--basins basins.tif] [--basin-outlines basins.gpkg] [--path-from X,Y [--path path.gpkg] [--least-depth DEPTH]] [--drains-to X,Y [--snap PIXELS] [--watershed watershed.gpkg]] [--at-crs EPSG] [--overwrite] [--record] [--band N] [--json]
@@ -617,10 +618,10 @@ command lists its findings.
   `--per-page 1`, `2` or `fit` says how many findings a page holds, which is as many as fit unless said. A finding with `--new-page yes` begins a page, and none is cut in two
   unless it is longer than a page. With `2`, the photos stand beside what is known of the finding; one with much text or more than two photos can still need more than half a page.
   A photo goes into the report as its pixels alone, no larger than paper needs: where it was taken, the camera and all else that the file of the photo holds stay behind.
-- `--csv FILE.csv`: writes the findings as a table for a spreadsheet, a row for each, with the columns below, `number`, `x`, `y` and, where the file says what its coordinates
+- `--csv FILE.csv`: writes the findings as a table for a spreadsheet, a row for each, with the columns below (`passes` as `yes` or `no`), `number`, `x`, `y` and, where the file says what its coordinates
   are, `longitude` and `latitude` in degrees of WGS 84. A text that a spreadsheet would take for a formula begins with an apostrophe.
 - `--overwrite` lets `--report` and `--csv` replace a file that is there. Neither ever replaces the file of findings or the raster.
-- `--drop-others`: a file that another program has given columns of its own is listed as it is, but a change does not keep those columns, and is refused without this.
+- `--drop-others`: a file that another program has given columns of its own, or other layers, tables or styles, is listed as it is, but a change writes the file anew with the findings alone, and is refused without this.
 
 A change is written to a new file, which is read back and only then takes the place of the old one. The columns of the layer are `title`, `kind`, `level`, `state`, `to_do`,
 `who`, `measured`, `unit`, `measured_by`, `limit`, `limit_is`, `limit_from`, `passes` (1 or 0, worked out from the measurement and its limit, and empty without one of them),
@@ -632,7 +633,7 @@ In JSON, which also follows a change:
 - `file`, `crs` (`name` and `epsg`, or `null`) and `levels`.
 - `report` and `csv`: the files that were written, or `null`.
 - `survey`: `surveyed`, `equipment` and `conditions`, each empty when not known.
-- `not_kept`: the columns of the file that are not of findings.
+- `not_kept`: what the file holds that is not of findings: columns by their names, and other tables and layers as `table` and the name.
 - `findings`, each with `number`, from 1, `x` and `y`, and what the columns hold, under their names: texts are empty when there is none, and `level`, `measured`, `limit`,
   `measured_by`, `limit_is` and `passes` are `null`. `new_page` is `true` or `false`, and `photos` a list of names in `photo_folder`. `photos_gone` lists those of them
   whose copy is not there any more.
@@ -2247,7 +2248,7 @@ folder `site`), and names its files from its own folder, so it opens wherever th
 The pack holds:
 
 - `files/`: the file of every layer, hidden ones too, with the files that belong to it: those that its kind consists of (the parts of a Shapefile, a world file, overviews),
-  and those named after it whole, as its style is. A second file of the same name goes to `files/2/`, a third to `files/3/`. A folder of tiles is a folder there, with the
+  and its style, overviews and mask, which are named after it whole (`dem.tif.style.json`, `dem.tif.ovr`). Other files that only begin with its name stay. A second file of the same name goes to `files/2/`, a third to `files/3/`. A folder of tiles is a folder there, with the
   tiles that are one raster.
 - `pictures/`: the pictures of its layouts.
 - `findings/`: the file of findings of the project, and in the folder beside it the photos that its findings name. **Photos go as they are, with what they say of their
@@ -2261,7 +2262,7 @@ added there), and files that a layer names in other folders, as a virtual raster
 - `--report`: puts the report of the findings and their table beside the project, for who has no Geotiffy: `NAME-report.html` and `NAME-findings.csv`, as `--report` and
   `--csv` of [`findings`](#findings) write them. `--report-title`, `--per-page` and `--under` are those of `findings`. A project without findings is an error.
 - `--list`: only says what the pack would hold, each file with its size and where it lies, and writes nothing. The result may be left out. A photo with something hidden
-  is listed as it lies, since what it becomes is known only when it is written, and so are the marks that stay with it.
+  is listed as it lies, since what it becomes is known only when it is written, and the marks that stay with it are not listed: the pack then holds a file more for each such photo.
 - `--overwrite` replaces a zip file that is there. A folder that holds anything is never replaced, and neither is a file of the project.
 - `--other-computers` as for [`picture`](#picture).
 
@@ -2390,6 +2391,8 @@ The window saves a map as a project: a JSON file ending in `.geotiffy`. It opens
   several). The 3D view brings the heights of a mission to it. What the file itself says counts more.
 - `tiles` beside the `style` of a raster whose `file` is a folder names the files in it that are the layer: `"file": "tiles", "tiles": ["east.tif", "west.tif"]`.
   They lie in that folder, and those that are gone or do not fit are left out with a note. Without it, all files of the folder that fit are the layer.
+- `findings` is there when the map has a file of findings: `"findings": "site.gpkg"`, a GeoPackage as [findings](#findings) keeps it, named as the layers are,
+  from the folder of the project. The window shows them in its panel "Findings", and [pack](#pack) takes the file and its photos along. Versions before 0.3.0 cannot open such a project.
 - `ground` is there when the user of the window has said which layer is the ground of the map: `"ground": 2`, a raster or a live layer, counted
   from the top, from 1. The 3D view and the tools of the window take their heights from it.
 - `scene` is there when the map is seen in 3D: `"scene": { "layer": 2, "target": [500250, 4499700], "height": 85.5, "heading": 30,

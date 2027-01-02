@@ -9547,7 +9547,7 @@ fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
     assert_eq!(listed["not_kept"], json!(["crew"]));
     let refused = run(&["findings", &other, "--change", "1", "--who", "The crew"]);
     assert_eq!(refused.0, Some(1));
-    assert!(refused.2.ends_with("other.gpkg has columns that are not of findings, which a change does not keep: \"crew\". --drop-others goes on without them\n"), "{}", refused.2);
+    assert!(refused.2.ends_with("other.gpkg holds what is not of findings, which a change does not keep: \"crew\". --drop-others goes on without it\n"), "{}", refused.2);
     let kept = run_json(&[
         "findings",
         &other,

@@ -441,6 +441,10 @@ impl RainTree {
                     };
                     let about = &tree.hollows[hollow as usize];
                     let (range, wide) = tree.steps_of(hollow);
+                    // A hollow deeper than numbers reach has no steps.
+                    if range.is_empty() {
+                        continue;
+                    }
                     let index = ((height - about.floor) / wide) as usize;
                     let index = index.min(range.len() - 1);
                     let step = steps.entry((range.start + index) as u32).or_default();

@@ -948,8 +948,8 @@ if near is not None and near[1] < 15:
 - `surveyed`, `equipment` and `conditions` say what is known about the survey that the findings are from, which goes with them as evidence.
 - `save` writes a new file, reads it back, and only then lets it take the place of one that is there, which needs `overwrite=True`. What a file cannot hold is a
   `geotiffy.Error` that names the finding: one without a title, a level that is not in the list, a day that is none. Afterwards the findings are as the file keeps them, and one that you hold is still the one in the list.
-- A file that was typed elsewhere needs a column `title` and a point for each finding. The columns it has beside those of findings are in `not_kept`, since saving does not
-  keep them.
+- A file that was typed elsewhere needs a column `title` and a point for each finding. What it holds beside the findings is in `not_kept`, since saving does not
+  keep it: columns by their names, and other tables and layers as `table` and the name.
 
 ## Long work
 

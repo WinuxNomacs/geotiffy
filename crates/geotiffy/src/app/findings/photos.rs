@@ -57,6 +57,24 @@ struct Offer {
     goes: Goes,
 }
 
+impl Photos {
+    /// A finding is deleted: what waits to go to it has nowhere to go, and those after it count one less.
+    pub fn forget_finding(&mut self, deleted: usize) {
+        let after = |index: usize| match index.cmp(&deleted) {
+            std::cmp::Ordering::Less => Some(index),
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => Some(index - 1),
+        };
+        self.asked_for = self.asked_for.and_then(after);
+        for offer in self.offered.iter_mut().flatten() {
+            offer.near = (offer.near).and_then(|(index, away)| Some((after(index)?, away)));
+            if let Goes::To(index) = offer.goes {
+                offer.goes = after(index).map_or(Goes::Out, Goes::To);
+            }
+        }
+    }
+}
+
 /// A photo that was copied, or why it was not.
 struct Copied {
     taken: Taken,
@@ -89,6 +107,8 @@ pub struct Photos {
     large: Option<Large>,
     /// The dialog for photos, and whether they are offered by their place.
     asking: Option<(bool, Asking)>,
+    /// The finding that was chosen when photos were asked for it: another may be chosen by the time the dialog closes.
+    asked_for: Option<usize>,
     offered: Option<Vec<Offer>>,
     /// The version of the findings that the copies are for.
     copying: Option<(u64, Job<Vec<Copied>>)>,
@@ -313,6 +333,7 @@ impl Listing {
             return;
         }
         self.photos.said = None;
+        self.photos.asked_for = self.chosen;
         let job = Job::start(context, move || {
             let photos = ask()?;
             if photos.len() > MOST_AT_ONCE {
@@ -339,7 +360,7 @@ impl Listing {
             match result {
                 Some(Ok(taken)) if taken.is_empty() => {}
                 Some(Ok(taken)) if by_place => self.offer(taken),
-                Some(Ok(taken)) => match self.chosen {
+                Some(Ok(taken)) => match self.photos.asked_for {
                     Some(index) => {
                         let goes = taken.into_iter().map(|taken| (taken, Goes::To(index)));
                         self.copy(context, goes.collect());

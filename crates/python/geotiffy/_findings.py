@@ -181,7 +181,8 @@ class Findings:
     conditions: str
     """The weather and the like on that day."""
     not_kept: tuple[str, ...]
-    """The columns of the file it was read from that are not of findings: saving does not keep them."""
+    """What the file it was read from holds that is not of findings, which saving does not keep: columns by their names, and
+    other tables and layers as "table" and the name."""
 
     def __init__(self, crs: AnyCrs | None = None, levels: list[str] | None = None) -> None:
         self.crs = None if crs is None else to_crs(crs)
@@ -248,7 +249,7 @@ class Findings:
     @staticmethod
     def photo_folder(path: Path) -> str:
         """The folder of the photos of a file of findings, beside it: "site-photos" for "site.gpkg"."""
-        return _engine.photo_folder(to_path(path))
+        return str(_engine.photo_folder(to_path(path)))
 
     @staticmethod
     def keep_photo(path: Path, photo: Path) -> str:

@@ -712,13 +712,15 @@ class Project:
         progress: Progress | None = None,
     ) -> Pack:
         """Packs the project with everything it is made of into one folder, or one zip file when the path ends in `.zip`,
-        to hand to somebody else. Nothing is changed where it lies, and every file goes as it is.
+        to hand to somebody else. Nothing is changed where it lies, and every file goes as it is, but a photo with
+        something hidden.
 
         The pack holds the project under the name of the pack ("site.geotiffy" in the folder "site"), the file of every
         layer with those that belong to it in `files`, the pictures of the layouts in `pictures`, and the file of
         `findings` with the photos that its findings name in `findings`. The project in it names them from its own
         folder, so it opens wherever the pack lies. Photos go as they are, with what they say of their place, their time
-        and the camera.
+        and the camera. One with a blur on it is written anew with the blur in its pixels, at most 4096 pixels long, and
+        says only its place, its direction and its time.
 
         report: puts the report of the findings (.html) and their table (.csv) beside the project, for who has no
             Geotiffy. `report_title`, `per_page` and `under` are those of `Findings.save_report`.

@@ -134,6 +134,11 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if let Some(result) = &arguments.result {
         StandingWater::check_result(result, &path, &sources, arguments.overwrite)?;
     }
+    if let Some(report) =
+        (arguments.report.as_ref()).filter(|it| !arguments.overwrite && it.exists())
+    {
+        return Err(format!("cannot write {}: it exists already", report.display()).into());
+    }
     let standing = match &marks {
         _ if arguments.as_is => None,
         Some(marks) => Some(Standing::Marked(marks)),

@@ -59,6 +59,26 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         .into());
     }
     let packing = project.packing()?;
+    // A project of somebody else can name any file of this computer: what comes from outside its folder is said.
+    let home = std::path::absolute(&arguments.project)?;
+    let outside: Vec<&std::path::Path> = (packing.files().iter())
+        .filter(|file| {
+            !home
+                .parent()
+                .is_some_and(|home| file.from.starts_with(home))
+        })
+        .map(|file| file.from.as_path())
+        .collect();
+    let mut notes = packing.notes().to_vec();
+    if let Some(first) = outside.first() {
+        notes.push(match outside.len() {
+            1 => format!("1 file comes from outside the folder of the project: {}", first.display()),
+            count => format!(
+                "{count} files come from outside the folder of the project, such as {}: --list shows them all",
+                first.display()
+            ),
+        });
+    }
     let files: Vec<_> = (packing.files().iter())
         .map(|file| json!({ "name": file.name, "from": file.from, "bytes": file.bytes }))
         .collect();
@@ -67,7 +87,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             output::print_json(&json!({
                 "files": files,
                 "bytes": packing.bytes(),
-                "notes": packing.notes(),
+                "notes": notes,
             }))?;
         } else {
             let mut text = String::new();
@@ -81,7 +101,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
                 output::bytes_text(packing.bytes())
             );
             output::print(&text)?;
-            packing.notes().iter().for_each(output::note);
+            notes.iter().for_each(output::note);
         }
         return Ok(());
     };
@@ -109,7 +129,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             "files": files,
             "count": packed.files,
             "bytes": packed.bytes,
-            "notes": packing.notes(),
+            "notes": notes,
         }))?;
     } else {
         output::print(&format!(
@@ -118,7 +138,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             output::bytes_text(packed.bytes),
             result.display()
         ))?;
-        packing.notes().iter().for_each(output::note);
+        notes.iter().for_each(output::note);
     }
     Ok(())
 }

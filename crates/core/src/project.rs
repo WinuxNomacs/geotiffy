@@ -553,7 +553,7 @@ impl Project {
             .collect()
     }
 
-    /// The files it names: those of its layers, and the pictures of its layouts.
+    /// The files it names: those of its layers, the pictures of its layouts, and its file of findings.
     pub fn files(&self) -> impl Iterator<Item = &Path> {
         let pictures = (self
             .arranged
@@ -564,7 +564,9 @@ impl Project {
             ItemContent::Picture(picture) => Some(picture.file.as_path()),
             _ => None,
         });
-        (self.layers.iter().filter_map(ProjectLayer::file)).chain(pictures)
+        (self.layers.iter().filter_map(ProjectLayer::file))
+            .chain(pictures)
+            .chain(self.arranged.findings.as_deref())
     }
 
     /// Reads a project. Its layers' files are not looked at: one that is missing is for the caller to show.

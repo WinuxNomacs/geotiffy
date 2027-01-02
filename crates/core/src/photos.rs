@@ -21,6 +21,9 @@ pub const LARGEST_PHOTO: u64 = 512 * 1024 * 1024;
 /// How much of what a camera says in XMP is read, in bytes.
 const MOST_XMP: usize = 4 * 1024 * 1024;
 
+/// A photo has no more pixels than this. The largest that phones take have 200 million.
+const MOST_PIXELS: usize = 400_000_000;
+
 /// How many copies of one name with different pictures a folder can hold.
 const MOST_OF_A_NAME: usize = 1000;
 
@@ -124,6 +127,22 @@ pub fn photo_picture(photo: &Path, longest: usize) -> Result<Picture> {
         _ => (&[1, 2, 3], Some(4)),
     };
     let mut stored = vec![255_u8; width * height * 4];
+    // A PNG can hold sixteen bits a sample, and one of few colours holds their numbers in a list.
+    let bands = &raster.info().bands;
+    let brightest = match bands[0].data_type.as_str() {
+        "UInt16" => 65_535.0,
+        _ => 255.0,
+    };
+    let palette = bands[0].palette.clone().filter(|_| count == 1);
+    if let Some(palette) = &palette {
+        let values = raster.read(1, whole, width, height)?;
+        for (pixel, value) in stored.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+            let colour = (value >= 0.0)
+                .then(|| palette.get(value as usize))
+                .flatten();
+            *pixel = colour.copied().unwrap_or([0, 0, 0, 255]);
+        }
+    }
     for (part, band) in colours
         .iter()
         .copied()
@@ -131,12 +150,12 @@ pub fn photo_picture(photo: &Path, longest: usize) -> Result<Picture> {
         .chain([opacity])
         .enumerate()
     {
-        let Some(band) = band else {
+        let Some(band) = band.filter(|_| palette.is_none()) else {
             continue;
         };
         let values = raster.read(band, whole, width, height)?;
         for (pixel, value) in stored.as_chunks_mut::<4>().0.iter_mut().zip(values) {
-            pixel[part] = value.clamp(0.0, 255.0) as u8;
+            pixel[part] = (value / brightest * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
     // Where the pixel of the upright picture is in the stored one.
@@ -188,6 +207,15 @@ fn open_photo(photo: &Path) -> Result<(Raster, PhotoFacts)> {
         return Err(Error::new(format!(
             "{name} is no photo: it is a {} file, and photos are JPEG or PNG pictures",
             info.format
+        )));
+    }
+    // The size is what the file says, and reading goes by it: one that says more than any camera takes costs minutes.
+    if info.width.saturating_mul(info.height) > MOST_PIXELS {
+        return Err(Error::new(format!(
+            "{name} says that it has {} x {} pixels, and a photo has {} million at most",
+            info.width,
+            info.height,
+            MOST_PIXELS / 1_000_000
         )));
     }
     let items: Vec<(String, String)> = [
@@ -333,6 +361,13 @@ pub fn keep_photo(findings: &Path, photo: &Path) -> Result<String> {
     let name =
         name.ok_or_else(|| Error::new(format!("the name of {} is not text", photo.display())))?;
     let name = plain_name(name)?;
+    if name.to_lowercase().ends_with(".marks") {
+        // What is drawn on a photo is kept under the photo's name with this ending, and would be written over it.
+        return Err(Error::new(format!(
+            "{} has a name that ends in .marks, which is for what is drawn on a photo: give it another name",
+            photo.display()
+        )));
+    }
     let folder = photo_folder(findings);
     fs::create_dir_all(&folder).map_err(|error| {
         Error::new(format!(

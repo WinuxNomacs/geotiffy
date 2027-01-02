@@ -138,6 +138,13 @@ impl RainSurface {
                     .map_err(|error| {
                         Error::new(format!("cannot write temporary files: {error}"))
                     })?;
+                // Said here, since what goes wrong below names a temporary file that nobody asked for.
+                if picture.info().bands.len() < 3 {
+                    return Err(Error::new(
+                        "soft ground is told by colour, and the picture has fewer than three bands: give one with red, \
+                         green and blue, such as the orthophoto",
+                    ));
+                }
                 let file = folder.path().join("soft.tif");
                 write_soft_ground(picture, green, &file, false, &mut |done| {
                     on_progress(done * 0.6)

@@ -1270,6 +1270,8 @@ fn ponds_whole(memory: &Memory) -> Vec<PlainPond> {
         cells.sort_unstable();
         let mut deepest = start;
         let mut spill: Option<(f64, usize)> = None;
+        // Over a level rim water leaves at several cells, each with a part of what drains through the pond.
+        let mut through = 0.0;
         for &cell in &cells {
             if depth(cell) > depth(deepest) {
                 deepest = cell;
@@ -1277,11 +1279,15 @@ fn ponds_whole(memory: &Memory) -> Vec<PlainPond> {
             let to = next_of(cell, memory.directions[cell], width, height).unwrap();
             let drained = memory.drained[cell];
             let is_more = |(most, at)| drained > most || (drained == most && to < at);
-            if depth(to) <= 0.0 && spill.is_none_or(is_more) {
-                spill = Some((drained, to));
+            if depth(to) <= 0.0 {
+                through += drained;
+                if spill.is_none_or(is_more) {
+                    spill = Some((drained, to));
+                }
             }
         }
-        let (drains, spill) = spill.unwrap();
+        let (_, spill) = spill.unwrap();
+        let drains = through;
         let depths: f64 = cells.iter().map(|&cell| depth(cell)).sum();
         let numbers = [
             depth(deepest),
@@ -1330,6 +1336,13 @@ fn check_ponds(heights: &[f64], width: usize, tile: (usize, usize), kept: usize)
         })
         .collect();
     found.sort_by_key(|pond| pond.0);
+    // Its own cells drain through a pond at the least.
+    for (cells, [_, _, area, _, drains]) in &found {
+        assert!(
+            drains >= area,
+            "{drains} drain through the pond at {cells:?} of {area}"
+        );
+    }
     assert_eq!(found, ponds_whole(&memory), "tiles of {tile:?}");
     found.len()
 }

@@ -430,8 +430,9 @@ impl Findings {
                 cell(&finding.note),
                 finding.place.0.to_string(),
                 finding.place.1.to_string(),
-                number(degrees.map(|it| it.0)),
-                number(degrees.map(|it| it.1)),
+                // To about a millimetre.
+                number(degrees.map(|it| (it.0 * 1e8).round() / 1e8)),
+                number(degrees.map(|it| (it.1 * 1e8).round() / 1e8)),
                 cell(&finding.photos.join("; ")),
             ];
             text += &cells.join(",");
