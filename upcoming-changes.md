@@ -59,7 +59,7 @@ gives it. The user's priorities of 2026-12-17 (comparing surveys, seeing while c
 14. **Next: properties, water and findings** (the user, 2026-12-31), in [an order of eleven phases](#the-order) that starts with the ponding map and ends with point clouds
    ([designs, trial and what is open](#planning-properties-water-and-findings)). The ponding map is [planned in detail](#plan-of-the-ponding-map-the-job-find-standing-water-2026-12-31),
    with the user's decisions, and is built: all five parts are done and merged (2027-01-01). Next in that order is "Findings", [planned in seven parts](#plan-of-findings-2027-01-01)
-   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is built too. Part 7, documents and the real window, is next. After all seven parts: release 0.3.0 ([the order](#the-order)).
+   with the user's decisions (2027-01-01). Part 1 (the file of findings, its command and Python) and part 2 (the panel "Findings", its marks on the map, and ponds as findings) are built. Part 3 (the project remembers its file of findings, and photos) is built too. Part 4 (the report with its pages, and the CSV) is built as well, on my reading of how the pages are set. Part 5, "Pack to share", is built too. Part 6, drawing on photos and blurring by hand, is built too. Part 7, documents and the real window, is planned and being built on the branch `findings-7`. After all seven parts: release 0.3.0 ([the order](#the-order)).
 
 **Before 0.2.0** (the user, 2026-12-17, 2026-12-20 and 2026-12-26), of which only the signing is left:
 
@@ -2316,7 +2316,14 @@ One list of what was found on a site, whatever found it (water now, thermal and 
    **Limits:** a blurred photo in a pack is at most 4096 pixels long; a PNG with a blur keeps no place; marks are drawn with the pointer only, and are taken away and
    drawn again, not moved; a mark is chosen in the list, not on the photo. Not tried: WSL and macOS; a printed report with a marked photo (the test reads its pixels);
    negative numbers as values of `geotiffy marks`. Seen, not changed: the photo gets smaller when the lines of the hint and of the marks appear above it.
-7. Documents, and the real window (`check-window`).
+7. **Being built (branch `findings-7`):** documents, and the real window (`check-window`).
+   **Decided by the user (2027-01-02):** a guide page `docs/findings.md` for the whole way from findings to what is handed over, linked from the README; the check on
+   macOS waits for the review before 0.3.0, in one session on the Mac. A real photo of a phone: the user offered to take one, and asked what for (answered: orientation,
+   place and time as a phone writes them, and the size); it is tried when it comes, else it stays on the list before 0.3.0.
+   **Plan:** (a) every passage of the documents on findings, photos, marks, the report and the pack read against the program, each command run once; (b) the guide page;
+   (c) the panel "Findings" in WSL, with a script of its own; (d) owed checks that this machine can do: the zip opened by Explorer's own code, the report printed from
+   Firefox if it prints without a window (not checked yet), and the scripts that use the drag of `drive-window.ps1` ("Compare", "Edit", 3D) run again; (e) the full
+   suites and the merge. Nothing is built yet.
 
 What can go wrong (each gets a test): a file of findings of another coordinate system than the map; a finding outside every layer; a level that is deleted while findings have it; a limit without a measurement; text with HTML in it; a photo that is gone, twice the same, with the same name as another, without a place, or that is no picture; a report without findings, and one of thousands;
 a pack whose layers lie on two drives, or whose files have the same name; a pack over an existing folder.
