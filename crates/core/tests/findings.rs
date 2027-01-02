@@ -440,3 +440,19 @@ fn saving_takes_a_geopackage_and_replaces_a_file_only_when_asked() {
     let left: Vec<_> = fs::read_dir(file.parent().unwrap()).unwrap().collect();
     assert_eq!(left.len(), 1);
 }
+
+#[test]
+fn a_photo_whose_name_ends_in_a_dot_is_refused() {
+    let (_folder, at) = folder();
+    // Windows opens "crack.jpg." as "crack.jpg", and would look for its marks, which can hide something, under another name.
+    let file = typed(
+        &at,
+        "findings",
+        &[&point(r#"{"title": "A crack", "photos": "crack.jpg."}"#)],
+    );
+    let error = error_of(&file);
+    assert!(
+        error.ends_with("finding 1: the photo \"crack.jpg.\" is not the plain name of a file"),
+        "{error}"
+    );
+}

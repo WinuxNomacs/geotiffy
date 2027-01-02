@@ -556,3 +556,38 @@ fn the_report_shows_a_photo_with_what_is_drawn_on_it() {
         "{html}"
     );
 }
+
+#[test]
+fn a_box_that_is_a_pixel_more_than_whole_squares_leaves_no_pixel_as_it_was() {
+    let before = busy(400, 300);
+    let mut picture = before.clone();
+    // From 100 to 171 across and from 90 to 111 down: squares of 10 pixels, and one pixel more each way.
+    let hide = [blur((0.2501, 0.3001), (0.4274, 0.3699))];
+    draw_marks(&mut picture, &hide, Which::Blurs);
+    for y in 90..111 {
+        for x in 100..171 {
+            // No square is a strip one pixel wide or high: each pixel has its colour beside it, and above or below it.
+            let same = |other_x: usize, other_y: usize| {
+                (100..171).contains(&other_x)
+                    && (90..111).contains(&other_y)
+                    && pixel(&picture, other_x, other_y) == pixel(&picture, x, y)
+            };
+            assert!(same(x - 1, y) || same(x + 1, y), "{x} {y}");
+            assert!(same(x, y - 1) || same(x, y + 1), "{x} {y}");
+        }
+    }
+    assert_ne!(pixel(&picture, 170, 110), pixel(&before, 170, 110));
+}
+
+/// Windows knows a file by more than one name. Whatever leads to a photo leads to its marks, which can hide something.
+#[cfg(windows)]
+#[test]
+fn the_marks_of_a_photo_are_found_by_any_name_that_leads_to_it() {
+    let (_folder, at) = folder();
+    test_files::write_photo(&at("Face.jpg"), (64, 48), &[], None);
+    let hide = [blur((0.2, 0.2), (0.6, 0.6))];
+    keep_marks(&at("Face.jpg"), &hide).unwrap();
+    for name in ["Face.jpg", "FACE.JPG", "Face.jpg."] {
+        assert_eq!(photo_marks(&at(name)).unwrap().len(), 1, "{name}");
+    }
+}

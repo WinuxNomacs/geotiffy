@@ -325,3 +325,49 @@ fn a_photo_is_shown_upright_and_no_larger_than_asked() {
     assert_eq!((all.width, all.height), (64, 48));
     assert!(photo_picture(&at("gone.jpg"), 64).is_err());
 }
+
+#[test]
+fn a_png_of_few_colours_or_of_sixteen_bits_is_shown_in_its_colours() {
+    use geotiffy_core::photo_picture;
+    let (_folder, at) = folder();
+    let ends = |picture: &geotiffy_core::Picture| {
+        let pixel = |x: usize| <[u8; 4]>::try_from(&picture.rgba[x * 4..x * 4 + 4]).unwrap();
+        (pixel(0), pixel(7))
+    };
+    // The numbers of a list of colours are no shades of grey.
+    test_files::write_plain_png(&at("listed.png"), true);
+    let listed = photo_picture(&at("listed.png"), 64).unwrap();
+    assert_eq!(ends(&listed), ([200, 10, 20, 255], [10, 20, 200, 255]));
+    // Sixteen bits are brought to eight, and not cut off at 255.
+    test_files::write_plain_png(&at("deep.png"), false);
+    let deep = photo_picture(&at("deep.png"), 64).unwrap();
+    assert_eq!(ends(&deep), ([50, 50, 50, 255], [200, 200, 200, 255]));
+}
+
+#[test]
+fn a_photo_that_says_it_has_more_pixels_than_any_camera_takes_is_refused() {
+    let (_folder, at) = folder();
+    test_files::write_plain_png(&at("huge.png"), false);
+    test_files::claim_size(&at("huge.png"), 30_000, 30_000);
+    let error = error_of(&at("huge.png"));
+    assert!(
+        error.ends_with(
+            "huge.png says that it has 30000 x 30000 pixels, and a photo has 400 million at most"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_photo_named_as_the_marks_of_one_are_is_not_copied() {
+    let (_folder, at) = folder();
+    photo(&at("a.jpg.marks"), &[]);
+    let error = keep_photo(&at("site.gpkg"), &at("a.jpg.marks"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.ends_with("a.jpg.marks has a name that ends in .marks, which is for what is drawn on a photo: give it another name"),
+        "{error}"
+    );
+    assert!(!photo_folder(&at("site.gpkg")).join("a.jpg.marks").exists());
+}

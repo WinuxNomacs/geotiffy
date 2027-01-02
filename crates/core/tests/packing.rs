@@ -789,3 +789,154 @@ fn a_photo_with_something_hidden_leaves_with_that_in_its_pixels_and_says_little(
     );
     assert!(error.contains("crack.jpg.marks: it is damaged"), "{error}");
 }
+
+#[test]
+fn only_what_is_kept_for_a_file_goes_along_and_not_all_that_begins_with_its_name() {
+    let from = tempfile::tempdir().unwrap();
+    let mut project = site(from.path());
+    // A copy, notes and a document named after the raster are not of the map.
+    for name in [
+        "hills.tif.bak",
+        "hills.tif.notes.txt",
+        "hills.tif.contract.docx",
+    ] {
+        fs::write(from.path().join(name), "not of the map").unwrap();
+    }
+    // Nor is the download that the tiles came from, or a project named after their folder.
+    let tiles = from.path().join("tiles");
+    fs::create_dir(&tiles).unwrap();
+    test_files::write_hills(
+        &tiles.join("a.tif"),
+        UTM,
+        (500_000.0, 4_983_000.0),
+        (2.0, -2.0),
+    );
+    for name in ["tiles.zip", "tiles.geotiffy"] {
+        fs::write(from.path().join(name), "not of the map").unwrap();
+    }
+    project.layers.push(raster_layer("Tiles", &tiles));
+    let to = tempfile::tempdir().unwrap();
+    let pack = to.path().join("pack");
+    (project.packing().unwrap())
+        .save(&pack, None, false, &mut go_on)
+        .unwrap();
+    let names = names_in(&pack);
+    let kept: Vec<&String> = (names.iter())
+        .filter(|name| name.starts_with("files/hills.tif") || name.starts_with("files/tiles."))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            "files/hills.tif",
+            "files/hills.tif.ovr",
+            "files/hills.tif.style.json"
+        ]
+    );
+    assert!(
+        names.iter().any(|name| name == "files/tiles/a.tif"),
+        "{names:?}"
+    );
+}
+
+#[test]
+fn a_folder_of_tiles_with_a_number_for_a_name_keeps_clear_of_files_of_the_same_name() {
+    let from = tempfile::tempdir().unwrap();
+    let mut layers = Vec::new();
+    for (folder, east) in [("one", 500_000.0), ("other", 503_000.0), ("2", 506_000.0)] {
+        let folder = from.path().join(folder);
+        fs::create_dir(&folder).unwrap();
+        test_files::write_hills(
+            &folder.join("dem.tif"),
+            UTM,
+            (east, 4_983_000.0),
+            (2.0, -2.0),
+        );
+        layers.push(match folder.ends_with("2") {
+            true => raster_layer("Tiles", &folder),
+            false => raster_layer("One", &folder.join("dem.tif")),
+        });
+    }
+    let project = map_of(layers);
+    let packing = project.packing().unwrap();
+    let mut names: Vec<String> = (packing.files().iter())
+        .map(|file| file.name.to_lowercase())
+        .collect();
+    names.sort();
+    let count = names.len();
+    names.dedup();
+    assert_eq!((names.len(), count), (3, 3), "{names:?}");
+    let to = tempfile::tempdir().unwrap();
+    let pack = to.path().join("pack");
+    packing.save(&pack, None, false, &mut go_on).unwrap();
+    // Each layer of the pack has its own file.
+    let opened = Project::load(&pack.join("pack.geotiffy")).unwrap();
+    let same = |one: &Path, other: &Path| fs::read(one).unwrap() == fs::read(other).unwrap();
+    let files: Vec<&Path> = opened.layers.iter().filter_map(|it| it.file()).collect();
+    assert!(same(files[0], &from.path().join("one").join("dem.tif")));
+    assert!(same(files[1], &from.path().join("other").join("dem.tif")));
+    assert!(same(
+        &files[2].join("dem.tif"),
+        &from.path().join("2").join("dem.tif")
+    ));
+}
+
+#[test]
+fn something_hidden_on_a_photo_while_the_pack_is_written_stops_it() {
+    let from = tempfile::tempdir().unwrap();
+    let (project, file) = site_with_findings(&from);
+    let packing = project.packing().unwrap();
+    // A large pack takes minutes from here to its photos.
+    let hide = PhotoMark {
+        kind: MarkKind::Blur,
+        from: (0.2, 0.2),
+        to: Some((0.6, 0.6)),
+        words: String::new(),
+        colour: MarkColour::Red,
+    };
+    keep_marks(&photo_folder(&file).join("step.jpg"), &[hide]).unwrap();
+    for name in ["pack", "pack.zip"] {
+        let to = tempfile::tempdir().unwrap();
+        let error = packing
+            .save(&to.path().join(name), None, false, &mut go_on)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.ends_with("step.jpg changed while it was packed: pack again"),
+            "{error}"
+        );
+        assert_eq!(fs::read_dir(to.path()).unwrap().count(), 0);
+    }
+}
+
+#[test]
+fn pictures_that_a_kml_file_names_are_said_not_to_be_in_the_pack() {
+    let from = tempfile::tempdir().unwrap();
+    let kml = from.path().join("site.kml");
+    fs::write(
+        &kml,
+        r#"<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <Placemark><name>well</name><Point><coordinates>3.0,45.0</coordinates></Point></Placemark>
+        <GroundOverlay><name>ground</name><Icon><href>images/ortho.png</href></Icon>
+        <LatLonBox><north>45.1</north><south>45.0</south><east>3.1</east><west>3.0</west></LatLonBox></GroundOverlay>
+        </Document></kml>"#,
+    )
+    .unwrap();
+    let project = map_of(vec![vector_layer("Wells", &kml)]);
+    let packing = project.packing().unwrap();
+    assert_eq!(
+        packing.notes(),
+        [
+            "Wells is a KML file that names pictures, which are not in the pack: it shows without them there"
+        ]
+    );
+}
+
+#[test]
+fn the_file_of_findings_counts_among_the_files_on_other_computers() {
+    let from = tempfile::tempdir().unwrap();
+    let mut project = site(from.path());
+    project.arranged.findings = Some(PathBuf::from(r"\\far\share\found.gpkg"));
+    let home = from.path().join("site.geotiffy");
+    let expected: &[&str] = if cfg!(windows) { &["far"] } else { &[] };
+    assert_eq!(project.other_computers(&home), expected);
+}
