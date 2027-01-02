@@ -1970,6 +1970,29 @@ The review before the release branch (skill `package-release`) covers these as w
   upright and on its side, which the user offered to take (2027-01-02). The report printed from a browser other than Edge.
 - The upgrade from 0.2.0, with a project and settings written by it.
 
+### The review before 0.3.0 (started 2027-01-02, branch `review-0.3.0`)
+
+Everything since 0.2.0 (110 commits) is read by six fresh reviewers, each in one area: the engine for water, water in the window, the engine for findings, "Pack to share",
+the panel "Findings", and commands, Python and documents. Each point is checked by me before it is corrected, with a test that fails first.
+
+**The owed checks**
+- Done: the ground in the real window on Linux (WSL). A made-up photo over its surface model (`make_ground.py`) shows in 3D with the shape of the surface, "Heights from:" says
+  "surface", and "Fill with water" on the photo finds the hollow with "Heights: surface". New script `ground-wsl.sh`; `ground.ps1` passes on Windows with the same sample.
+- Done: the upgrade from 0.2.0 (`upgrade.ps1`, with the zip and the wheel of the release, checksums right): 0.2.0 sets the light theme and 125 % and closes, the new
+  program starts with its settings on a project that 0.2.0's Python wrote, shows both layers, and saves the project. Both exit codes 0.
+- Open: the Python test of the ground seen failing; the report printed from another browser than Edge; macOS and the phone photo (the user).
+
+**What the reviewers found** (to be checked and corrected; the lists are in the session, the corrections will be in the commits)
+- The panel "Findings": ten points. The worst: a save that failed is not tried again at exit; Ctrl+Z in a field can bring the text of another finding; photos offered by
+  place go to the wrong finding after one is deleted; one refused field holds back all later changes of that finding.
+- Water in the window: five points and some smaller. The worst: a brush stroke on the marks throws the found ponds away; finished overviews or another coordinate system
+  send the job back to its first step and lose drains and checks; "Take what was seen on site" can lose the measured depth of the chosen pond; after "Stop" the sharper
+  picture is asked for in every frame.
+- Commands, Python and documents: fourteen smaller points. No crash, wrong exit code or broken JSON. The worst: `ponds` is missing in the list of commands; the key `findings`
+  of a project is not documented; a change of findings is written before `--report` is refused; `photo_folder` gives a `Path` where the stubs say `str`; on Linux Geotiffy may
+  become the program for `.ndjson`, `.xyz` and CSV.
+- Still reading: the engine for water, the engine for findings, "Pack to share".
+
 ### Geotiffy for AI agents (asked 2027-01-01)
 
 **The request:** someone lets an AI agent, such as Claude, do work with Geotiffy: look at an orthophoto and its surface model, and make a report. Does that need a module of its own: an

@@ -75,7 +75,9 @@ public static class Shot {
 $A=[Windows.Automation.AutomationElement]; $T=[Windows.Automation.TreeScope]
 # Settings go to $Out, never to those of the user, and start new: the steps expect the panels where they first are.
 $env:GEOTIFFY_SETTINGS=Join-Path (Resolve-Path $Out) 'settings.ron'; Remove-Item $env:GEOTIFFY_SETTINGS -ErrorAction SilentlyContinue
-$p=Start-Process (Join-Path $PWD 'target\release\geotiffy.exe') -ArgumentList "`"$File`"" -PassThru; $null=$p.Handle; [Shot]::Program=$p.Id
+# A script that sets $Program before this one starts another program, as upgrade.ps1 does with an earlier release.
+if(-not $Program){ $Program=Join-Path $PWD 'target\release\geotiffy.exe' }
+$p=Start-Process $Program -ArgumentList "`"$File`"" -PassThru; $null=$p.Handle; [Shot]::Program=$p.Id
 $clock=[Diagnostics.Stopwatch]::StartNew()
 while($p.MainWindowTitle -ne 'Geotiffy' -and $clock.ElapsedMilliseconds -lt 15000){Start-Sleep -Milliseconds 25;$p.Refresh()}
 "window after $($clock.ElapsedMilliseconds) ms"
