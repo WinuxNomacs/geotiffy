@@ -1970,6 +1970,67 @@ The review before the release branch (skill `package-release`) covers these as w
   upright and on its side, which the user offered to take (2027-01-02). The report printed from a browser other than Edge.
 - The upgrade from 0.2.0, with a project and settings written by it.
 
+### The review before 0.3.0 (started 2027-01-02, branch `review-0.3.0`)
+
+Everything since 0.2.0 (110 commits) is read by six fresh reviewers, each in one area: the engine for water, water in the window, the engine for findings, "Pack to share",
+the panel "Findings", and commands, Python and documents. Each point is checked by me before it is corrected, with a test that fails first.
+
+**The owed checks**
+- Done: the ground in the real window on Linux (WSL). A made-up photo over its surface model (`make_ground.py`) shows in 3D with the shape of the surface, "Heights from:" says
+  "surface", and "Fill with water" on the photo finds the hollow with "Heights: surface". New script `ground-wsl.sh`; `ground.ps1` passes on Windows with the same sample.
+- Done: the upgrade from 0.2.0 (`upgrade.ps1`, with the zip and the wheel of the release, checksums right): 0.2.0 sets the light theme and 125 % and closes, the new
+  program starts with its settings on a project that 0.2.0's Python wrote, shows both layers, and saves the project. Both exit codes 0.
+- Done: the Python test of the ground (`test_a_project_keeps_the_ground_that_was_said_in_the_window`) fails at its own assertion when `open_project` takes the wrong layer
+  for the ground, and passes with the code restored.
+- Open, for the user: the window of "Findings", a zip of a pack and the kinds of files on a Mac; a real photo of a phone; the report printed from another browser than
+  Edge (Firefox and Brave are on this machine, but printing from them without a person needs a local driver that listens, which needs the user's yes; Safari can do it in the Mac session).
+
+**What the six reviewers found, and what became of it** (48 points; no crash of the program on a damaged file, no wrong exit code, no broken JSON)
+
+Corrected, with tests that were each seen to fail on the code before, at the assertion meant for it (commits `44c7c6c` and those after it). Without a test: the
+sharper picture asked for with every frame and tried again with new ponds, the wording in inches, an empty range of steps in `flow/rain.rs`, and the documents:
+- The engine for water: an endless loop on a surface of more than 25 million pixels whose pixels are coarser than the cells of the work; the water that leaves a pond
+  counted its largest exit only, and is now the sum over all; soft ground from a picture of fewer than three bands says so.
+- Water in the window: a stroke on soft ground dropped the ponds and found them from the beginning; a surface read anew (overviews done) sent the job back to its first step
+  and lost what was seen on site; "Take what was seen on site" lost the depth of the chosen pond; after a finding that was stopped, the sharper picture was asked for with every frame;
+  a part that could not be made sharper is tried again with new ponds; "over the last half metre" is in inches for US units.
+- The engine for findings: another table or layer in the GeoPackage is named in `not_kept`, as columns are; a column of dates is read; photo names that end in a dot are refused;
+  the longitude and latitude of the CSV have 8 decimals; a picture that claims more than 400 million pixels is refused; PNGs with a palette or of 16 bits show their colours;
+  a blur covers its whole box; the marks of a photo are found by any spelling of its name on Windows; a file named as marks are is not taken for a photo.
+- "Pack to share": only the style, overviews and mask of a file go along by name (before, everything that began with its name); a folder of tiles whose name is a number no
+  longer clashes; a blur drawn while the pack is written stops it; a KML that names pictures gets a note; the file of findings counts for "on other computers"; the command notes
+  files from outside the folder of the project.
+- The panel "Findings": a save that failed is tried again at exit, at a pack and with the next change; Ctrl+Z in a field stays with its finding; one field that is refused no
+  longer holds back the others; photos offered by place follow their finding when another is deleted.
+- Commands, Python and documents: a report or table that exists is refused before findings change, and the report of `ponds` before its result is written; `marks` refuses what is
+  no photo, takes places that start with a hyphen, wants `--longest` of 1 or more, and `--clear` takes away marks that are damaged; places are listed to a millimetre;
+  `photo_folder` gives text in Python; `docs/command-line.md` lists `ponds`, the key `findings` of a project and the rule for what goes beside a file.
+
+Left as it is, on purpose (small, or a decision for later):
+- Pack: a layer's file is not checked to be a map file (the note and the list say where files come from); sidecars of the sources of a VRT and `.csvt` do not go along; two names
+  that differ by capitals only clash on Linux.
+- Findings panel: a project whose file of findings is missing loses the link at the next save; the large photo is only drawn while a finding is chosen; renaming a level needs
+  the field to lose the focus; the distance in the list of offered photos is always in metres.
+- Water in the window: a taking that lands on another surface; the slider of a hollow without depth; "Zoom to the water" in 3D; the ground chosen from a layer that is gone.
+- Commands and Python: the kinds of files on a Linux desktop (`text/csv`, `.ndjson`, `.xyz`) are untried on a real desktop; `ponds(picture=)` without `soaks` is ignored;
+  `nearest(nan)`; saving findings under another name leaves the photos behind; `soft-ground` and `marks --save` go by the content they write and not by the ending of the name;
+  the wording of the note for `--rain 0`; a level named `none`; copies left by a `--photo` that failed later; `ponds` has no warning for three bands; two JSON keys undocumented.
+- The engine for water: extremes of Float32 print as Infinity; a depth of `-0.0`.
+
+**Checks** (2027-01-01 by the clock of the machine, on the branch before the merge)
+- Windows: 2,239 tests of `cargo nextest run --release --locked` pass, 299 of the Python package (14 skipped); clippy, fmt, ruff and mypy clean.
+- el9 container: 2,234 Rust tests and 312 Python tests pass.
+- The whole Python suite found one fault of the corrections themselves: the check for other tables opened a file of findings named from the current folder at the root
+  of the drive. Corrected in `database.rs`, with a command test of relative names. 0.2.0 was not affected (tried with its program on an MBTiles file).
+- The real window on Windows: `findings.ps1 -Photos`, `ponds.ps1` and `ground.ps1` all end with what they expect and exit code 0; the pictures were looked at.
+- The real window in WSL: the pack made on Windows opens with its four findings, the photo shows the blur in its pixels, and a drag draws a second arrow
+  (`findings-wsl.sh`, whose click now goes to the fourth mark, where this pack has it).
+- The branch's changes hold no names, paths or places of the user.
+
+**What is left for 0.3.0,** with the user: the Mac session (tests, the window of "Findings", a zip of a pack, the kinds of files, the report printed from Safari), a real
+photo of a phone, then the branch `release/0.3.0` (version, lock file, the section of the changelog), its checks, and the tag, which needs the user's yes.
+The upgrade from 0.2.0 was rehearsed before the corrections: run `upgrade.ps1` once more on the release branch, since the code changed.
+
 ### Geotiffy for AI agents (asked 2027-01-01)
 
 **The request:** someone lets an AI agent, such as Claude, do work with Geotiffy: look at an orthophoto and its surface model, and make a report. Does that need a module of its own: an

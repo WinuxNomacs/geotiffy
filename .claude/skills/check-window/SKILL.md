@@ -127,6 +127,13 @@ After a change to the ground of the map, `ground.ps1` takes a project of a photo
 -Surface surface`, and `-X` and `-Y` in the middle of it. Expect the photo with the shape of the ground (`ground-3d.png`: "Heights from:" shows "surface"), the same with the
 surface hidden and its height under "Results" (`ground-hidden.png`), and the water of "Fill with water", whose "Heights:" shows "surface" (`ground-water.png`).
 Expect "hidden ground told: True", "water found: True" and "exit code 0x0".
+`make_ground.py <folder>` writes such a project of made-up files (`site.geotiffy`). In WSL, `ground-wsl.sh <program> <that folder> <out folder> 490,18 850,490 122,127 1558,93 1507,692`
+does the same by places in a window of 1700 x 1133 (the button "3D", the hollow, "Analyse", the list "Tool:", "Fill with water"; without them it only captures the window, to read
+new places from): expect the photo with a building and hollows in 3D (`wsl-ground-3d.png`) and the water with "Heights: surface" (`wsl-ground-water.png`).
+
+Before a release, `upgrade.ps1 -Out $out -File <two.geotiffy> -Old <geotiffy.exe of the last release>` rehearses the upgrade: the earlier release sets the light theme and 125 %
+and closes, and the program built here starts with its settings (`upgrade-settings.png`: "Light" and "125 %") on a project that the earlier release wrote, and saves it. Make
+that project with `make_two.py`, run by a scratch Python environment that holds the earlier release's package and rasterio. Expect two times "exit code 0x0".
 
 After a failure, `failed.png` shows the window as it was. The scripts share `drive-window.ps1`, which starts the program and presses its buttons.
 
@@ -496,7 +503,7 @@ reaches the window as a real mouse would. Expect "still open when its time was u
 (`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
 The panel "Findings": `findings-wsl.sh <program> <pack folder> <out folder>`, with a folder that "Pack to share" made on Windows (`findings.ps1 -Photos` leaves
 `To share` in its output folder), so that it also shows that a pack opens on another system. Expect the packed project with its findings in the panel and their marks
-on the map (`wsl-findings.png`), the first finding below the list after a click on its mark (`wsl-finding.png`), its photo small (`wsl-photos.png`) and large with the
+on the map (`wsl-findings.png`), the fourth finding, "gate", below the list after a click on its mark (`wsl-finding.png`), its photo small (`wsl-photos.png`) and large with the
 marks that came along and the blur in its pixels (`wsl-large.png`), an arrow drawn on it by a drag (`wsl-marked.png`), "still open when its time was up", and the list
 of marks with the new arrow last. Its clicks are at fixed places for a window of 1700 x 1133, the size WSL gave it: when a capture is another size, find them anew.
 

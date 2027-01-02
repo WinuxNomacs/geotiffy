@@ -145,8 +145,13 @@ struct Kept {
 }
 
 /// The file that holds the marks of a photo, beside it: `crack.jpg.marks` for `crack.jpg`.
+///
+/// It goes by the name that the photo really has: a short name of Windows, or other capitals, lead to the same photo, and
+/// must lead to the same marks, since they can hide something.
 pub fn marks_file(photo: &Path) -> PathBuf {
-    let mut name = photo.file_name().unwrap_or_default().to_owned();
+    let real = fs::canonicalize(photo).ok();
+    let real = real.as_deref().and_then(Path::file_name);
+    let mut name = real.or(photo.file_name()).unwrap_or_default().to_owned();
     name.push(MARKS_SUFFIX);
     photo.with_file_name(name)
 }
@@ -317,10 +322,15 @@ fn blur(picture: &mut Picture, from: (f64, f64), to: (f64, f64)) {
     let (left, right) = edges(from.0, to.0, width);
     let (top, bottom) = edges(from.1, to.1, height);
     let side = square_side(width.max(height), right - left, bottom - top);
-    for square_top in (top..bottom).step_by(side) {
-        for square_left in (left..right).step_by(side) {
-            let rows = square_top..(square_top + side).min(bottom);
-            let columns = square_left..(square_left + side).min(right);
+    // Whole squares only: what is left over is shared among them, since a strip one pixel wide at the edge would be
+    // nearly what was there.
+    let parts = |first: usize, end: usize| {
+        let (length, count) = (end - first, ((end - first) / side).max(1));
+        (0..count)
+            .map(move |part| first + length * part / count..first + length * (part + 1) / count)
+    };
+    for rows in parts(top, bottom) {
+        for columns in parts(left, right) {
             let mut sums = [0_u64; 4];
             for row in rows.clone() {
                 let pixels =
@@ -333,7 +343,7 @@ fn blur(picture: &mut Picture, from: (f64, f64), to: (f64, f64)) {
             }
             let count = (rows.len() * columns.len()) as u64;
             let mean = sums.map(|sum| ((sum + count / 2) / count) as u8);
-            for row in rows {
+            for row in rows.clone() {
                 let pixels =
                     &mut picture.rgba[(row * width + columns.start) * 4..][..columns.len() * 4];
                 for pixel in pixels.as_chunks_mut::<4>().0 {

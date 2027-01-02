@@ -263,6 +263,12 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         )
         .into());
     }
+    // Before anything is changed: a script that tries again would make the change twice.
+    for file in arguments.report.iter().chain(&arguments.csv) {
+        if !arguments.overwrite && file.exists() {
+            return Err(format!("cannot write {}: it exists already", file.display()).into());
+        }
+    }
     let changes =
         arguments.new || changes_one || arguments.remove.is_some() || arguments.changes_file();
     let mut findings = match arguments.new {
@@ -274,7 +280,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
             .map(|name| format!("\"{}\"", shown(name)))
             .collect();
         return Err(format!(
-            "{} has columns that are not of findings, which a change does not keep: {}. --drop-others goes on without them",
+            "{} holds what is not of findings, which a change does not keep: {}. --drop-others goes on without it",
             arguments.file.display(),
             names.join(", ")
         )
@@ -502,7 +508,22 @@ fn as_text(arguments: &Arguments, findings: &Findings) -> String {
                 let _ = writeln!(text, "    {name:<12}{}", shown(value));
             }
         };
-        line("At", &format!("{}, {}", finding.place.0, finding.place.1));
+        // To a millimetre, or as near to it as degrees come: what was worked out from a photo has many more decimals.
+        let decimals = match findings.crs().is_some_and(Crs::is_geographic) {
+            true => 8,
+            false => 3,
+        };
+        let part = |value: f64| {
+            let text = format!("{value:.decimals$}");
+            match text.contains('.') {
+                true => text.trim_end_matches('0').trim_end_matches('.').to_owned(),
+                false => text,
+            }
+        };
+        line(
+            "At",
+            &format!("{}, {}", part(finding.place.0), part(finding.place.1)),
+        );
         line("Kind", &finding.kind);
         line("Measured", &measured_text(finding));
         line("Limit from", &finding.limit_from);

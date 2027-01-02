@@ -68,6 +68,8 @@ pub struct ForWater {
     pub tools: PondTools,
     /// The depth that is typed for a pond, which is the one with its deepest place here.
     measured: Option<((f64, f64), Typed)>,
+    /// What was seen on site was being taken from a layer when the chosen pond was last shown.
+    was_taking: bool,
     /// The layer that the checks are taken from.
     checked_layer: Option<LayerId>,
     /// The user has gone on to the report. Until then the ponds stay open, though they are an answer as soon as they are found.
@@ -87,6 +89,7 @@ impl Default for ForWater {
             least_area: Typed::default(),
             tools: PondTools::default(),
             measured: None,
+            was_taking: false,
             checked_layer: None,
             at_report: false,
         }
@@ -170,6 +173,13 @@ impl ForWater {
                 band: analysing.heights.band(raster),
             }
         });
+        // A layer that is read anew, as when its overviews are done or the map gets another coordinate system, is still the
+        // surface that was asked of: the job stays where it is, with its drains and what was seen on site.
+        if let (Some(now), Some(begun)) = (&now, &mut self.begun)
+            && (begun.source.layer, begun.band) == (now.source.layer, now.band)
+        {
+            begun.source = now.source.clone();
+        }
         let begun = now.clone().filter(|now| self.begun.as_ref() == Some(now));
         let found = analysing.standing.found().filter(|_| begun.is_some());
         let answers = [
@@ -576,6 +586,12 @@ impl ForWater {
         measures: Measures,
         actions: &mut Vec<Action>,
     ) -> Option<usize> {
+        // What is taken from a layer arrives later: the field is made of it then, and not read as typed against it.
+        let is_taking = standing.is_taking();
+        if is_taking || self.was_taking {
+            self.measured = None;
+        }
+        self.was_taking = is_taking;
         let before = standing.seen_at(found)[index].cloned().unwrap_or_default();
         let mut check = before.clone();
         let unit = measures.depth();
@@ -981,8 +997,12 @@ fn show_pond(ui: &mut Ui, found: &Found, index: usize, measures: Measures) {
             depth_text(measures, height)
         ),
         Some(Holding::Rise(height)) => format!(
-            "Ground that rises gently, {} over the last half metre",
-            depth_text(measures, height)
+            "Ground that rises gently, {} over the last {}",
+            depth_text(measures, height),
+            match measures {
+                Measures::Us => "20 inches",
+                Measures::Metric => "half metre",
+            }
         ),
         None => "Not known: nobody has seen the ground there".to_owned(),
     };

@@ -35,6 +35,9 @@ struct Kept {
     findings: Findings,
     /// Changed since the file was written.
     is_changed: bool,
+    /// The last writing went wrong, and nothing has changed since: it is not tried with every frame, but again before the
+    /// findings are let go of.
+    has_failed: bool,
 }
 
 /// The findings as they were when their report was asked for, and what it is made with.
@@ -85,6 +88,11 @@ struct Typing {
     finding: Finding,
     measured: String,
     limit: String,
+    /// Another number for each finding that is chosen: the fields of one must not be those of the one before to egui,
+    /// which keeps what Ctrl+Z brings back by field.
+    round: u64,
+    /// What the engine does not take of it, said below the fields.
+    refused: Option<String>,
 }
 
 /// What is known about the survey, as it is typed.
@@ -113,6 +121,8 @@ pub struct Listing {
     deleting: bool,
     /// Goes up with every change of the findings.
     version: u64,
+    /// How many times a finding was taken to be typed in.
+    rounds: u64,
     /// Where the findings are on the map, for this coordinate system of it and this version.
     on_map: Option<OnMap>,
     photos: photos::Photos,
@@ -125,6 +135,36 @@ pub struct Listing {
 enum Placed {
     New,
     Chosen,
+}
+
+/// Gives the engine each field of what was typed that it takes, when it refuses the whole. Whether any was taken.
+fn give_parts(findings: &mut Findings, index: usize, typed: &Finding) -> bool {
+    let parts: [fn(&mut Finding, &Finding); 14] = [
+        |to, from| to.title.clone_from(&from.title),
+        |to, from| to.kind.clone_from(&from.kind),
+        |to, from| to.level.clone_from(&from.level),
+        |to, from| to.state = from.state,
+        |to, from| to.to_do.clone_from(&from.to_do),
+        |to, from| to.who.clone_from(&from.who),
+        |to, from| to.measured = from.measured,
+        |to, from| to.unit.clone_from(&from.unit),
+        |to, from| to.measured_by = from.measured_by,
+        |to, from| to.limit = from.limit,
+        |to, from| to.limit_is = from.limit_is,
+        |to, from| to.limit_from.clone_from(&from.limit_from),
+        |to, from| to.found.clone_from(&from.found),
+        |to, from| (to.note.clone_from(&from.note), to.new_page = from.new_page).1,
+    ];
+    let mut is_taken = false;
+    for part in parts {
+        let Some(kept) = findings.all().get(index) else {
+            break;
+        };
+        let mut next = kept.clone();
+        part(&mut next, typed);
+        is_taken |= next != *kept && findings.change(index, next).is_ok();
+    }
+    is_taken
 }
 
 fn number(value: Option<f64>) -> String {
@@ -218,6 +258,7 @@ impl Listing {
         self.version += 1;
         if let Some(kept) = &mut self.kept {
             kept.is_changed = true;
+            kept.has_failed = false;
         }
     }
 
@@ -243,8 +284,10 @@ impl Listing {
                         file,
                         findings,
                         is_changed: false,
+                        has_failed: false,
                     }),
                     version: self.version + 1,
+                    rounds: self.rounds,
                     ..Listing::default()
                 };
             }
@@ -279,10 +322,15 @@ impl Listing {
             return;
         };
         match kept.findings.save(&kept.file, true) {
-            Ok(()) => kept.is_changed = false,
+            Ok(()) => {
+                if kept.has_failed {
+                    self.problem = None;
+                }
+                (kept.is_changed, kept.has_failed) = (false, false);
+            }
             Err(error) => {
-                // Not again with every frame: the next change tries again.
-                kept.is_changed = false;
+                // They stay changed, so that closing, packing and the next change try again.
+                kept.has_failed = true;
                 self.problem = Some(format!("The findings are not saved: {error}."));
             }
         }
@@ -290,7 +338,9 @@ impl Listing {
 
     /// Writes the file once nobody types any more.
     pub fn settle(&mut self, context: &egui::Context) {
-        if !context.egui_wants_keyboard_input() {
+        // Not again with every frame after a writing that went wrong.
+        let has_failed = self.kept.as_ref().is_some_and(|kept| kept.has_failed);
+        if !has_failed && !context.egui_wants_keyboard_input() {
             self.save_now();
         }
     }
@@ -497,7 +547,7 @@ impl Listing {
         if !kept.findings.not_kept().is_empty() {
             let names = kept.findings.not_kept().join(", ");
             let text = format!(
-                "This file has columns that are not of findings, which a change here does not keep: {names}."
+                "This file holds what is not of findings, which a change here does not keep: {names}."
             );
             warning(ui, &text);
         }
@@ -677,19 +727,29 @@ impl Listing {
         };
         let levels = kept.findings.levels().to_vec();
         if !(self.typing.as_ref()).is_some_and(|it| it.index == index && it.version == version) {
+            // The same finding after a change from elsewhere keeps its fields, and so where the user types in them.
+            let round = match &self.typing {
+                Some(typing) if typing.index == index => typing.round,
+                _ => {
+                    self.rounds += 1;
+                    self.rounds
+                }
+            };
             self.typing = Some(Typing {
                 index,
                 version,
                 finding: before.clone(),
                 measured: number(before.measured),
                 limit: number(before.limit),
+                round,
+                refused: None,
             });
         }
         let typing = self.typing.as_mut().expect("just made");
         let typed_before = typing.finding.clone();
         let finding = &mut typing.finding;
-        let mut number_wrong = false;
-        ui.push_id("finding", |ui| {
+        let refused = typing.refused.clone();
+        ui.push_id(("finding", typing.round), |ui| {
             ui.strong(format!("Finding {}", index + 1));
             let line = |ui: &mut Ui, title: &str, text: &mut String, hint: &str| {
                 ui.horizontal(|ui| {
@@ -792,10 +852,8 @@ impl Listing {
             ] {
                 match typed_number(typed) {
                     Some(number) => *value = number,
-                    None => {
-                        number_wrong = true;
-                        warning(ui, &format!("The {what} is a number, such as 1.25."));
-                    }
+                    // The number stays as it was, and the other fields are taken.
+                    None => warning(ui, &format!("The {what} is a number, such as 1.25.")),
                 }
             }
             match finding.passes() {
@@ -812,20 +870,29 @@ impl Listing {
             line(ui, "Found on", &mut finding.found, "The day, written as 2027-01-31");
             text(ui, "Note", &mut finding.note, "");
             ui.checkbox(&mut finding.new_page, "Starts a new page in the report");
+            if let Some(refused) = &refused {
+                warning(ui, refused);
+            }
         });
         let typed = typing.finding.clone();
-        if typed != typed_before && !number_wrong {
+        if typed != typed_before {
             let kept = self.kept.as_mut().expect("it was there");
-            match kept.findings.change(index, typed) {
-                Ok(()) => {
-                    self.problem = None;
-                    self.changed();
-                    // What was typed stays as it was typed.
-                    if let Some(typing) = &mut self.typing {
-                        typing.version = self.version;
-                    }
-                }
-                Err(error) => self.problem = Some(format!("Not taken yet: {error}.")),
+            let (is_taken, refused) = match kept.findings.change(index, typed.clone()) {
+                Ok(()) => (true, None),
+                // One field that is wrong must not hold back the others, which would be lost with the next finding chosen.
+                Err(error) => (
+                    give_parts(&mut kept.findings, index, &typed),
+                    Some(format!("Not taken yet: {error}.")),
+                ),
+            };
+            if is_taken {
+                self.problem = None;
+                self.changed();
+            }
+            // What was typed stays as it was typed.
+            if let Some(typing) = &mut self.typing {
+                typing.version = self.version;
+                typing.refused = refused;
             }
         }
         self.show_photos(ui, index, actions);
@@ -877,6 +944,7 @@ impl Listing {
             Ok(_) => {
                 self.chosen = None;
                 self.typing = None;
+                self.photos.forget_finding(index);
                 self.changed();
                 self.save_now();
             }

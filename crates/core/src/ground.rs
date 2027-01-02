@@ -306,7 +306,11 @@ impl Cells {
             if cells.count() <= MOST_CELLS {
                 return Ok(cells);
             }
-            cell = cells.width() * 1.25;
+            // At least a pixel more across or down: a quarter more of one pixel is one pixel again, for ever.
+            let (wide, high) = cells.pixels;
+            let one_more = (cells.lengths.0 / wide as f64 * (wide + 1) as f64)
+                .min(cells.lengths.1 / high as f64 * (high + 1) as f64);
+            cell = (cells.width() * 1.25).max(one_more);
         }
     }
 

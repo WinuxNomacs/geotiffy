@@ -122,7 +122,9 @@ def test_what_a_file_of_findings_cannot_hold_is_said_when_it_is_saved(tmp_path):
         geotiffy.Findings().save(tmp_path / "site.geojson")
 
 
-def test_a_file_typed_elsewhere_names_the_columns_that_are_not_kept(tmp_path):
+def test_a_file_typed_elsewhere_names_the_columns_and_tables_that_are_not_kept(tmp_path):
+    import sqlite3
+
     typed = tmp_path / "typed.geojson"
     feature = {
         "type": "Feature",
@@ -132,9 +134,21 @@ def test_a_file_typed_elsewhere_names_the_columns_that_are_not_kept(tmp_path):
     typed.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]}))
     path = tmp_path / "typed.gpkg"
     geotiffy.open_vector(typed).save(path, layer="findings")
+    # Another program keeps more in the file: a table of its own, which saving the findings would take away.
+    database = sqlite3.connect(path)
+    database.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, words TEXT)")
+    database.execute(
+        "INSERT INTO gpkg_contents (table_name, data_type, identifier) VALUES ('notes', 'attributes', 'notes')"
+    )
+    # And the day in a column of dates, as a program for maps makes it.
+    database.execute("ALTER TABLE findings ADD COLUMN found DATE DEFAULT '2026-11-30'")
+    database.commit()
+    database.close()
     findings = geotiffy.Findings.open(path)
-    assert findings.not_kept == ("crew",)
+    assert findings.not_kept == ("crew", "table notes")
     assert [(it.title, it.state, it.x, it.y) for it in findings.findings] == [("A crack", "fixed", 10.5, 20.25)]
+    # A date is read with strokes between its numbers, and is the same day.
+    assert findings.findings[0].found == "2026-11-30"
     assert findings.levels == ["Watch", "Repair", "Urgent", "Safety hazard"]
     findings.save(path, overwrite=True)
     assert findings.not_kept == ()
@@ -169,6 +183,8 @@ def test_a_photo_says_where_it_was_taken_and_is_copied_beside_the_findings(tmp_p
     # Twice is one copy.
     assert geotiffy.Findings.keep_photo(file, photo) == "IMG_1.jpg"
     findings.save(file)
+    # A name as text, as every other name of a file that the package gives.
+    assert isinstance(geotiffy.Findings.photo_folder(file), str)
     folder = Path(geotiffy.Findings.photo_folder(file))
     assert folder == tmp_path / "site-photos"
     assert [it.name for it in folder.iterdir()] == ["IMG_1.jpg"]

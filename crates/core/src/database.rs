@@ -33,6 +33,8 @@ impl Database {
     /// noticed.
     pub(crate) fn read(path: &Path) -> Result<Database> {
         let mut name = String::from("file:");
+        // A name that is told from the current folder would be one of the root of the drive below.
+        let path = std::path::absolute(path).map_err(|error| Error::new(error.to_string()))?;
         let path = path
             .to_str()
             .ok_or_else(|| Error::new("its name holds characters that cannot be used"))?;

@@ -9547,7 +9547,7 @@ fn findings_are_kept_in_a_file_that_is_listed_added_to_and_changed() {
     assert_eq!(listed["not_kept"], json!(["crew"]));
     let refused = run(&["findings", &other, "--change", "1", "--who", "The crew"]);
     assert_eq!(refused.0, Some(1));
-    assert!(refused.2.ends_with("other.gpkg has columns that are not of findings, which a change does not keep: \"crew\". --drop-others goes on without them\n"), "{}", refused.2);
+    assert!(refused.2.ends_with("other.gpkg holds what is not of findings, which a change does not keep: \"crew\". --drop-others goes on without it\n"), "{}", refused.2);
     let kept = run_json(&[
         "findings",
         &other,
@@ -9845,4 +9845,278 @@ fn marks_draws_on_a_photo_beside_it_and_saves_a_picture_with_them() {
     );
     assert_eq!(run(&["marks", &photo, "--clear"]).1, "No marks\n");
     assert!(!Path::new(&at("door.jpg.marks")).exists());
+}
+
+#[test]
+fn marks_are_for_photos_and_may_start_outside_the_picture_and_clear_takes_away_damaged_ones() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // A file that is no photo gets no marks, which nothing would ever draw.
+    let note = at("note.txt");
+    fs::write(&note, "words").unwrap();
+    let refused = run(&["marks", &note, "--arrow", "0,0,1,1"]);
+    assert_eq!(refused.0, Some(1));
+    assert!(refused.2.contains("cannot open"), "{}", refused.2);
+    assert!(!Path::new(&at("note.txt.marks")).exists());
+
+    let photo = at("door.jpg");
+    test_files::write_photo(Path::new(&photo), (640, 480), &[], None);
+    // A place left of the picture starts with a hyphen, and is still a place: the mark is kept inside.
+    let drawn = run(&["marks", &photo, "--arrow", "-0.5,0.5,0.5,0.5"]);
+    assert_eq!(drawn.0, Some(0), "{}", drawn.2);
+    assert_eq!(
+        drawn.1,
+        "  1  arrow, red, from 0.000, 0.500 to 0.500, 0.500\n1 mark\n"
+    );
+    let words = run(&["marks", &photo, "--text", "-1,0.5,-3 cm"]);
+    assert_eq!(words.0, Some(0), "{}", words.2);
+    assert!(
+        words.1.contains("  2  text, red, at 0.000, 0.500: -3 cm\n"),
+        "{}",
+        words.1
+    );
+    // A picture has a side of a pixel at least.
+    let none = run(&["marks", &photo, "--save", &at("sent.jpg"), "--longest", "0"]);
+    assert_eq!(none.0, Some(2), "{}", none.2);
+    assert!(none.2.contains("1 or more"), "{}", none.2);
+
+    // Marks that cannot be read are said to be so, and --clear takes them away.
+    fs::write(at("door.jpg.marks"), "not marks").unwrap();
+    assert_eq!(run(&["marks", &photo]).0, Some(1));
+    assert_eq!(
+        run(&["marks", &photo, "--clear"]),
+        (Some(0), "No marks\n".to_owned(), String::new())
+    );
+    assert!(!Path::new(&at("door.jpg.marks")).exists());
+}
+
+#[test]
+fn a_report_that_exists_is_refused_before_findings_change_and_places_are_listed_to_a_millimetre() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    let site = at("site.gpkg");
+    assert_eq!(
+        run(&["findings", &site, "--new", "--crs", "32631"]).0,
+        Some(0)
+    );
+    let add = |title: &str, place: &str, more: &[&str]| {
+        run(&[
+            &["findings", &site, "--add", "--title", title, "--at", place],
+            more,
+        ]
+        .concat())
+    };
+    let first = add("A step", "500100.123456789,4982900.5", &[]);
+    assert_eq!(first.0, Some(0), "{}", first.2);
+    let listed = run(&["findings", &site]);
+    assert!(
+        listed.1.contains("At          500100.123, 4982900.5\n"),
+        "{}",
+        listed.1
+    );
+
+    // A script that adds a finding and asks for a report which is there already has added nothing: trying again adds one.
+    for (option, name) in [("--report", "report.html"), ("--csv", "site.csv")] {
+        let file = at(name);
+        fs::write(&file, "kept").unwrap();
+        let refused = add("A crack", "500400,4982700", &[option, &file]);
+        assert_eq!(refused.0, Some(1), "{option}");
+        assert!(refused.2.contains("it exists already"), "{}", refused.2);
+        assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
+        let now = run_json(&["findings", &site, "--json"]);
+        assert_eq!(now["findings"].as_array().unwrap().len(), 1, "{option}");
+    }
+    let written = add(
+        "A crack",
+        "500400,4982700",
+        &["--report", &at("report.html"), "--overwrite"],
+    );
+    assert_eq!(written.0, Some(0), "{}", written.2);
+    let now = run_json(&["findings", &site, "--json"]);
+    assert_eq!(now["findings"].as_array().unwrap().len(), 2);
+    assert!(
+        fs::read_to_string(at("report.html"))
+            .unwrap()
+            .contains("A crack")
+    );
+
+    // In degrees a millimetre is the eighth decimal.
+    let world = at("world.gpkg");
+    assert_eq!(
+        run(&["findings", &world, "--new", "--crs", "4326"]).0,
+        Some(0)
+    );
+    let added = run(&[
+        "findings",
+        &world,
+        "--add",
+        "--title",
+        "A step",
+        "--at",
+        "3.000000004444,0.25",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    let listed = run(&["findings", &world]);
+    assert!(listed.1.contains("At          3, 0.25\n"), "{}", listed.1);
+}
+
+#[test]
+fn ponds_refuse_a_report_that_exists_before_they_write_the_result() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Ground that falls 1 % to the west, on pixels of 10 cm, with a basin 30 cm deep and 4 m wide.
+    let site = at("site.tif");
+    test_files::write_surface(Path::new(&site), (300, 160), 0.1, |column, row| {
+        match (40..80).contains(&column) && (60..100).contains(&row) {
+            true => 0.04 - 0.3,
+            false => column as f32 * 0.001,
+        }
+    });
+    let (result, report) = (at("ponds.gpkg"), at("ponds.html"));
+    fs::write(&report, "kept").unwrap();
+    let refused = run(&["ponds", &site, &result, "--report", &report]);
+    assert_eq!(refused.0, Some(1));
+    assert!(
+        refused.2.contains("ponds.html: it exists already"),
+        "{}",
+        refused.2
+    );
+    // Nothing is left of a run that failed, so that the same command works once the report is out of the way.
+    assert!(!Path::new(&result).exists());
+    assert_eq!(fs::read_to_string(&report).unwrap(), "kept");
+    fs::remove_file(&report).unwrap();
+    let written = run(&["ponds", &site, &result, "--report", &report]);
+    assert_eq!(written.0, Some(0), "{}", written.2);
+    assert!(Path::new(&result).is_file() && Path::new(&report).is_file());
+
+    // Soft ground is told by colour: a picture of one band says so, instead of naming a temporary file.
+    let grey = run(&[
+        "ponds",
+        &site,
+        "--as-is",
+        "--rain",
+        "10",
+        "--soaks",
+        "50",
+        "--picture",
+        &site,
+    ]);
+    assert_eq!(grey.0, Some(1));
+    assert!(
+        grey.2.contains("the picture has fewer than three bands"),
+        "{}",
+        grey.2
+    );
+}
+
+#[test]
+fn pack_says_which_files_come_from_outside_the_folder_of_the_project() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+    let run = |arguments: &[&str]| {
+        let output = geotiffy().args(arguments).output().unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    fs::create_dir_all(at("job")).unwrap();
+    fs::create_dir_all(at("elsewhere")).unwrap();
+    let corner = (500_000.0, 4_983_000.0);
+    for name in ["job/hills.tif", "elsewhere/far.tif", "elsewhere/other.tif"] {
+        test_files::write_hills(Path::new(&at(name)), 32631, corner, (10.0, -10.0));
+    }
+    let relief = json!({"geotiffy_style": 1, "show": {"relief": {"band": 1, "light": {"direction": 315, "height": 45, "exaggeration": 1}}}});
+    let layer = |file: &str| json!({"file": file, "name": file, "shown": true, "opacity": 1.0, "style": relief});
+    let write = |layers: &[&str]| {
+        let project = json!({
+            "geotiffy_project": 13,
+            "crs": null,
+            "view": null,
+            "layers": layers.iter().map(|file| layer(file)).collect::<Vec<_>>(),
+        });
+        fs::write(at("job/map.geotiffy"), project.to_string()).unwrap();
+    };
+    let map = at("job/map.geotiffy");
+
+    // A project of somebody else can name any file of the computer, so what is not beside it is said.
+    write(&["hills.tif"]);
+    assert_eq!(run(&["pack", &map, "--list"]).2, "");
+    write(&["hills.tif", "../elsewhere/far.tif"]);
+    let one = run(&["pack", &map, "--list"]);
+    assert_eq!(one.0, Some(0), "{}", one.2);
+    assert!(
+        one.2
+            .starts_with("note: 1 file comes from outside the folder of the project: "),
+        "{}",
+        one.2
+    );
+    assert!(one.2.trim_end().ends_with("far.tif"), "{}", one.2);
+    write(&[
+        "hills.tif",
+        "../elsewhere/far.tif",
+        "../elsewhere/other.tif",
+    ]);
+    let two = run_json(&["pack", &map, "--list", "--json"]);
+    let notes = two["notes"].as_array().unwrap();
+    assert_eq!(notes.len(), 1, "{two}");
+    let note = notes[0].as_str().unwrap();
+    assert!(
+        note.starts_with("2 files come from outside the folder of the project, such as ")
+            && note.ends_with("far.tif: --list shows them all"),
+        "{note}"
+    );
+    // And when it is packed, too.
+    let packed = run(&["pack", &map, &at("sent")]);
+    assert_eq!(packed.0, Some(0), "{}", packed.2);
+    assert!(
+        packed.2.contains("2 files come from outside the folder"),
+        "{}",
+        packed.2
+    );
+}
+
+#[test]
+fn files_that_are_databases_are_named_from_the_current_folder_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let run = |arguments: &[&str]| {
+        let output = (geotiffy().args(arguments).current_dir(folder.path()))
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        (output.status.code(), stdout(&output), errors)
+    };
+    // Findings, which are read back from the file after every change.
+    let made = run(&["findings", "site.gpkg", "--new", "--crs", "32631"]);
+    assert_eq!(made.0, Some(0), "{}", made.2);
+    let added = run(&[
+        "findings",
+        "site.gpkg",
+        "--add",
+        "--title",
+        "A step",
+        "--at",
+        "500100,4982900",
+    ]);
+    assert_eq!(added.0, Some(0), "{}", added.2);
+    let listed = run(&["findings", "site.gpkg"]);
+    assert!(listed.1.contains("A step"), "{}{}", listed.1, listed.2);
+    // And map tiles in one file.
+    let grey = test_files::png(256, 256, |_, _| [90, 90, 90]);
+    test_files::write_mbtiles(&folder.path().join("town.mbtiles"), &[], &[(3, 4, 4, grey)]);
+    let about = run(&["info", "town.mbtiles"]);
+    assert_eq!(about.0, Some(0), "{}", about.2);
 }

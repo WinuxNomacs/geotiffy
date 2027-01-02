@@ -1028,3 +1028,15 @@ fn the_report_of_a_slope_says_that_no_place_holds_water_and_of_a_wood_what_nobod
         assert!(html.contains(part), "{part}: {html}");
     }
 }
+
+#[test]
+fn a_large_surface_of_coarse_pixels_gets_larger_cells_and_an_answer() {
+    let (_folder, at) = folder();
+    // More pixels than there may be cells, and each pixel wider than a cell: a quarter more of one pixel is one pixel
+    // again, and the cells have to grow all the same.
+    let file = at("coarse.tif");
+    test_files::write_empty(&file, (5100, 5000));
+    test_files::place_in_utm(&file);
+    let water = water(&file, None, &[]).unwrap();
+    assert!(water.ponds().is_empty());
+}

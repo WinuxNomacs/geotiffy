@@ -8,6 +8,7 @@ use std::path::Path;
 use gdal::vector::{Geometry, OGRFieldType, OGRwkbGeometryType};
 
 use crate::crs::Crs;
+use crate::database::{Database, Given};
 use crate::error::{Error, Result};
 use crate::features::{self, Entry, Features, ShapeKind, refuse_unwritten_changes};
 use crate::lines::{Field, LineFile};
@@ -231,7 +232,8 @@ impl Findings {
         &self.all
     }
 
-    /// The columns of the file it was read from that [`Findings::save`] does not write, since they are not of findings.
+    /// What the file it was read from holds that [`Findings::save`] does not write, since it is not of findings: columns by
+    /// their names, and other tables and layers as "table" and the name.
     pub fn not_kept(&self) -> &[String] {
         &self.not_kept
     }
@@ -518,6 +520,11 @@ fn read(path: &Path) -> Result<Findings> {
         .map(|level| level.trim().to_owned())
         .filter(|level| !level.is_empty())
         .collect();
+    let mut not_kept: Vec<String> = (info.columns.iter())
+        .filter(|column| !FINDING_COLUMNS.contains(&column.name.as_str()))
+        .map(|column| column.name.clone())
+        .collect();
+    not_kept.extend(other_tables(path)?);
     let mut findings = Findings {
         crs: info.crs.clone(),
         levels: match levels.is_empty() {
@@ -526,10 +533,7 @@ fn read(path: &Path) -> Result<Findings> {
         },
         survey: SurveyFacts::default(),
         all: Vec::with_capacity(layer.len().min(1 << 16)),
-        not_kept: (info.columns.iter())
-            .filter(|column| !FINDING_COLUMNS.contains(&column.name.as_str()))
-            .map(|column| column.name.clone())
-            .collect(),
+        not_kept,
     };
     findings.set_survey(SurveyFacts {
         surveyed,
@@ -543,6 +547,30 @@ fn read(path: &Path) -> Result<Findings> {
         findings.all.push(finding);
     }
     Ok(findings)
+}
+
+/// What else the GeoPackage holds, as "table" and its name: other layers, tables, and styles that another program has kept
+/// in it. Saving writes the file anew with the findings alone, so they belong to what is not kept.
+fn other_tables(path: &Path) -> Result<Vec<String>> {
+    // More than these are not named one by one.
+    const MOST: usize = 20;
+    let database = Database::read(path)?;
+    // The list can be a view of a file from elsewhere, which can go on for ever.
+    database.give_up_after(1_000_000);
+    let mut tables = database.prepare(
+        "SELECT table_name FROM gpkg_contents WHERE table_name <> ? ORDER BY table_name LIMIT 21",
+    )?;
+    let mut names = Vec::new();
+    let mut row = tables.first(&[Given::Text(FINDINGS_LAYER)])?;
+    while let Some(found) = row {
+        names.extend(found.text(0).map(|name| format!("table {name}")));
+        row = tables.next()?;
+    }
+    if names.len() > MOST {
+        names.truncate(MOST);
+        names.push("more tables".to_owned());
+    }
+    Ok(names)
 }
 
 /// What a layer says about one of its features. A level that `levels` lacks joins them.
@@ -634,7 +662,13 @@ fn finding_of(
             "\"at most\" and \"at least\"",
         )?,
         limit_from: words("limit_from"),
-        found: words("found"),
+        // A column of days, as other programs make it, is read with strokes between the numbers.
+        found: match words("found") {
+            day if day.len() == 10 && day.is_ascii() && &day[4..5] == "/" && &day[7..8] == "/" => {
+                day.replace('/', "-")
+            }
+            day => day,
+        },
         note: words("note"),
         new_page: number("new_page")?.is_some_and(|it| it != 0.0),
         photos: (words("photos").lines())
@@ -746,6 +780,8 @@ pub(crate) fn plain_name(name: &str) -> Result<String> {
         && name.chars().count() <= 255
         && name != "."
         && name != ".."
+        // Windows opens "a.jpg." as "a.jpg", whose marks would then be looked for under another name.
+        && !name.ends_with('.')
         && !name
             .chars()
             .any(|it| it.is_control() || matches!(it, '/' | '\\' | ':'));

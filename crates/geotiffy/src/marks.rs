@@ -3,7 +3,8 @@ use std::path::PathBuf;
 
 use clap::Args;
 use geotiffy_core::{
-    LONGEST_PHOTO_PICTURE, MarkColour, MarkKind, PhotoMark, keep_marks, photo_marks, save_marked,
+    LONGEST_PHOTO_PICTURE, MarkColour, MarkKind, PhotoMark, keep_marks, photo_facts, photo_marks,
+    save_marked,
 };
 use serde_json::json;
 
@@ -16,16 +17,16 @@ pub struct Arguments {
     photo: PathBuf,
     /// Draw an arrow from its tail to its tip. Places are fractions of the picture as it is seen upright: across from the
     /// left, and down from the top, each from 0 to 1. Can be given several times, as the other marks can
-    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>)]
+    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>, allow_hyphen_values = true)]
     arrow: Vec<[f64; 4]>,
     /// Draw the circle or oval that fills the box between two corners
-    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>)]
+    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>, allow_hyphen_values = true)]
     circle: Vec<[f64; 4]>,
     /// Hide the box between two corners, for good wherever the photo is shown: large squares of one colour each
-    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>)]
+    #[arg(long, value_name = "ACROSS,DOWN,ACROSS,DOWN", value_parser = places::<4>, allow_hyphen_values = true)]
     blur: Vec<[f64; 4]>,
     /// Write text with its top left corner at a place: the place, a comma, and the words
-    #[arg(long, value_name = "ACROSS,DOWN,WORDS", value_parser = text)]
+    #[arg(long, value_name = "ACROSS,DOWN,WORDS", value_parser = text, allow_hyphen_values = true)]
     text: Vec<([f64; 2], String)>,
     /// The colour of the arrows, circles and text that this adds: red, yellow, white or black
     #[arg(long, value_name = "COLOUR", value_parser = colour, default_value = "red")]
@@ -41,7 +42,7 @@ pub struct Arguments {
     #[arg(long, value_name = "FILE")]
     save: Option<PathBuf>,
     /// For --save: the longest side of the picture in pixels, at most
-    #[arg(long, value_name = "PIXELS", requires = "save", default_value_t = LONGEST_PHOTO_PICTURE)]
+    #[arg(long, value_name = "PIXELS", requires = "save", default_value_t = LONGEST_PHOTO_PICTURE, value_parser = longest)]
     longest: usize,
     /// For --save: replace a file that exists
     #[arg(long, requires = "save")]
@@ -67,6 +68,12 @@ fn text(text: &str) -> Result<([f64; 2], String), String> {
     Ok((place, parts.next().ok_or_else(wrong)?.to_owned()))
 }
 
+fn longest(text: &str) -> Result<usize, String> {
+    (text.parse().ok())
+        .filter(|pixels| *pixels >= 1)
+        .ok_or_else(|| "a whole number of pixels, 1 or more".to_owned())
+}
+
 fn colour(text: &str) -> Result<MarkColour, String> {
     MarkColour::named(text).ok_or_else(|| "red, yellow, white or black".to_owned())
 }
@@ -77,7 +84,14 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
     if !photo.is_file() {
         return Err(format!("the photo {} is not there", photo.display()).into());
     }
-    let mut marks = photo_marks(photo)?;
+    // Marks beside a file that is no photo would never be drawn.
+    photo_facts(photo)?;
+    // --clear also takes away marks that cannot be read, which nothing else mends.
+    let (mut marks, is_damaged) = match photo_marks(photo) {
+        Ok(marks) => (marks, false),
+        Err(_) if arguments.clear => (Vec::new(), true),
+        Err(error) => return Err(error.into()),
+    };
     let before = marks.clone();
     for number in &arguments.remove {
         if !(1..=marks.len()).contains(number) {
@@ -110,7 +124,7 @@ pub fn run(arguments: &Arguments) -> Result<(), Box<dyn Error>> {
         words: words.clone(),
         colour: arguments.colour,
     }));
-    if marks != before {
+    if marks != before || is_damaged {
         keep_marks(photo, &marks)?;
         // As they are kept: inside the picture, and text on one line.
         marks = photo_marks(photo)?;

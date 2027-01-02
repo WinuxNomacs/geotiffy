@@ -557,3 +557,85 @@ fn the_report_and_the_table_of_findings_are_saved_as_the_panel_says() {
             .contains(&format!("Saved {}.", written.display()))
     );
 }
+
+#[test]
+fn a_field_that_is_refused_does_not_hold_back_what_is_typed_in_the_others() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = start(&mut window, folder.path());
+    add_at(&mut window, 60.0, 40.0);
+    write_in(&mut window, "Found on", "yesterday");
+    window.get_by_label_contains("Not taken yet:");
+    // The day is still wrong, and the rest is kept all the same: it would be lost with the next finding that is chosen.
+    write_in(&mut window, "Title", "Crack in the wall");
+    write_in(&mut window, "Measured", "wide");
+    write_in(&mut window, "Unit", "mm");
+    window.get_by_label_contains("Not taken yet:");
+    window.get_by_label("The measurement is a number, such as 1.25.");
+    let kept = Findings::open(&file).unwrap();
+    let finding = &kept.all()[0];
+    assert_eq!(
+        (finding.title.as_str(), finding.unit.as_str()),
+        ("Crack in the wall", "mm")
+    );
+    assert_eq!(finding.found, geotiffy_core::today());
+    write_in(&mut window, "Found on", "2026-11-30");
+    assert!(window.query_by_label_contains("Not taken yet:").is_none());
+    assert_eq!(Findings::open(&file).unwrap().all()[0].found, "2026-11-30");
+}
+
+#[test]
+fn what_ctrl_z_brings_back_in_a_field_is_of_the_finding_that_is_chosen() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = start(&mut window, folder.path());
+    add_at(&mut window, -100.0, -50.0);
+    add_at(&mut window, 100.0, 50.0);
+    click_map(&mut window, -100.0, -50.0);
+    window.run_steps(4);
+    assert_eq!(chosen(&mut window), Some(0));
+    write_in(&mut window, "Title", "A step");
+    write_in(&mut window, "Title", "A step at the door");
+    click_map(&mut window, 100.0, 50.0);
+    window.run_steps(4);
+    assert_eq!(chosen(&mut window), Some(1));
+
+    // The field of the second finding knows nothing of what was typed for the first.
+    for _ in 0..3 {
+        window
+            .get_by_role_and_label(egui::Role::TextInput, "Title")
+            .focus();
+        window.run_steps(2);
+        window.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        window.run_steps(2);
+    }
+    window.key_press(Key::Enter);
+    window.run_steps(2);
+    wait(&mut window, "the findings", is_quiet);
+    let kept = Findings::open(&file).unwrap();
+    let titles: Vec<&str> = kept.all().iter().map(|it| it.title.as_str()).collect();
+    assert_eq!(titles, ["A step at the door", "Finding 2"]);
+}
+
+#[test]
+fn findings_that_could_not_be_written_are_written_when_the_window_closes() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let job = folder.path().join("job");
+    fs::create_dir(&job).unwrap();
+    let file = start(&mut window, &job);
+    add_at(&mut window, 60.0, 40.0);
+    // The drive of the file is gone for a while, as one on a network is.
+    fs::remove_dir_all(&job).unwrap();
+    write_in(&mut window, "Title", "Crack in the wall");
+    window.run_steps(4);
+    window.get_by_label_contains("The findings are not saved:");
+    assert!(!file.exists());
+    // It is not tried with every frame, and not given up either.
+    fs::create_dir(&job).unwrap();
+    window.run_steps(10);
+    assert!(!file.exists());
+    app(&mut window).close();
+    let kept = Findings::open(&file).unwrap();
+    assert_eq!(kept.all()[0].title, "Crack in the wall");
+}

@@ -562,6 +562,62 @@ pub fn png(width: usize, height: usize, colour: impl Fn(usize, usize) -> [u8; 3]
     std::fs::read(&path).unwrap()
 }
 
+/// Writes a PNG of one band, 8 by 8, whose left half is one value and whose right half another: numbers of a list of
+/// colours, red and blue, or sixteen bits of grey, dark and bright.
+pub fn write_plain_png(path: &Path, has_palette: bool) {
+    let memory = DriverManager::get_driver_by_name("MEM").unwrap();
+    let size = (8, 8);
+    let halves = |left: u16, right: u16| -> Vec<u16> {
+        (0..64)
+            .map(|at| if at % 8 < 4 { left } else { right })
+            .collect()
+    };
+    let dataset = match has_palette {
+        true => {
+            let dataset = memory.create_with_band_type::<u8, _>("", 8, 8, 1).unwrap();
+            let mut band = dataset.rasterband(1).unwrap();
+            let mut colours = ColorTable::new(PaletteInterpretation::Rgba);
+            colours.set_color_entry(0, &ColorEntry::rgba(200, 10, 20, 255));
+            colours.set_color_entry(1, &ColorEntry::rgba(10, 20, 200, 255));
+            band.set_color_table(&colours);
+            let values = halves(0, 1).into_iter().map(|it| it as u8).collect();
+            band.write((0, 0), size, &mut Buffer::<u8>::new(size, values))
+                .unwrap();
+            dataset
+        }
+        false => {
+            let dataset = memory.create_with_band_type::<u16, _>("", 8, 8, 1).unwrap();
+            let mut band = dataset.rasterband(1).unwrap();
+            band.write((0, 0), size, &mut Buffer::new(size, halves(12_850, 51_400)))
+                .unwrap();
+            dataset
+        }
+    };
+    let driver = DriverManager::get_driver_by_name("PNG").unwrap();
+    dataset
+        .create_copy(&driver, path, &Default::default())
+        .unwrap()
+        .close()
+        .unwrap();
+}
+
+/// Has a PNG say that it is so many pixels wide and high, whatever it holds: only its first lines are changed.
+pub fn claim_size(path: &Path, width: u32, height: u32) {
+    let mut bytes = std::fs::read(path).unwrap();
+    bytes[16..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..24].copy_from_slice(&height.to_be_bytes());
+    // The check of the first part, over its name and what it holds.
+    let mut check = u32::MAX;
+    for byte in &bytes[12..29] {
+        check ^= u32::from(*byte);
+        for _ in 0..8 {
+            check = (check >> 1) ^ (0xEDB8_8320 & 0_u32.wrapping_sub(check & 1));
+        }
+    }
+    bytes[29..33].copy_from_slice(&(!check).to_be_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
 /// Has the first band say that its values are tenths of degrees above -20.
 pub fn describe_band(path: &Path) {
     let dataset = Dataset::open_ex(

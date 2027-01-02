@@ -871,3 +871,93 @@ fn map_of(html: &str) -> &str {
     let length = html[from..].find('"').unwrap();
     &html[from..from + length]
 }
+
+#[test]
+fn a_surface_that_is_read_anew_keeps_its_job_with_what_was_seen_on_site() {
+    use geotiffy_core::PondState;
+    let (_folder, mut window) = ponds_of_site();
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    wait(&mut window, "the check", is_quiet);
+    // As when its overviews are done: the same layer, read again.
+    let layer = app(&mut window).map.layers()[0].id();
+    app(&mut window).read_anew(layer);
+    window.run_steps(4);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    window.run_steps(4);
+    assert!(window.query_by_label("Find the ponds").is_none());
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    assert_eq!(
+        seen(&mut window, small).unwrap().state,
+        PondState::Confirmed
+    );
+}
+
+#[test]
+fn a_stroke_on_soft_ground_keeps_the_ponds_on_the_map_until_the_rain_is_known_again() {
+    let (folder, path) = file(write_site);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    let mut window = open(&[&path, &picture]);
+    find(&mut window);
+    type_rain(&mut window, "10");
+    type_number(&mut window, "Soaks into soft ground:", "50");
+    take_brush(&mut window, "Show soft ground");
+    click(&mut window, "Paint Paved");
+    type_number(&mut window, "Width of the brush:", "40");
+    let before = found(&mut window);
+    let place = on_map(&mut window, (120, 200));
+    click_map(&mut window, place.x, place.y);
+    // The surface is the same: its ponds stay while the rain is worked out for the ground as it is painted now, and are
+    // not found from the beginning, which takes as long as the first time.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        window.step();
+        let now = app(&mut window).analysing.standing.found().cloned();
+        let now = now.expect("the ponds stay");
+        let soaks = |found: &crate::app::standing::Found| found.after.as_ref().unwrap().soaked;
+        if soaks(&now) < soaks(&before) - 0.01 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the rain after the stroke");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn what_is_taken_from_a_layer_for_the_chosen_pond_is_not_typed_over_by_its_empty_field() {
+    let (folder, mut window) = ponds_of_site();
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Depth measured", "5");
+    wait(&mut window, "the check", is_quiet);
+    let saved = folder.path().join("seen.gpkg");
+    save_ponds(&mut window, &saved);
+    drop(window);
+
+    let site = folder.path().join("site.tif");
+    write_site(&site);
+    let mut window = open(&[&site, &saved]);
+    find(&mut window);
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    // The pond is chosen, and its field for the depth is empty, when its depth arrives.
+    choose_pond(&mut window, small);
+    click(&mut window, "Take what was seen on site");
+    wait(&mut window, "the checks", |app| {
+        is_quiet(app) && !app.analysing.standing.is_taking()
+    });
+    window.run_steps(4);
+    wait(&mut window, "the ponds", is_quiet);
+    let check = seen(&mut window, small).unwrap();
+    assert!(
+        check
+            .measured
+            .is_some_and(|depth| (depth - 0.05).abs() < 1e-9),
+        "{check:?}"
+    );
+    window.get_by_label("5.0 cm*");
+}

@@ -21,6 +21,7 @@ use crate::photo_marks::{Hidden, MARKS_SUFFIX, MarkKind, hidden, marks_file, pho
 use crate::photos::{LONGEST_PHOTO_PICTURE, photo_folder};
 use crate::project::{LayerContent, PROJECT_ENDING, Project};
 use crate::raster::Raster;
+use crate::style_file::STYLE_SUFFIX;
 use crate::tiled::TiledRaster;
 use crate::zip_out::ZipOut;
 
@@ -80,6 +81,8 @@ pub struct Packing {
     photos: usize,
     /// Which of the files are photos with something hidden, written anew with that in their pixels.
     hidden: HashSet<usize>,
+    /// Which of the files are photos that went without anything hidden when this was worked out.
+    plain: HashSet<usize>,
     notes: Vec<String>,
 }
 
@@ -95,6 +98,10 @@ impl Taken {
                 1 => top.to_owned(),
                 _ => format!("{top}/{number}"),
             };
+            // The folder with a number is a name in `top` itself, as a folder of tiles called "2" is.
+            if number > 1 && !self.take(top, &number.to_string()) && !self.0.contains_key(&folder) {
+                continue;
+            }
             let taken = self.0.entry(folder.clone()).or_default();
             if names
                 .iter()
@@ -160,7 +167,7 @@ fn size_of(file: &Path) -> Result<u64> {
 }
 
 /// The files that belong to one and lie beside it: those that GDAL says it consists of (the parts of a Shapefile, a world
-/// file, overviews), and those named after it whole (its style). The second number counts files that GDAL names
+/// file, overviews), and those named after it whole that are kept for it ([`is_kept_beside`]). The second number counts files that GDAL names
 /// elsewhere, as a virtual raster does.
 fn belonging(file: &Path, folders: &mut Folders) -> (Vec<PathBuf>, usize) {
     let (Some(folder), Some(name)) = (file.parent(), file.file_name().and_then(|it| it.to_str()))
@@ -171,6 +178,7 @@ fn belonging(file: &Path, folders: &mut Folders) -> (Vec<PathBuf>, usize) {
     let mut found: Vec<PathBuf> = (folders.files(folder).iter())
         .filter(|other| {
             (other.get(..prefix.len())).is_some_and(|start| is_same_name(start, &prefix))
+                && is_kept_beside(&other[prefix.len()..])
         })
         .map(|other| folder.join(other))
         .collect();
@@ -190,6 +198,29 @@ fn belonging(file: &Path, folders: &mut Folders) -> (Vec<PathBuf>, usize) {
     let mut seen = HashSet::new();
     found.retain(|file| seen.insert(whole_name(file)));
     (found, elsewhere)
+}
+
+/// Whether what follows the whole name of a file, and a dot, is the ending of a file that is kept for it: its style, that of one
+/// of its layers, overviews, a mask, and what GDAL notes about each. Anything else named after a file or a folder of tiles, such as
+/// a copy, a zip or a document, is not of the map, and stays.
+fn is_kept_beside(rest: &str) -> bool {
+    let rest = rest.to_lowercase();
+    let style = &STYLE_SUFFIX[1..];
+    rest == style
+        || rest.ends_with(STYLE_SUFFIX)
+        || ["ovr", "msk", "aux.xml", "ovr.aux.xml", "msk.aux.xml"].contains(&rest.as_str())
+}
+
+/// Whether a file is a KML that places pictures on the ground, which lie in files of their own. A KMZ holds its pictures.
+fn names_pictures(file: &Path) -> bool {
+    // As much of a file as is looked at.
+    const MOST: u64 = 16 * 1024 * 1024;
+    let is_kml = (file.extension().and_then(|it| it.to_str()))
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("kml"));
+    let mut text = Vec::new();
+    let is_read = is_kml
+        && File::open(file).is_ok_and(|opened| opened.take(MOST).read_to_end(&mut text).is_ok());
+    is_read && String::from_utf8_lossy(&text).contains("<GroundOverlay")
 }
 
 /// The files that GDAL says a file consists of. None when it does not open it, which is no failure here.
@@ -232,6 +263,7 @@ impl Project {
             findings: None,
             photos: 0,
             hidden: HashSet::new(),
+            plain: HashSet::new(),
             notes: Vec::new(),
         };
         let (mut taken, mut folders) = (Taken::default(), Folders::default());
@@ -261,6 +293,14 @@ impl Project {
                     ),
                 }),
                 LayerContent::Live { .. } => {}
+            }
+        }
+        for layer in &self.layers {
+            if layer.file().is_some_and(names_pictures) {
+                packing.notes.push(format!(
+                    "{} is a KML file that names pictures, which are not in the pack: it shows without them there",
+                    layer.name
+                ));
             }
         }
         for name in elsewhere {
@@ -427,9 +467,10 @@ impl Packing {
             // Marks that cannot be read may hide something: such a photo does not leave.
             let marks = photo_marks(&from).map_err(cannot)?;
             let hides = marks.iter().any(|mark| mark.kind == MarkKind::Blur);
-            if hides {
-                self.hidden.insert(self.files.len());
-            }
+            match hides {
+                true => self.hidden.insert(self.files.len()),
+                false => self.plain.insert(self.files.len()),
+            };
             self.put(&from, format!("{FINDINGS}/{folder}/{photo}"), bytes);
             self.photos += 1;
             // What is drawn goes along as it is. With something hidden, only what stays changeable does, written anew.
@@ -668,6 +709,7 @@ impl Packing {
                     on_bytes(file.bytes)?;
                     continue;
                 }
+                self.refuse_new_blur(at)?;
                 let mut from = File::open(&file.from).map_err(cannot_read(&file.from))?;
                 let changed = from.metadata().and_then(|about| about.modified()).ok();
                 zip.add(&inside, changed, file.bytes, &mut from, &mut on_bytes)
@@ -702,6 +744,7 @@ impl Packing {
                     on_bytes(file.bytes)?;
                     continue;
                 }
+                self.refuse_new_blur(at)?;
                 copy(&file.from, &to, file.bytes, &mut on_bytes)
                     .map_err(|error| named(error, &file.from))?;
             }
@@ -719,6 +762,25 @@ impl Packing {
             is_zip,
             bytes: all,
         })
+    }
+}
+
+impl Packing {
+    /// A large pack takes minutes before it comes to the photos, and something may be hidden on one meanwhile: it must not
+    /// leave as it was.
+    fn refuse_new_blur(&self, at: usize) -> Result<()> {
+        if !self.plain.contains(&at) {
+            return Ok(());
+        }
+        let photo = &self.files[at].from;
+        let marks = photo_marks(photo).map_err(|error| named(error, photo))?;
+        match marks.iter().any(|mark| mark.kind == MarkKind::Blur) {
+            true => Err(Error::new(format!(
+                "the marks of {} changed while it was packed: pack again",
+                photo.display()
+            ))),
+            false => Ok(()),
+        }
     }
 }
 

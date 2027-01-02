@@ -896,7 +896,7 @@ pub struct Standing {
     pub chosen: Option<usize>,
     /// What was seen on site, and the surface it was seen on.
     checks: Vec<PondCheck>,
-    checks_of: Option<(Source, usize)>,
+    checks_of: Option<(LayerId, usize)>,
     taking: Option<Job<Result<Vec<PondCheck>, String>>>,
     /// How the last taking from a layer went: how many were taken, or why none.
     pub taken: Option<Result<usize, String>>,
@@ -1062,13 +1062,15 @@ impl Standing {
 
     /// The file of a layer has changed, or the layer is gone.
     pub fn forget(&mut self, layer: LayerId) {
-        let is_about = |asked: &Asked| asked.is_about(layer);
-        let is_running = self.running.as_ref().is_some_and(|it| is_about(&it.asked));
-        let is_found = self.found.as_ref().is_some_and(|it| is_about(&it.asked));
+        // Only the surface: marks that were corrected are another question, which `want` answers with what is kept of
+        // the old one. Letting go of all of it here found the surface again after every stroke of the brush.
+        let is_of = |asked: &Asked| asked.source.layer == layer;
+        let is_running = self.running.as_ref().is_some_and(|it| is_of(&it.asked));
+        let is_found = self.found.as_ref().is_some_and(|it| is_of(&it.asked));
         if is_running || is_found {
             self.close();
         }
-        self.failed.take_if(|(asked, _)| is_about(asked));
+        self.failed.take_if(|(asked, _)| asked.is_about(layer));
     }
 
     /// Lets go of all files. Those that are still being read go with the thread that reads them.
@@ -1138,11 +1140,14 @@ impl Standing {
         let wanted = asked.clone();
         let job = Job::start(context, move || {
             let work = work.lock().unwrap_or_else(PoisonError::into_inner);
+            // The ponds that are shown are no longer kept, as after a finding that was stopped: nobody stopped this, so it
+            // is a failure, which is not tried again with every frame.
+            let not_kept = || Trouble::Other(String::new());
             let (Some(ground), Some(ponds)) = (&work.ground, &work.ponds) else {
-                return Err(Trouble::Stopped);
+                return Err(not_kept());
             };
             if !ponds.asked.has_ponds_of(&wanted) {
-                return Err(Trouble::Stopped);
+                return Err(not_kept());
             }
             let _in_use = wanted.source.file.in_use();
             let on_progress = &mut |done| reported.report(done);
@@ -1258,6 +1263,8 @@ impl Standing {
                 let is_it = |pond: &Pond| Some(pond.deepest) == place;
                 self.chosen = found.ponds.iter().position(is_it);
                 self.found = Some(Rc::new(found));
+                // A part that could not be made sharper can be now.
+                self.blurred = None;
                 self.failed = None;
                 return;
             }
@@ -1274,7 +1281,8 @@ impl Standing {
         self.receive();
         self.receive_checks();
         // What was seen on one surface says nothing of another.
-        let surface = (asked.source.clone(), asked.band);
+        // By the layer: one that is read anew is the same surface.
+        let surface = (asked.source.layer, asked.band);
         if self.checks_of.as_ref() != Some(&surface) {
             self.checks.clear();
             (self.checks_of, self.taken) = (Some(surface), None);

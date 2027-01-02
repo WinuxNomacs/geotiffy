@@ -170,6 +170,8 @@ struct Piece {
     deepest: (usize, usize),
     /// What drains through the cell where the most water leaves it, that cell, and the one it runs to.
     exit: Option<(f32, (usize, usize))>,
+    /// What drains through all the cells where water leaves it: over a level rim it leaves at many, each with a part.
+    drains: f64,
 }
 
 impl Piece {
@@ -183,6 +185,7 @@ impl Piece {
         depth: 0.0,
         deepest: (0, 0),
         exit: None,
+        drains: 0.0,
     };
 
     fn reaches(&mut self, depth: f32, cell: (usize, usize)) {
@@ -193,6 +196,11 @@ impl Piece {
     }
 
     fn leaves(&mut self, drained: f32, to: (usize, usize)) {
+        self.drains += f64::from(drained);
+        self.leaves_most(drained, to);
+    }
+
+    fn leaves_most(&mut self, drained: f32, to: (usize, usize)) {
         // Of two alike the upper left one, so that the tiles make no difference.
         let is_more = |(most, at): (f32, (usize, usize))| {
             drained > most || (drained == most && (to.1, to.0) < (at.1, at.0))
@@ -210,8 +218,9 @@ impl Piece {
         self.roof += other.roof;
         self.is_near_building |= other.is_near_building;
         self.reaches(other.depth, other.deepest);
+        self.drains += other.drains;
         if let Some((drained, to)) = other.exit {
-            self.leaves(drained, to);
+            self.leaves_most(drained, to);
         }
     }
 }
@@ -428,7 +437,7 @@ impl FlowField {
             let number = index as u32 + 1;
             numbers[at] = number;
             let piece = &all[at];
-            let (drains, spill) = piece
+            let (_, spill) = piece
                 .exit
                 .ok_or_else(|| Error::new("water runs into a hollow and never out of it"))?;
             let (x, y) = piece.deepest;
@@ -450,7 +459,7 @@ impl FlowField {
                 area: piece.area,
                 // In metres all of it, or as areas times heights.
                 volume: piece.volume * if self.in_metres() { unit } else { 1.0 },
-                drains: f64::from(drains),
+                drains: piece.drains,
                 spill: self.middle(spill),
                 place: if piece.roof > piece.area / 2.0 {
                     PondPlace::Roof
