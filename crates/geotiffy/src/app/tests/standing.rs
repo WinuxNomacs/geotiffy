@@ -897,22 +897,34 @@ fn a_surface_that_is_read_anew_keeps_its_job_with_what_was_seen_on_site() {
 }
 
 #[test]
-fn a_stroke_of_the_brush_leaves_the_ponds_as_they_are_until_they_are_asked_for_again() {
-    let (_folder, mut window) = ponds_of_site();
-    take_brush(&mut window, "Correct trees and buildings");
+fn a_stroke_on_soft_ground_keeps_the_ponds_on_the_map_until_the_rain_is_known_again() {
+    let (folder, path) = file(write_site);
+    let picture = folder.path().join("picture.tif");
+    write_picture(&picture);
+    let mut window = open(&[&path, &picture]);
+    find(&mut window);
+    type_rain(&mut window, "10");
+    type_number(&mut window, "Soaks into soft ground:", "50");
+    take_brush(&mut window, "Show soft ground");
+    click(&mut window, "Paint Paved");
+    type_number(&mut window, "Width of the brush:", "40");
     let before = found(&mut window);
-    click(&mut window, "Paint Tree");
-    type_number(&mut window, "Width of the brush:", "60");
-    let place = on_map(&mut window, (LARGE.0, LARGE.1));
+    let place = on_map(&mut window, (120, 200));
     click_map(&mut window, place.x, place.y);
-    // Nothing is found again, not even what was there: for a large survey that would take as long as the first time.
-    for _ in 0..20 {
+    // The surface is the same: its ponds stay while the rain is worked out for the ground as it is painted now, and are
+    // not found from the beginning, which takes as long as the first time.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
         window.step();
         let now = app(&mut window).analysing.standing.found().cloned();
-        assert!(now.is_some_and(|now| std::rc::Rc::ptr_eq(&now, &before)));
+        let now = now.expect("the ponds stay");
+        let soaks = |found: &crate::app::standing::Found| found.after.as_ref().unwrap().soaked;
+        if soaks(&now) < soaks(&before) - 0.01 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the rain after the stroke");
+        std::thread::sleep(Duration::from_millis(2));
     }
-    wait(&mut window, "the stroke", is_quiet);
-    assert!(std::rc::Rc::ptr_eq(&found(&mut window), &before));
 }
 
 #[test]
