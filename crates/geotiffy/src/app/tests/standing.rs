@@ -871,3 +871,81 @@ fn map_of(html: &str) -> &str {
     let length = html[from..].find('"').unwrap();
     &html[from..from + length]
 }
+
+#[test]
+fn a_surface_that_is_read_anew_keeps_its_job_with_what_was_seen_on_site() {
+    use geotiffy_core::PondState;
+    let (_folder, mut window) = ponds_of_site();
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    wait(&mut window, "the check", is_quiet);
+    // As when its overviews are done: the same layer, read again.
+    let layer = app(&mut window).map.layers()[0].id();
+    app(&mut window).read_anew(layer);
+    window.run_steps(4);
+    wait(&mut window, "the ponds", |app| {
+        is_quiet(app) && app.analysing.standing.found().is_some()
+    });
+    window.run_steps(4);
+    assert!(window.query_by_label("Find the ponds").is_none());
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    assert_eq!(
+        seen(&mut window, small).unwrap().state,
+        PondState::Confirmed
+    );
+}
+
+#[test]
+fn a_stroke_of_the_brush_leaves_the_ponds_as_they_are_until_they_are_asked_for_again() {
+    let (_folder, mut window) = ponds_of_site();
+    take_brush(&mut window, "Correct trees and buildings");
+    let before = found(&mut window);
+    click(&mut window, "Paint Tree");
+    type_number(&mut window, "Width of the brush:", "60");
+    let place = on_map(&mut window, (LARGE.0, LARGE.1));
+    click_map(&mut window, place.x, place.y);
+    // Nothing is found again, not even what was there: for a large survey that would take as long as the first time.
+    for _ in 0..20 {
+        window.step();
+        let now = app(&mut window).analysing.standing.found().cloned();
+        assert!(now.is_some_and(|now| std::rc::Rc::ptr_eq(&now, &before)));
+    }
+    wait(&mut window, "the stroke", is_quiet);
+    assert!(std::rc::Rc::ptr_eq(&found(&mut window), &before));
+}
+
+#[test]
+fn what_is_taken_from_a_layer_for_the_chosen_pond_is_not_typed_over_by_its_empty_field() {
+    let (folder, mut window) = ponds_of_site();
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    choose_pond(&mut window, small);
+    click(&mut window, "Confirmed");
+    write_in(&mut window, "Depth measured", "5");
+    wait(&mut window, "the check", is_quiet);
+    let saved = folder.path().join("seen.gpkg");
+    save_ponds(&mut window, &saved);
+    drop(window);
+
+    let site = folder.path().join("site.tif");
+    write_site(&site);
+    let mut window = open(&[&site, &saved]);
+    find(&mut window);
+    let small = pond(&mut window, (SMALL.0, SMALL.1));
+    // The pond is chosen, and its field for the depth is empty, when its depth arrives.
+    choose_pond(&mut window, small);
+    click(&mut window, "Take what was seen on site");
+    wait(&mut window, "the checks", |app| {
+        is_quiet(app) && !app.analysing.standing.is_taking()
+    });
+    window.run_steps(4);
+    wait(&mut window, "the ponds", is_quiet);
+    let check = seen(&mut window, small).unwrap();
+    assert!(
+        check
+            .measured
+            .is_some_and(|depth| (depth - 0.05).abs() < 1e-9),
+        "{check:?}"
+    );
+    window.get_by_label("5.0 cm*");
+}

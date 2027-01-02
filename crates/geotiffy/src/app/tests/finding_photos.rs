@@ -373,3 +373,36 @@ fn marks_are_drawn_on_the_large_photo_kept_beside_it_and_taken_back() {
     assert_eq!(photo_marks(&copy).unwrap()[0].colour, MarkColour::Black);
     assert!(window.query_by_label_contains("it is damaged").is_none());
 }
+
+#[test]
+fn photos_that_are_offered_follow_their_finding_when_one_before_it_is_deleted() {
+    let (folder, path) = hills();
+    let mut window = open(&[&path]);
+    let file = start(&mut window, folder.path());
+    add_at(&mut window, -100.0, -50.0);
+    let second = add_at(&mut window, 100.0, 50.0);
+    let near = folder.path().join("near.jpg");
+    photo_at(&near, (second.0 + 3.0, second.1 + 4.0));
+    give(&mut window, true, &[&near]);
+    window.get_by_label("5 m from finding 2");
+
+    click_map(&mut window, -100.0, -50.0);
+    window.run_steps(4);
+    assert_eq!(app(&mut window).findings.chosen, Some(0));
+    click(&mut window, "Delete");
+    click(&mut window, "Delete it for good");
+    wait(&mut window, "the rest", is_quiet);
+    window.run_steps(4);
+    // The finding it goes to has the first number now.
+    window.get_by_label("5 m from finding 1");
+    click(&mut window, "Add them");
+    wait(&mut window, "the copies", is_quiet);
+    window.run_steps(4);
+    wait(&mut window, "the pictures of the photos", is_quiet);
+    assert_eq!(photos_of(&file), [vec!["near.jpg".to_owned()]]);
+    assert!(is_near(
+        Findings::open(&file).unwrap().all()[0].place,
+        second,
+        0.05
+    ));
+}
