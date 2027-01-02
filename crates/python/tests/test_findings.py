@@ -137,7 +137,9 @@ def test_a_file_typed_elsewhere_names_the_columns_and_tables_that_are_not_kept(t
     # Another program keeps more in the file: a table of its own, which saving the findings would take away.
     database = sqlite3.connect(path)
     database.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, words TEXT)")
-    database.execute("INSERT INTO gpkg_contents (table_name, data_type, identifier) VALUES ('notes', 'attributes', 'notes')")
+    database.execute(
+        "INSERT INTO gpkg_contents (table_name, data_type, identifier) VALUES ('notes', 'attributes', 'notes')"
+    )
     # And the day in a column of dates, as a program for maps makes it.
     database.execute("ALTER TABLE findings ADD COLUMN found DATE DEFAULT '2026-11-30'")
     database.commit()
