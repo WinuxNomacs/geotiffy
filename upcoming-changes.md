@@ -2017,10 +2017,19 @@ Left as it is, on purpose (small, or a decision for later):
   the wording of the note for `--rain 0`; a level named `none`; copies left by a `--photo` that failed later; `ponds` has no warning for three bands; two JSON keys undocumented.
 - The engine for water: extremes of Float32 print as Infinity; a depth of `-0.0`.
 
-**Checks** (filled in as they run): see "What is left" below.
+**Checks** (2027-01-01 by the clock of the machine, on the branch before the merge)
+- Windows: 2,239 tests of `cargo nextest run --release --locked` pass, 299 of the Python package (14 skipped); clippy, fmt, ruff and mypy clean.
+- el9 container: 2,234 Rust tests and 312 Python tests pass.
+- The whole Python suite found one fault of the corrections themselves: the check for other tables opened a file of findings named from the current folder at the root
+  of the drive. Corrected in `database.rs`, with a command test of relative names. 0.2.0 was not affected (tried with its program on an MBTiles file).
+- The real window on Windows: `findings.ps1 -Photos`, `ponds.ps1` and `ground.ps1` all end with what they expect and exit code 0; the pictures were looked at.
+- The real window in WSL: the pack made on Windows opens with its four findings, the photo shows the blur in its pixels, and a drag draws a second arrow
+  (`findings-wsl.sh`, whose click now goes to the fourth mark, where this pack has it).
+- The branch's changes hold no names, paths or places of the user.
 
-**What is left:** the full suites on Windows and in the el9 container, the real window, the merge into `main`. Then the release branch, with the user: the Mac session,
-the phone photo, the tag.
+**What is left for 0.3.0,** with the user: the Mac session (tests, the window of "Findings", a zip of a pack, the kinds of files, the report printed from Safari), a real
+photo of a phone, then the branch `release/0.3.0` (version, lock file, the section of the changelog), its checks, and the tag, which needs the user's yes.
+The upgrade from 0.2.0 was rehearsed before the corrections: run `upgrade.ps1` once more on the release branch, since the code changed.
 
 ### Geotiffy for AI agents (asked 2027-01-01)
 

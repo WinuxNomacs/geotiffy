@@ -503,7 +503,7 @@ reaches the window as a real mouse would. Expect "still open when its time was u
 (`wsl-3d-dragged.png`), nearer towards the pointer by the wheel (`wsl-3d-wheel.png`), and the 2D map again (`wsl-3d-off.png`).
 The panel "Findings": `findings-wsl.sh <program> <pack folder> <out folder>`, with a folder that "Pack to share" made on Windows (`findings.ps1 -Photos` leaves
 `To share` in its output folder), so that it also shows that a pack opens on another system. Expect the packed project with its findings in the panel and their marks
-on the map (`wsl-findings.png`), the first finding below the list after a click on its mark (`wsl-finding.png`), its photo small (`wsl-photos.png`) and large with the
+on the map (`wsl-findings.png`), the fourth finding, "gate", below the list after a click on its mark (`wsl-finding.png`), its photo small (`wsl-photos.png`) and large with the
 marks that came along and the blur in its pixels (`wsl-large.png`), an arrow drawn on it by a drag (`wsl-marked.png`), "still open when its time was up", and the list
 of marks with the new arrow last. Its clicks are at fixed places for a window of 1700 x 1133, the size WSL gave it: when a capture is another size, find them anew.
 
